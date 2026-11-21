@@ -1,4 +1,4 @@
-/** Map source-reported positions and the real OSM ontology layer. */
+/** Map source-reported positions and the locally hosted OSM ontology layer. */
 import { esc, get, post, badge, formatCoords, showToast } from "../api.js";
 
 let mapInstance = null;
@@ -18,7 +18,7 @@ export async function renderMap(view) {
     <div class="map-view-container">
       <header class="map-hud-header">
         <div class="map-hud-title">
-          <span class="badge info">SOURCE OBSERVATIONS</span>
+          <span class="badge info">PROJECT DATA ONLY</span>
           <strong>Vietnam & South China Sea · Position Map</strong>
           <span id="position-as-of" class="muted">Loading source timestamps…</span>
         </div>
@@ -45,7 +45,7 @@ export async function renderMap(view) {
         </aside>
       </div>
       <footer class="map-playback-hud">
-        <span id="map-data-status">Positions show the latest source observation per entity, with source and observed time.</span>
+        <span id="map-data-status">Only source-backed positions and locally hosted OSM features are shown; no external basemap tiles are loaded.</span>
       </footer>
     </div>`;
 
@@ -75,10 +75,6 @@ export async function renderMap(view) {
     zoomControl: false,
   });
   L.control.zoom({ position: "topright" }).addTo(mapInstance);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-    maxZoom: 19,
-  }).addTo(mapInstance);
 
   layers.positions = L.layerGroup().addTo(mapInstance);
   layers.ontologyOsm = L.tileLayer.wms("/api/geoserver/wms", {

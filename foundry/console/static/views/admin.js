@@ -704,11 +704,6 @@ function initMiniMap() {
     zoomControl: false,
   });
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-    maxZoom: 18,
-  }).addTo(miniMap);
-
   get("/api/admin/geospatial/features").then((geoData) => {
     (geoData.features || []).forEach((f) => {
       if (f.geometry?.coordinates && f.geometry.type === "Point") {
