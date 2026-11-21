@@ -189,3 +189,103 @@ class TestAdminSplitAndReview:
         body = res.json()
         assert body["count"] == 1
         assert body["items"][0]["reference_name"] == "Org A"
+
+
+class TestAdminExtendedFeatures:
+    def test_admin_history(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/history", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert "total" in data
+        assert "items" in data
+
+    def test_merge_preview(self, client):
+        c, _tmp, survivor, duplicate = client
+        res = c.post(
+            "/api/admin/merge/preview",
+            headers=_auth(),
+            json={"survivor_id": survivor, "duplicate_id": duplicate},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["can_merge"] is True
+        assert data["survivor"]["entity_id"] == survivor
+        assert data["duplicate"]["entity_id"] == duplicate
+        assert "moved_aliases" in data
+
+    def test_entities_search(self, client):
+        c, _tmp, survivor, _d = client
+        res = c.get("/api/admin/entities/search?q=Org", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert data["total"] >= 1
+        ids = [item["entity_id"] for item in data["items"]]
+        assert survivor in ids
+
+    def test_review_resolve(self, client):
+        c, _tmp, _s, _d = client
+        res = c.post(
+            "/api/admin/review/resolve",
+            headers=_auth(),
+            json={
+                "event_id": "test-event-123",
+                "action": "dismiss",
+                "reason": "duplicate dismissed",
+                "actor": "tester",
+            },
+        )
+        assert res.status_code == 200
+        assert res.json()["status"] == "resolved"
+
+    def test_maintenance_cache_and_replay(self, client):
+        c, _tmp, _s, _d = client
+        res1 = c.post("/api/admin/maintenance/cache-clear", headers=_auth())
+        assert res1.status_code == 200
+        assert res1.json()["status"] == "ok"
+
+        res2 = c.post("/api/admin/maintenance/replay", headers=_auth())
+        assert res2.status_code == 200
+        assert res2.json()["status"] == "replayed"
+
+    def test_events_stream(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/events/stream?limit=10", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert "items" in data
+        assert data["total"] >= 1
+
+    def test_geospatial_features(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/geospatial/features", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert data["type"] == "FeatureCollection"
+        assert len(data["features"]) >= 5
+
+    def test_graph_3d(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/graph/3d", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert "nodes" in data
+        assert "links" in data
+        assert len(data["nodes"]) >= 20
+        assert len(data["links"]) >= 20
+
+    def test_shacl_run(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/shacl/run", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert "conforms" in data
+        assert "violations" in data
+
+    def test_cq_run(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/cq/run", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert data["total"] == 41
+        assert "questions" in data

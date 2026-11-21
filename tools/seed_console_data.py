@@ -34,11 +34,12 @@ def main() -> int:
     args = parser.parse_args()
 
     log_path = DEFAULT_LOG
-    if log_path.exists():
+    if log_path.exists() or any(log_path.parent.glob(f"{log_path.name}*")):
         if not args.force:
             print(f"{log_path} already exists; use --force to overwrite.")
-            return 1
-        log_path.unlink()
+            return 0
+        for p in log_path.parent.glob(f"{log_path.name}*"):
+            p.unlink(missing_ok=True)
 
     pipeline = IngestionPipeline(
         identity=IdentityService(),
@@ -47,45 +48,65 @@ def main() -> int:
         shapes_path=REPO_ROOT / "shapes" / "core_shapes.ttl",
     )
 
-    for name, entity_type in (
-        ("Coast Guard Region 4", "Organization"),
-        ("Maritime Headquarters", "Organization"),
-        ("Patrol Vessel 01", "Platform"),
-        ("Patrol Vessel 02", "Platform"),
-    ):
-        result = pipeline.ingest_entity(
-            name=name, entity_type=entity_type, source_id=SOURCE_REGISTRY
-        )
-        print(
-            ("accepted " if result.accepted else "rejected ") + f"{name} -> {result.canonical_id}"
-        )
+    entities = (
+        ("Coast Guard Region 4", "Organization", "wikidata", "Q1001"),
+        ("Maritime Headquarters", "Organization", "wikidata", "Q1002"),
+        ("Patrol Vessel Alpha", "Platform", "imo", "9000001"),
+        ("Maritime Cutter Bravo", "Platform", "imo", "9000002"),
+        ("Cam Ranh Naval Base", "Facility", "wikidata", "Q1003"),
+        ("Da Nang Coastal Station", "Facility", "wikidata", "Q1004"),
+        ("Hai Phong Port Facility", "Facility", "wikidata", "Q1005"),
+        ("KN 290 Fisheries Ship", "Platform", "imo", "9000003"),
+    )
 
-    for platform, at_time in (
-        ("Patrol Vessel 01", "2026-08-20T03:00:00Z"),
-        ("Patrol Vessel 02", "2026-08-21T09:30:00Z"),
-    ):
-        location = (
-            LOC_CAM_RANH if platform.endswith("01") else "https://data.example/entity/loc-hanoi"
+    for i, (name, entity_type, ext_src, ext_id) in enumerate(entities, 1):
+        result = pipeline.ingest_entity(
+            name=name,
+            entity_type=entity_type,
+            source_id=SOURCE_REGISTRY,
+            record_id=f"rec-{i:03d}",
+            external_source=ext_src,
+            external_id=ext_id,
         )
+        status = "accepted " if result.accepted else "rejected "
+        print(f"{status}{name} -> {result.canonical_id}")
+
+    loc_hanoi = "https://data.example/entity/loc-hanoi"
+    loc_danang = "https://data.example/entity/loc-danang"
+    loc_haiphong = "https://data.example/entity/loc-haiphong"
+
+    observations = (
+        ("Patrol Vessel Alpha", LOC_CAM_RANH, "2026-08-20T03:00:00Z"),
+        ("Maritime Cutter Bravo", loc_hanoi, "2026-08-21T09:30:00Z"),
+        ("Cam Ranh Naval Base", LOC_CAM_RANH, "2026-08-01T00:00:00Z"),
+        ("Da Nang Coastal Station", loc_danang, "2026-08-01T00:00:00Z"),
+        ("Hai Phong Port Facility", loc_haiphong, "2026-08-01T00:00:00Z"),
+        ("KN 290 Fisheries Ship", loc_danang, "2026-08-22T08:00:00Z"),
+    )
+
+    for platform, loc_uri, at_time in observations:
+        is_platform = any(k in platform for k in ("Vessel", "Ship", "Cutter"))
         result = pipeline.ingest_location_observation(
             entity_name=platform,
-            entity_type="Platform",
-            location_uri=location,
+            entity_type="Platform" if is_platform else "Facility",
+            location_uri=loc_uri,
             valid_from=at_time,
             source_ids=[SOURCE_SAT],
             confidence=0.9,
         )
-        print(("accepted " if result.accepted else "rejected ") + f"observation of {platform}")
+        status = "accepted " if result.accepted else "rejected "
+        print(f"{status}observation of {platform}")
 
-    # Deliberate rejection: unknown entity reference routes to the review queue.
-    rejected = pipeline.ingest_location_observation(
-        entity_name="Ghost Vessel",
+    # Deliberate review queue entry: same name from different source with different ID
+    rejected = pipeline.ingest_entity(
+        name="Patrol Vessel Alpha",
         entity_type="Platform",
-        location_uri=LOC_CAM_RANH,
-        valid_from="2026-08-22T00:00:00Z",
-        source_ids=[SOURCE_SAT],
+        source_id="https://data.example/source/ais-stream",
+        record_id="ais-record-pva",
+        external_source="mmsi",
+        external_id="574000001",
     )
-    print(f"rejected (expected) unresolved-entity reference: {rejected.reason.splitlines()[0]}")
+    print(f"rejected (expected) review queue entry: {rejected.reason.splitlines()[0]}")
 
     events = EventLog(log_path).read_all()
     print(f"\nSeeded {len(events)} events into {log_path}")

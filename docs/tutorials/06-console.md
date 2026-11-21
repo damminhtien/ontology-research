@@ -90,13 +90,46 @@ Các connector hiện tại gọi API/feeds có cấu trúc và giữ mapping/pr
 repo. Chưa thêm framework crawler HTML riêng; Scrapy phù hợp khi cần spider các
 website, còn pipeline hiện tại không cần thay connector bằng nó.
 
-## Admin — corrections có xác thực
+## Bản đồ tác chiến 2D — Geospatial Tactical Map
 
-Tab **Admin** hỗ trợ xem review queue, merge/split entities và chạy external-id
-backfill. `make console` luôn cấu hình token cho local service; nếu chạy app
-theo cách khác, phải cấu hình `FOUNDRY_CONSOLE_TOKEN` trước khi khởi động.
-Merge và split ghi actor trong event;
-backfill ghi `ExternalIdBound` events.
+Tab **Tactical Map** (`#/map`) cung cấp giao diện bản đồ tác chiến thời gian thực:
+
+- Tích hợp **Leaflet** với lớp nền tối màu CartoDB Dark Matter và lớp không gian OpenStreetMap.
+- Hiển thị vị trí thực thể hải quân, tàu tuần tra (`Platform`, ví dụ Patrol Vessel Alpha, Maritime Cutter Bravo, KN 290, CSB 8001) với vector hướng di chuyển (`heading_deg`), tốc độ (`speed_knots`), cờ trạng thái và mã nhận dạng MMSI/IMO.
+- **Phát lại quỹ đạo lịch sử (Trajectory Playback)**: Thanh trượt thời gian tương tác với nút Play/Pause, chọn tốc độ (1x, 2x, 5x) cho phép theo dõi tàu di chuyển dọc theo các điểm ghi nhận (waypoints) trong quá khứ.
+- Lớp căn cứ chiến lược, cảng biển và trạm radar ven biển (Cam Ranh, Đà Nẵng, Hải Phòng, Vũng Tàu, Quy Nhơn, Trường Sa, Song Tử Tây).
+- Vùng đặc quyền kinh tế (EEZ) Việt Nam và hành lang hàng hải quốc tế trên Biển Đông.
+- Ngăn trượt thông tin viễn thám (Inspector Drawer) hiển thị chi tiết khi nhấp vào thực thể, kèm liên kết nhanh tới Entity 360° và Admin Merge.
+
+## Vũ trụ tri thức 3D — 3D Universe & Tactical Globe
+
+Tab **3D Universe** (`#/universe`) trực quan hóa ontology và dữ liệu không gian 3 chiều:
+
+- **Mode 1: 3D Force-Directed Knowledge Graph**:
+  - Dựng bằng Three.js và 3D Force Graph qua WebGL.
+  - Trực quan hóa toàn bộ 36 lớp ontology (Core, Middle, Tracking, Sensor, Location, OSM), các thuộc tính và thực thể đang hoạt động.
+  - Phân loại màu sắc theo miền nghiệp vụ, hiệu ứng luồng hạt (particle flow) trên các liên kết quan hệ (`locatedAt`, `observedBy`, `subClassOf`, `homePort`).
+  - Hỗ trợ xoay 3D (Orbit), phóng to thu nhỏ (Zoom), tự động xoay (Auto-rotation) và nhấp chọn để camera bay tới (Fly-to) nốt được chọn cùng bảng điều khiển HUD hiển thị quan hệ.
+- **Mode 2: 3D Tactical Globe**:
+  - Quả địa cầu Trái Đất 3D với khí quyển phát sáng, lưới kinh vĩ độ và các điểm ghim 3D (3D pins).
+  - Các đường cong Bezier 3D (3D flight/telemetry arcs) kết nối các căn cứ hải quân đất liền ra các đảo tiền đồn trên Biển Đông.
+
+## Admin — Trung tâm quản trị và hiệu chỉnh toàn diện
+
+Tab **Admin** (`#/admin`) là cổng điều hành tập trung với thiết kế hiện đại và 7 phân hệ chuyên sâu:
+
+1. **Review Queue (Xử lý hàng đợi duyệt)**:
+   - Danh sách thẻ thực thể chưa phân giải hoặc trùng lặp tiềm năng (`ResolutionReviewQueued`).
+   - Nút thao tác nhanh: Merge Entity (gộp thực thể), Dismiss (bỏ qua), Cannot-Link (ghi nhận ràng buộc cấm gộp).
+2. **Merge & Split Studio (Studio gộp & tách thực thể trực quan)**:
+   - Ô tìm kiếm chọn thực thể sống (Survivor vs Duplicate) với dropdown gợi ý tức thì (typeahead autocomplete).
+   - **Phân tích tác động trước khi gộp (Pre-Flight Impact Analysis)**: Tính toán số lượng alias sẽ chuyển, external IDs, bán kính tác động (blast radius) và cảnh báo xung đột kiểu hoặc vị trí trước khi ghi.
+   - Thao tác Split (hoàn tác gộp) và dòng thời gian lịch sử các thao tác gộp/tách trong quá khứ kèm nút hoàn tác nhanh 1-click.
+3. **Geospatial Tracker**: Bản đồ tác chiến thu nhỏ tích hợp trực tiếp trong trang quản trị.
+4. **3D Universe Preview**: Cửa sổ xem trước không gian tri thức 3 chiều.
+5. **SHACL & Quality Suite**: Chạy bộ kiểm thử SHACL và 41 Competency Queries trực tiếp từ giao diện với thống kê vi phạm chi tiết và thời gian thực thi mili-giây.
+6. **Audit Stream (Luồng sự kiện kiểm toán)**: Truy vấn trực tiếp các sự kiện trên append-only log với bộ lọc theo loại sự kiện và tìm kiếm toàn văn payload JSON.
+7. **Maintenance & Replay (Bảo trì hệ thống)**: Xóa bộ nhớ cache read-model trong RAM, kích hoạt Replay projection toàn diện, và chạy External ID Backfill.
 
 Các thao tác Admin mặc định đọc và ghi `$FOUNDRY_ADMIN_LOG`, mặc định là
 `~/Data/ontology-research/data/production.jsonl`. Chúng không dùng event log

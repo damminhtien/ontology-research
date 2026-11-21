@@ -115,10 +115,11 @@ def _read_url(url: str, *, method: str = "GET", timeout: int = 60) -> tuple[str,
 
 
 def _resolve_extract(slug: str, label: str, snapshot_date: str | None = None) -> Extract:
+    latest_url = f"{SOURCE_ROOT}/{slug}/{slug}-latest.osm.pbf"
     if snapshot_date:
         source_url = f"{SOURCE_ROOT}/{slug}/{slug}-{snapshot_date}.osm.pbf"
     else:
-        source_url = f"{SOURCE_ROOT}/{slug}/{slug}-latest.osm.pbf"
+        source_url = latest_url
     final_url, response = _read_url(source_url, method="HEAD")
     headers = response.headers
     response.close()
@@ -126,9 +127,23 @@ def _resolve_extract(slug: str, label: str, snapshot_date: str | None = None) ->
     if match is None:
         raise RuntimeError(f"Geofabrik did not resolve {slug} to a dated PBF: {final_url}")
     sidecar_url = f"{final_url}.md5"
-    _, sidecar = _read_url(sidecar_url)
+    if snapshot_date is None:
+        sidecar_url = f"{latest_url}.md5"
+    elif snapshot_date:
+        latest_final_url, latest_response = _read_url(latest_url, method="HEAD")
+        latest_response.close()
+        if latest_final_url == final_url:
+            sidecar_url = f"{latest_url}.md5"
+    _, sidecar = _read_url(sidecar_url, timeout=30)
     checksum_text = sidecar.read().decode("ascii", errors="replace")
     sidecar.close()
+    if sidecar_url == f"{latest_url}.md5":
+        confirmed_url, confirmation = _read_url(latest_url, method="HEAD")
+        confirmation.close()
+        if confirmed_url != final_url:
+            raise RuntimeError(
+                f"Geofabrik latest changed while resolving {slug}; retry the download"
+            )
     checksum_match = re.search(r"\b([0-9a-fA-F]{32})\b", checksum_text)
     if checksum_match is None:
         raise RuntimeError(f"Geofabrik MD5 sidecar is malformed: {sidecar_url}")
@@ -212,11 +227,20 @@ def _file_info(path: Path) -> dict[str, Any]:
 
 
 def _snapshot_key(info: dict[str, Any]) -> tuple[str | None, int | None]:
+    metadata = _replication_metadata(info)
+    return metadata["timestamp"], metadata["sequence_number"]
+
+
+def _replication_metadata(info: dict[str, Any]) -> dict[str, Any]:
     header = info.get("header", {})
     options = header.get("option", {})
-    timestamp = options.get("osmosis_replication_timestamp")
+    timestamp = options.get("osmosis_replication_timestamp") or options.get("timestamp")
     sequence = options.get("osmosis_replication_sequence_number")
-    return timestamp, int(sequence) if sequence not in (None, "") else None
+    return {
+        "base_url": options.get("osmosis_replication_base_url"),
+        "timestamp": timestamp,
+        "sequence_number": int(sequence) if sequence not in (None, "") else None,
+    }
 
 
 def _source_counts(info: dict[str, Any]) -> dict[str, int]:
@@ -239,9 +263,37 @@ def _manifest_path(root: Path, snapshot_date: str) -> Path:
     return root / snapshot_date / "manifest.json"
 
 
+def _reuse_manifest(root: Path, snapshot_date: str) -> tuple[dict[str, Any], Path] | None:
+    """Reuse previously verified local PBF files for a pinned snapshot."""
+    path = _manifest_path(root, snapshot_date)
+    if not path.is_file():
+        return None
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    expected_slugs = {slug for slug, _ in PBF_SOURCES}
+    if (
+        manifest.get("snapshot_date") != snapshot_date
+        or {entry.get("slug") for entry in manifest.get("extracts", [])} != expected_slugs
+    ):
+        raise RuntimeError(f"Existing manifest does not match the requested extract set: {path}")
+    for entry in manifest["extracts"]:
+        source_path = Path(entry["path"])
+        if not source_path.is_file():
+            return None
+        if (
+            source_path.stat().st_size != entry["actual_bytes"]
+            or _md5(source_path) != entry["md5"]
+            or _sha256(source_path) != entry["sha256"]
+        ):
+            raise RuntimeError(f"Previously verified PBF changed on disk: {source_path}")
+    print(f"Reusing the verified local PBF snapshot {snapshot_date}.", flush=True)
+    return manifest, path
+
+
 def _download_dataset(
     root: Path, workers: int, snapshot_date: str | None
 ) -> tuple[dict[str, Any], Path]:
+    if snapshot_date and (cached := _reuse_manifest(root, snapshot_date)):
+        return cached
     started = time.perf_counter()
     retries_before = _NETWORK_RETRIES
     print("Resolving Geofabrik dated extracts…", flush=True)
@@ -298,17 +350,39 @@ def _download_dataset(
 
 def _check_source_snapshots(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     entries = []
-    snapshot_keys = set()
     for extract in manifest["extracts"]:
         info = _file_info(Path(extract["path"]))
-        key = _snapshot_key(info)
-        snapshot_keys.add(key)
         extract["file_info"] = info
         extract["counts"] = _source_counts(info)
+        extract["replication"] = _replication_metadata(info)
         entries.append(extract)
-    if len(snapshot_keys) > 1:
-        raise RuntimeError(f"PBF replication headers differ; refusing to merge: {snapshot_keys}")
+    _validate_replication_headers(entries)
     return entries
+
+
+def _validate_replication_headers(extracts: list[dict[str, Any]]) -> None:
+    timestamps = set()
+    sequences_by_feed: dict[str, int] = {}
+    for extract in extracts:
+        replication = extract["replication"]
+        timestamp = replication["timestamp"]
+        if timestamp is None:
+            raise RuntimeError(
+                f"{extract['slug']} PBF has no replication timestamp; refusing to merge."
+            )
+        timestamps.add(timestamp)
+        sequence = replication["sequence_number"]
+        base_url = replication["base_url"]
+        if sequence is not None and base_url:
+            previous = sequences_by_feed.setdefault(base_url, sequence)
+            if previous != sequence:
+                raise RuntimeError(
+                    f"PBFs from replication feed {base_url} have different sequence numbers."
+                )
+    if len(timestamps) != 1:
+        raise RuntimeError(
+            f"PBF replication timestamps differ; refusing to merge: {sorted(timestamps)}"
+        )
 
 
 def _merge_sources(manifest: dict[str, Any], manifest_path: Path) -> Path:
@@ -668,12 +742,14 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
         "",
         "## Source extracts",
         "",
-        "| Extract | Bytes | Last modified | MD5 verified | SHA-256 | Source |",
-        "|---|---:|---|---|---|---|",
+        "| Extract | Bytes | Last modified | Replication sequence"
+        " | MD5 verified | SHA-256 | Source |",
+        "|---|---:|---:|---|---|---|---|",
     ]
     for entry in manifest["extracts"]:
         lines.append(
-            f"| {entry['label']} | {entry['actual_bytes']:,} | {entry['last_modified']} | yes | "
+            f"| {entry['label']} | {entry['actual_bytes']:,} | {entry['last_modified']} | "
+            f"{entry.get('replication', {}).get('sequence_number', 'n/a')} | yes | "
             f"`{entry['sha256']}` | "
             f"[Geofabrik]({entry['url']}) |"
         )
@@ -688,8 +764,10 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 f"- SHA-256: `{merged['sha256']}`.",
                 f"- Path: `{merged['path']}`.",
                 f"- osmium-tool: `{manifest['osmium_version']}`.",
-                "- `osmium merge` emits duplicate objects once; replication headers are "
-                "checked before merging.",
+                f"- Replication timestamp: "
+                f"`{manifest['extracts'][0]['replication']['timestamp']}`.",
+                "- Sequence numbers are checked per replication feed; `osmium merge` "
+                "emits duplicate objects once.",
             ]
         )
     imported = manifest.get("database_import")
@@ -813,6 +891,7 @@ def main() -> int:
             f"requested {args.snapshot_date}"
         )
     _check_source_snapshots(manifest)
+    _atomic_json(manifest_path, manifest)
     if args.download_only:
         _atomic_json(manifest_path, manifest)
         report = _write_report(manifest, manifest_path)

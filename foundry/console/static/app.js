@@ -2,6 +2,8 @@
 import { get, post } from "./api.js";
 import { renderDashboard } from "./views/dashboard.js";
 import { renderExplorer } from "./views/explorer.js";
+import { renderUniverse } from "./views/universe.js";
+import { renderMap } from "./views/map.js";
 import { renderVersions } from "./views/versions.js";
 import { renderImpact } from "./views/impact.js";
 import { renderMonitor } from "./views/monitor.js";
@@ -14,6 +16,8 @@ import { renderSemanticQuery } from "./views/semantic.js";
 const routes = {
   dashboard: { title: "Dashboard", render: renderDashboard },
   explorer: { title: "Ontology Explorer", render: renderExplorer },
+  universe: { title: "3D Universe & Knowledge Graph", render: renderUniverse },
+  map: { title: "Geospatial Operations Map", render: renderMap },
   versions: { title: "Versions & Releases", render: renderVersions },
   impact: { title: "Impact Analysis", render: renderImpact },
   monitor: { title: "Data Monitor", render: renderMonitor },
@@ -21,7 +25,7 @@ const routes = {
   projection: { title: "Projection", render: renderProjection },
   intelligence: { title: "Entity 360°", render: renderIntelligence },
   semantic: { title: "Semantic Query", render: renderSemanticQuery },
-  admin: { title: "Admin (token-gated)", render: renderAdmin },
+  admin: { title: "Admin Portal & Control Center", render: renderAdmin },
 };
 
 const viewEl = document.getElementById("view");
