@@ -31,10 +31,10 @@ export async function renderMonitor(view) {
              <thead><tr><th>ID</th><th>Type</th><th>Time (UTC)</th><th>Payload</th></tr></thead>
              <tbody>${eventRows}</tbody>
            </table>`
-        : `<span class="empty">${esc(stats.message ?? "No event log found.")} Run <code>.venv/bin/python tools/seed_console_data.py</code>.</span>`}
+        : `<span class="empty">${esc(stats.message ?? "No configured event log found.")}</span>`}
     </section>
 
-    <section><h3 class="section-title">SHACL validation gate (seed data)</h3>
+    <section><h3 class="section-title">SHACL validation gate (ontology and validation fixtures)</h3>
       <div class="panel">
         ${validation.conforms ? badge("ok", `CONFORMS · 0 violations`) : badge("error", `${validation.violation_count} VIOLATIONS`)}
         ${validation.violations

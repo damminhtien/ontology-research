@@ -136,6 +136,22 @@ class TestMonitorEndpoints:
         data = client.get("/api/monitor/events/stats").json()
         assert data["exists"] is False and data["total"] == 0
 
+    def test_monitor_does_not_fall_back_to_seed_log(self, tmp_path, monkeypatch, client):
+        from foundry.console.api.monitor import event_log_path
+        from foundry.events import EventLog, make_event
+        from foundry.paths import demo_event_log_path, production_event_log_path
+
+        monkeypatch.delenv("FOUNDRY_EVENT_LOG", raising=False)
+        monkeypatch.delenv("FOUNDRY_ADMIN_LOG", raising=False)
+        monkeypatch.delenv("FOUNDRY_DATABASE_URL", raising=False)
+        monkeypatch.setenv("FOUNDRY_DATA_ROOT", str(tmp_path / "data"))
+        EventLog(demo_event_log_path()).append(make_event("EntityCreated", {"name": "Fixture"}))
+
+        assert event_log_path() == production_event_log_path()
+        data = client.get("/api/monitor/events/stats").json()
+        assert data["exists"] is False
+        assert data["total"] == 0
+
     def test_event_stats_and_recent(self, tmp_path, monkeypatch, client):
         from foundry.events import EventLog, make_event
 

@@ -135,10 +135,10 @@ export async function renderAdmin(viewEl) {
         <section id="tab-map" class="admin-tab-pane">
           <div class="panel-section-header">
             <div>
-              <h3>Geospatial Tactical Map Preview</h3>
-              <p class="view-sub">Active maritime platforms, ports, radar ranges, and EEZ corridors.</p>
+              <h3>Source Observation Map Preview</h3>
+              <p class="view-sub">Source-linked positions with observation timestamps and provenance.</p>
             </div>
-            <a href="#/map" class="btn-primary" style="text-decoration:none;display:inline-block;">Open Fullscreen Tactical Map ↗</a>
+            <a href="#/map" class="btn-primary" style="text-decoration:none;display:inline-block;">Open Position Map ↗</a>
           </div>
           <div id="admin-mini-map" class="admin-mini-map-container"></div>
         </section>
@@ -147,14 +147,14 @@ export async function renderAdmin(viewEl) {
         <section id="tab-universe" class="admin-tab-pane">
           <div class="panel-section-header">
             <div>
-              <h3>3D Knowledge Graph & Tactical Globe Preview</h3>
-              <p class="view-sub">Interactive Three.js 3D Force-Directed Semantic Graph.</p>
+              <h3>Ontology Graph & Source Globe Preview</h3>
+              <p class="view-sub">Ontology axioms and source-backed positions loaded from project data.</p>
             </div>
             <a href="#/universe" class="btn-primary" style="text-decoration:none;display:inline-block;">Open Fullscreen 3D Universe ↗</a>
           </div>
           <div id="admin-mini-3d" class="admin-mini-3d-container">
             <div style="padding:40px;text-align:center;">
-              <p>WebGL 3D Topology is ready.</p>
+              <p>Open the ontology graph and source position globe.</p>
               <a href="#/universe" class="btn-primary" style="text-decoration:none;display:inline-block;margin-top:10px;">Launch 3D Universe View</a>
             </div>
           </div>
@@ -704,8 +704,8 @@ function initMiniMap() {
     zoomControl: false,
   });
 
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd",
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     maxZoom: 18,
   }).addTo(miniMap);
 
@@ -713,9 +713,11 @@ function initMiniMap() {
     (geoData.features || []).forEach((f) => {
       if (f.geometry?.coordinates && f.geometry.type === "Point") {
         const [lon, lat] = f.geometry.coordinates;
+        const color = f.properties?.location_conflict ? "#f87171" : "#38bdf8";
         L.circleMarker([lat, lon], {
-          radius: f.properties?.category === "vessel" ? 5 : 6,
-          color: f.properties?.category === "vessel" ? "#38bdf8" : "#fbbf24",
+          radius: 5,
+          color,
+          fillColor: color,
           fillOpacity: 0.8,
         }).addTo(miniMap).bindTooltip(f.properties?.name || "Entity");
       }

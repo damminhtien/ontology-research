@@ -14,7 +14,7 @@ function cellValue(cell) {
 function renderResult(data) {
   if (data.status === "unsupported") {
     return `<div class="panel"><p>${badge("warn", "Unsupported query")}</p>
-      <p>This profile only runs registered competency queries. Choose one of the examples below.</p></div>`;
+      <p>This profile only runs registered competency queries. Use a supported pattern and provide real canonical identifiers.</p></div>`;
   }
   if (data.status === "ambiguous") {
     return `<div class="panel"><p>${badge("warn", "Needs clarification")}</p>
@@ -45,7 +45,7 @@ export async function renderSemanticQuery(view) {
         <p class="view-sub">Questions map to registered competency queries. The request cannot submit SPARQL.</p></div>
       <form id="semantic-query-form">
         <label for="semantic-question">Question</label>
-        <textarea id="semantic-question" name="question" rows="3" maxlength="2000" required placeholder="Vị trí của https://data.example/entity/patrol-03 tại 2026-08-05T00:00:00Z ở đâu?"></textarea>
+        <textarea id="semantic-question" name="question" rows="3" maxlength="2000" required placeholder="Ask about a canonical entity IRI and a valid-time instant."></textarea>
         <label>Provenance token (optional)
           <input name="provenance_token" type="password" autocomplete="off" placeholder="Allows source-scoped evidence results">
           <small>Kept in this browser session; it is sent as a bearer token, never in the query body.</small>
@@ -54,11 +54,11 @@ export async function renderSemanticQuery(view) {
       </form>
       <div id="semantic-examples" class="semantic-examples"></div>
     </section>
-    <section id="semantic-result"><p class="empty">Choose an example or enter a question with canonical IDs.</p></section>`;
+    <section id="semantic-result"><p class="empty">Enter a question using real canonical IDs and source data.</p></section>`;
 
   const form = view.querySelector("#semantic-query-form");
   const result = view.querySelector("#semantic-result");
-  const examples = view.querySelector("#semantic-examples");
+  const templates = view.querySelector("#semantic-examples");
   form.elements.provenance_token.value = sessionStorage.getItem(PROVENANCE_TOKEN_KEY) || "";
   form.elements.provenance_token.addEventListener("input", () => {
     const value = form.elements.provenance_token.value;
@@ -67,18 +67,12 @@ export async function renderSemanticQuery(view) {
   });
   try {
     const catalog = await get("/api/v1/semantic/templates");
-    examples.innerHTML = `<p class="view-sub">Profile ${esc(catalog.profile_id)}</p>
-      <div class="semantic-example-list">${catalog.templates.map((template, index) => `
-        <button type="button" data-template-index="${index}"><strong>${esc(template.id)} · ${esc(template.label)}</strong>
-          <span>${esc(template.examples[0])}</span></button>`).join("")}</div>`;
-    examples.querySelectorAll("[data-template-index]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const template = catalog.templates[Number(button.dataset.templateIndex)];
-        form.elements.question.value = template.examples[0];
-      });
-    });
+    templates.innerHTML = `<p class="view-sub">Supported query patterns · ${esc(catalog.profile_id)}</p>
+      <div class="semantic-example-list">${catalog.templates.map((template) => `
+        <div><strong>${esc(template.id)} · ${esc(template.label)}</strong>
+          <span>Required fields: ${esc(Object.keys(template.required_bindings || {}).join(", ") || "none")}</span></div>`).join("")}</div>`;
   } catch (error) {
-    examples.innerHTML = `<p class="error-text">Could not load query catalog: ${esc(error.message)}</p>`;
+    templates.innerHTML = `<p class="error-text">Could not load query catalog: ${esc(error.message)}</p>`;
   }
 
   form.addEventListener("submit", async (event) => {

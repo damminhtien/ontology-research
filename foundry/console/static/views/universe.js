@@ -1,7 +1,4 @@
-/** 3D Knowledge Universe & Tactical Globe:
- * Mode 1: 3D Force-Directed Knowledge Graph of classes, properties, entities, and assertions.
- * Mode 2: 3D Interactive Tactical Earth Globe with orbital arcs connecting maritime assets.
- */
+/** 3D view of loaded ontology axioms and source-reported position observations. */
 import { esc, get, badge } from "../api.js";
 
 let graphInstance = null;
@@ -29,14 +26,14 @@ export async function renderUniverse(view) {
       <header class="universe-header-hud">
         <div class="universe-title-group">
           <div class="universe-title">
-            <span class="pulse-dot cyan"></span> 3D Knowledge Universe & Spatial Globe
+            <span class="pulse-dot cyan"></span> Ontology Graph & Source Positions
           </div>
-          <div class="universe-sub">Explore full ontology semantics, entity topology, and orbital maritime coordinates in 3D.</div>
+          <div class="universe-sub">Ontology links come from Turtle modules; globe markers come from source-linked coordinate assertions.</div>
         </div>
 
         <div class="universe-mode-switch">
           <button id="mode-graph-btn" class="btn-mode active">🕸️ 3D Knowledge Graph</button>
-          <button id="mode-globe-btn" class="btn-mode">🌍 3D Tactical Globe</button>
+          <button id="mode-globe-btn" class="btn-mode">🌍 3D Source Globe</button>
         </div>
 
         <div class="universe-controls-group">
@@ -55,9 +52,9 @@ export async function renderUniverse(view) {
             <span id="hud-node-group" class="badge info">CORE</span>
             <button id="hud-close" class="btn-icon" aria-label="Close">&times;</button>
           </div>
-          <h3 id="hud-node-name" class="hud-node-title">Entity</h3>
-          <code id="hud-node-id" class="hud-node-iri">core:Entity</code>
-          <p id="hud-node-desc" class="hud-node-desc">Primary abstraction for all physical, agent, and informational objects.</p>
+          <h3 id="hud-node-name" class="hud-node-title">Select an ontology term</h3>
+          <code id="hud-node-id" class="hud-node-iri">IRI</code>
+          <p id="hud-node-desc" class="hud-node-desc">Labels and relationships are read from loaded ontology modules.</p>
           <div id="hud-node-links" class="hud-node-links">
             <!-- Dynamic related links -->
           </div>
@@ -69,13 +66,7 @@ export async function renderUniverse(view) {
 
         <!-- 3D Legend HUD -->
         <div id="universe-legend" class="universe-legend">
-          <div class="legend-item"><span class="legend-color" style="background:#38bdf8;"></span> Core Ontology</div>
-          <div class="legend-item"><span class="legend-color" style="background:#a78bfa;"></span> Organization / Agent</div>
-          <div class="legend-item"><span class="legend-color" style="background:#60a5fa;"></span> Platform / Vessel</div>
-          <div class="legend-item"><span class="legend-color" style="background:#34d399;"></span> Tracking / Sensor</div>
-          <div class="legend-item"><span class="legend-color" style="background:#fbbf24;"></span> Location / Facility</div>
-          <div class="legend-item"><span class="legend-color" style="background:#f472b6;"></span> Assertion / Lineage</div>
-          <div class="legend-item"><span class="legend-color" style="background:#f87171;"></span> OpenStreetMap (OSM)</div>
+          <div class="legend-item">Nodes and links show declared ontology terms and axioms.</div>
         </div>
       </div>
     </div>`;
@@ -215,17 +206,8 @@ function showNodeHud(node, graphData, view) {
   view.querySelector("#hud-node-name").textContent = node.name || node.id;
   view.querySelector("#hud-node-id").textContent = node.id;
 
-  const desc = node.id.startsWith("core:")
-    ? "Foundation semantic class defining core ontology entities and relations."
-    : node.id.startsWith("middle:")
-    ? "Domain-independent operational ontology class."
-    : node.id.startsWith("domain:")
-    ? "Specialized tracking and sensor vertical definition."
-    : node.id.startsWith("osm:")
-    ? "OpenStreetMap spatial feature and geometry projection."
-    : "Active monitored entity in the operational maritime knowledge graph.";
-
-  view.querySelector("#hud-node-desc").textContent = desc;
+  view.querySelector("#hud-node-desc").textContent =
+    node.description || "Loaded from the ontology modules declared in this repository.";
 
   // Find connected links
   const connected = graphData.links.filter(
@@ -245,16 +227,28 @@ function showNodeHud(node, graphData, view) {
   hud.classList.remove("closed");
 }
 
-function init3DGlobe(container, view) {
+async function init3DGlobe(container, view) {
   container.innerHTML = "";
   if (typeof THREE === "undefined") {
-    container.innerHTML = `<div class="p-4 error-text">Three.js library is not loaded.</div>`;
+    container.innerHTML = `<div class="p-4 error-text">Three.js is unavailable.</div>`;
+    return;
+  }
+
+  let features = [];
+  try {
+    const data = await get("/api/admin/geospatial/features?limit=5000");
+    features = (data.features || []).filter((feature) =>
+      feature.geometry?.type === "Point" &&
+      Array.isArray(feature.properties?.source_ids) &&
+      feature.properties.source_ids.length > 0
+    );
+  } catch (error) {
+    container.innerHTML = `<div class="p-4 error-text">Could not load source-backed positions: ${esc(error.message)}</div>`;
     return;
   }
 
   const width = container.clientWidth || window.innerWidth - 240;
   const height = container.clientHeight || window.innerHeight - 120;
-
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x080d14);
 
@@ -266,155 +260,112 @@ function init3DGlobe(container, view) {
   renderer.setPixelRatio(window.devicePixelRatio);
   container.appendChild(renderer.domElement);
 
-  // Lighting
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
-  scene.add(ambientLight);
-
+  scene.add(new THREE.AmbientLight(0xffffff, 0.85));
   const dirLight = new THREE.DirectionalLight(0x38bdf8, 1.5);
   dirLight.position.set(100, 80, 100);
   scene.add(dirLight);
 
-  // Earth Globe Group
   const globeGroup = new THREE.Group();
   scene.add(globeGroup);
-
-  // Globe Core Sphere
   const globeRadius = 60;
   const sphereGeo = new THREE.SphereGeometry(globeRadius, 48, 48);
   const sphereMat = new THREE.MeshPhongMaterial({
     color: 0x0f1c2d,
     emissive: 0x050c18,
     shininess: 30,
-    wireframe: false,
   });
-  const globeMesh = new THREE.Mesh(sphereGeo, sphereMat);
-  globeGroup.add(globeMesh);
+  globeGroup.add(new THREE.Mesh(sphereGeo, sphereMat));
 
-  // Atmosphere Outer Glow
-  const atmosGeo = new THREE.SphereGeometry(globeRadius * 1.025, 48, 48);
-  const atmosMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
-    wireframe: true,
-    transparent: true,
-    opacity: 0.12,
-  });
-  const atmosMesh = new THREE.Mesh(atmosGeo, atmosMat);
-  globeGroup.add(atmosMesh);
-
-  // Latitude / Longitude wire rings
-  const ringMat = new THREE.LineBasicMaterial({ color: 0x1e3a5f, transparent: true, opacity: 0.35 });
-  for (let lat = -60; lat <= 60; lat += 30) {
-    const r = globeRadius * Math.cos((lat * Math.PI) / 180);
-    const y = globeRadius * Math.sin((lat * Math.PI) / 180);
-    const circleGeo = new THREE.BufferGeometry();
-    const points = [];
-    for (let i = 0; i <= 64; i++) {
-      const theta = (i / 64) * Math.PI * 2;
-      points.push(new THREE.Vector3(r * Math.cos(theta), y, r * Math.sin(theta)));
-    }
-    circleGeo.setFromPoints(points);
-    const ring = new THREE.Line(circleGeo, ringMat);
-    globeGroup.add(ring);
-  }
-
-  // Convert Lat/Lon to 3D Cartesian Vector
-  function latLonToVector3(lat, lon, radius = globeRadius) {
-    const phi = (90 - lat) * (Math.PI / 180);
-    const theta = (lon + 180) * (Math.PI / 180);
-    const x = -(radius * Math.sin(phi) * Math.cos(theta));
-    const z = radius * Math.sin(phi) * Math.sin(theta);
-    const y = radius * Math.cos(phi);
-    return new THREE.Vector3(x, y, z);
-  }
-
-  // Key Coordinates (Cam Ranh, Da Nang, Hai Phong, Truong Sa, Hoang Sa)
-  const locations = [
-    { name: "Cam Ranh Base", lat: 11.998, lon: 109.219, color: 0xf43f5e },
-    { name: "Da Nang Station", lat: 16.067, lon: 108.220, color: 0xfbbf24 },
-    { name: "Hai Phong Port", lat: 20.844, lon: 106.688, color: 0x38bdf8 },
-    { name: "Truong Sa Outpost", lat: 8.644, lon: 111.918, color: 0x34d399 },
-    { name: "Hoang Sa Zone", lat: 16.533, lon: 112.333, color: 0xa78bfa },
-  ];
-
-  // Add 3D Marker Pins
-  locations.forEach((loc) => {
-    const pos = latLonToVector3(loc.lat, loc.lon, globeRadius + 1.2);
-    const pinGeo = new THREE.SphereGeometry(1.5, 16, 16);
-    const pinMat = new THREE.MeshBasicMaterial({ color: loc.color });
-    const pin = new THREE.Mesh(pinGeo, pinMat);
-    pin.position.copy(pos);
-    globeGroup.add(pin);
-
-    // Vertical stalk
-    const stalkGeo = new THREE.BufferGeometry().setFromPoints([
-      latLonToVector3(loc.lat, loc.lon, globeRadius),
-      pos,
-    ]);
-    const stalkMat = new THREE.LineBasicMaterial({ color: loc.color, opacity: 0.8 });
-    const stalk = new THREE.Line(stalkGeo, stalkMat);
-    globeGroup.add(stalk);
-  });
-
-  // Add 3D Flight / Telemetry Arcs connecting bases to offshore posts
-  const arcs = [
-    [locations[0], locations[3]], // Cam Ranh -> Truong Sa
-    [locations[1], locations[4]], // Da Nang -> Hoang Sa
-    [locations[2], locations[1]], // Hai Phong -> Da Nang
-    [locations[0], locations[1]], // Cam Ranh -> Da Nang
-  ];
-
-  arcs.forEach(([src, dst]) => {
-    const p1 = latLonToVector3(src.lat, src.lon, globeRadius);
-    const p2 = latLonToVector3(dst.lat, dst.lon, globeRadius);
-    const mid = p1.clone().add(p2).multiplyScalar(0.5);
-    const midLength = mid.length();
-    mid.normalize().multiplyScalar(midLength + 16); // Arch altitude
-
-    const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
-    const points = curve.getPoints(40);
-    const arcGeo = new THREE.BufferGeometry().setFromPoints(points);
-    const arcMat = new THREE.LineBasicMaterial({
+  const atmosphere = new THREE.Mesh(
+    new THREE.SphereGeometry(globeRadius * 1.025, 48, 48),
+    new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
+      wireframe: true,
       transparent: true,
-      opacity: 0.75,
-      linewidth: 2,
-    });
-    const arcMesh = new THREE.Line(arcGeo, arcMat);
-    globeGroup.add(arcMesh);
+      opacity: 0.12,
+    })
+  );
+  globeGroup.add(atmosphere);
+
+  const ringMaterial = new THREE.LineBasicMaterial({
+    color: 0x1e3a5f,
+    transparent: true,
+    opacity: 0.35,
+  });
+  for (let latitude = -60; latitude <= 60; latitude += 30) {
+    const radius = globeRadius * Math.cos((latitude * Math.PI) / 180);
+    const y = globeRadius * Math.sin((latitude * Math.PI) / 180);
+    const points = [];
+    for (let index = 0; index <= 64; index += 1) {
+      const angle = (index / 64) * Math.PI * 2;
+      points.push(new THREE.Vector3(radius * Math.cos(angle), y, radius * Math.sin(angle)));
+    }
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    globeGroup.add(new THREE.Line(geometry, ringMaterial));
+  }
+
+  function latLonToVector3(latitude, longitude, radius = globeRadius) {
+    const phi = (90 - latitude) * (Math.PI / 180);
+    const theta = (longitude + 180) * (Math.PI / 180);
+    return new THREE.Vector3(
+      -(radius * Math.sin(phi) * Math.cos(theta)),
+      radius * Math.cos(phi),
+      radius * Math.sin(phi) * Math.sin(theta)
+    );
+  }
+
+  features.forEach((feature) => {
+    const [longitude, latitude] = feature.geometry.coordinates;
+    const point = latLonToVector3(latitude, longitude, globeRadius + 1.2);
+    const conflict = feature.properties.location_conflict;
+    const color = conflict ? 0xf87171 : 0x38bdf8;
+    const marker = new THREE.Mesh(
+      new THREE.SphereGeometry(1.3, 12, 12),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    marker.position.copy(point);
+    marker.userData = feature.properties;
+    globeGroup.add(marker);
+
+    const stem = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        latLonToVector3(latitude, longitude, globeRadius),
+        point,
+      ]),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 })
+    );
+    globeGroup.add(stem);
   });
 
-  // Align Globe so Vietnam / SCS faces the camera initially
   globeGroup.rotation.y = -1.8;
   globeGroup.rotation.x = 0.25;
 
-  // Simple Mouse Drag Orbit Controls
   let isDragging = false;
-  let prevMouse = { x: 0, y: 0 };
-
-  renderer.domElement.addEventListener("mousedown", (e) => {
+  let previousMouse = { x: 0, y: 0 };
+  renderer.domElement.addEventListener("mousedown", (event) => {
     isDragging = true;
-    prevMouse = { x: e.clientX, y: e.clientY };
+    previousMouse = { x: event.clientX, y: event.clientY };
   });
-
   window.addEventListener("mouseup", () => {
     isDragging = false;
   });
-
-  window.addEventListener("mousemove", (e) => {
+  window.addEventListener("mousemove", (event) => {
     if (!isDragging) return;
-    const dx = e.clientX - prevMouse.x;
-    const dy = e.clientY - prevMouse.y;
-    globeGroup.rotation.y += dx * 0.006;
-    globeGroup.rotation.x += dy * 0.006;
-    prevMouse = { x: e.clientX, y: e.clientY };
+    globeGroup.rotation.y += (event.clientX - previousMouse.x) * 0.006;
+    globeGroup.rotation.x += (event.clientY - previousMouse.y) * 0.006;
+    previousMouse = { x: event.clientX, y: event.clientY };
   });
 
-  // Render Loop
+  if (features.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "p-4 muted";
+    empty.textContent = "No source-backed positions are available.";
+    container.appendChild(empty);
+  }
+
   function animate() {
     globeAnimId = requestAnimationFrame(animate);
-    if (!isDragging) {
-      globeGroup.rotation.y += 0.0018; // Gentle planetary rotation
-    }
+    if (!isDragging) globeGroup.rotation.y += 0.0018;
     renderer.render(scene, camera);
   }
   animate();

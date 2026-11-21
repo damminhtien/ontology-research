@@ -213,7 +213,7 @@ export async function renderIntelligence(view, params) {
         <section class="panel"><h3 class="section-title">Identity decision review</h3>
           <div class="identity-forms">
             <form class="candidate-form"><h4>Review incoming source record</h4>
-              <label>Name <input name="name" maxlength="500" placeholder="Example: Vessel Alpha"></label>
+              <label>Name <input name="name" maxlength="500" placeholder="Name or alias from a source"></label>
               <label>Entity type <input name="entity_type" maxlength="100" value="${esc(entity.entity_type)}"></label>
               <label>Identifier namespace <input name="external_namespace" maxlength="200" placeholder="e.g. ais-mmsi"></label>
               <label>External ID <input name="external_id" maxlength="500"></label>

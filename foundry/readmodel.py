@@ -45,6 +45,23 @@ def format_instant(moment: datetime) -> str:
     return moment.isoformat().replace("+00:00", "Z")
 
 
+def parse_crs84_location(location_uri: str) -> tuple[float, float] | None:
+    """Return latitude/longitude from a source-position IRI, if it is valid."""
+    prefix = "urn:osint:crs84:"
+    if not location_uri.startswith(prefix):
+        return None
+    coordinates = location_uri.removeprefix(prefix).split(":")
+    if len(coordinates) != 2:
+        return None
+    try:
+        latitude, longitude = map(float, coordinates)
+    except ValueError:
+        return None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None
+    return latitude, longitude
+
+
 @dataclass(frozen=True)
 class EntityView:
     """Projection of one entity as the operational API sees it."""
@@ -299,6 +316,10 @@ class ReadModelStore(Protocol):
 
     def tracks_of(self, entity_id: str) -> list[dict]:
         """List tracks assigned to one entity."""
+        ...
+
+    def geospatial_positions_page(self, *, limit: int, offset: int) -> QueryPage[dict]:
+        """Page each entity's latest source-backed coordinate observation."""
         ...
 
     def stats(self, now: datetime | None = None) -> dict:
@@ -772,6 +793,95 @@ class ReadModel:
         tracks.sort(key=lambda track: track["track_id"])
         total = len(tracks)
         items = tuple(tracks[offset : offset + limit])
+        return QueryPage(
+            items=items,
+            total=total,
+            limit=limit,
+            offset=offset,
+            has_more=offset + len(items) < total,
+        )
+
+    def geospatial_positions_page(self, *, limit: int, offset: int) -> QueryPage[dict]:
+        """Return latest source-backed coordinates without implying they are live.
+
+        Expired observations remain visible with their source timestamp. Conflicting
+        coordinates at the same latest observation time remain separate records.
+        """
+        latest_by_entity: dict[str, datetime] = {}
+        locations_by_entity: dict[str, dict[str, dict]] = {}
+        now = datetime.now(UTC)
+
+        for assertion_id, assertion in self._assertions.items():
+            if (
+                assertion.predicate_iri != CORE_LOCATED_AT
+                or assertion.object.get("kind") != "location"
+                or assertion.status != "asserted"
+                or assertion.subject_status != "resolved"
+                or not assertion.source_ids
+            ):
+                continue
+            location_uri = assertion.object.get("value")
+            coordinates = (
+                parse_crs84_location(location_uri) if isinstance(location_uri, str) else None
+            )
+            if coordinates is None:
+                continue
+
+            observed_at = parse_instant(assertion.valid_from)
+            if observed_at > now:
+                continue
+            entity_id = self._canonical_id(assertion.subject_id)
+            entity = self.get_entity(entity_id)
+            if entity is None:
+                continue
+
+            latest = latest_by_entity.get(entity_id)
+            if latest is None or observed_at > latest:
+                latest_by_entity[entity_id] = observed_at
+                locations_by_entity[entity_id] = {}
+            elif observed_at < latest:
+                continue
+
+            location = locations_by_entity[entity_id].setdefault(
+                location_uri,
+                {
+                    "entity_id": entity_id,
+                    "name": entity.name,
+                    "entity_type": entity.entity_type,
+                    "location_uri": location_uri,
+                    "latitude": coordinates[0],
+                    "longitude": coordinates[1],
+                    "observed_at": format_instant(observed_at),
+                    "recorded_at": assertion.recorded_at,
+                    "source_ids": set(),
+                    "assertion_ids": set(),
+                },
+            )
+            location["source_ids"].update(assertion.source_ids)
+            location["assertion_ids"].add(assertion_id)
+
+        positions = []
+        for locations in locations_by_entity.values():
+            conflict = len(locations) > 1
+            for location in locations.values():
+                positions.append(
+                    {
+                        **location,
+                        "source_ids": sorted(location["source_ids"]),
+                        "assertion_ids": sorted(location["assertion_ids"]),
+                        "location_conflict": conflict,
+                    }
+                )
+        positions.sort(
+            key=lambda item: (
+                parse_instant(item["observed_at"]),
+                item["entity_id"],
+                item["location_uri"],
+            ),
+            reverse=True,
+        )
+        total = len(positions)
+        items = tuple(positions[offset : offset + limit])
         return QueryPage(
             items=items,
             total=total,

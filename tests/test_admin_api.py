@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from conftest import CORE_ONTOLOGY, SHAPES_FILE
 
 from foundry.console.app import create_app
-from foundry.events import EventLog
+from foundry.events import EventLog, make_event
 from foundry.identity import IdentityService
 from foundry.ingestion import IngestionPipeline
+from foundry.namespaces import CORE_LOCATED_AT
 
 TOKEN = "secret-admin-token"
 
@@ -256,13 +258,61 @@ class TestAdminExtendedFeatures:
         assert "items" in data
         assert data["total"] >= 1
 
-    def test_geospatial_features(self, client):
-        c, _tmp, _s, _d = client
+    def test_geospatial_features_are_source_backed(self, client):
+        c, tmp, survivor, duplicate = client
+        observed_at = datetime.now(UTC) - timedelta(minutes=1)
+        observed_text = observed_at.isoformat().replace("+00:00", "Z")
+        log = EventLog(tmp / "production.jsonl")
+        log.extend(
+            [
+                make_event(
+                    "AssertionMade",
+                    {
+                        "assertion_id": "urn:assert:source-position",
+                        "subject_id": survivor,
+                        "subject_ref": None,
+                        "predicate_iri": CORE_LOCATED_AT,
+                        "object": {
+                            "kind": "location",
+                            "value": "urn:osint:crs84:16.000000:110.000000",
+                        },
+                        "valid_from": observed_text,
+                        "valid_until": None,
+                        "recorded_at": observed_text,
+                        "source_ids": ["urn:source:opensky"],
+                        "evidence": [{"source_id": "urn:source:opensky", "locator": "record:1"}],
+                    },
+                ),
+                make_event(
+                    "AssertionMade",
+                    {
+                        "assertion_id": "urn:assert:without-source",
+                        "subject_id": duplicate,
+                        "subject_ref": None,
+                        "predicate_iri": CORE_LOCATED_AT,
+                        "object": {
+                            "kind": "location",
+                            "value": "urn:osint:crs84:15.000000:111.000000",
+                        },
+                        "valid_from": observed_text,
+                        "valid_until": None,
+                        "recorded_at": observed_text,
+                        "source_ids": [],
+                        "evidence": [],
+                    },
+                ),
+            ]
+        )
         res = c.get("/api/admin/geospatial/features", headers=_auth())
         assert res.status_code == 200
         data = res.json()
         assert data["type"] == "FeatureCollection"
-        assert len(data["features"]) >= 5
+        assert len(data["features"]) == 1
+        feature = data["features"][0]
+        assert feature["geometry"]["coordinates"] == [110.0, 16.0]
+        assert feature["properties"]["source_ids"] == ["urn:source:opensky"]
+        assert feature["properties"]["observed_at"] == observed_text
+        assert feature["properties"]["entity_id"] == survivor
 
     def test_graph_3d(self, client):
         c, _tmp, _s, _d = client
@@ -273,6 +323,8 @@ class TestAdminExtendedFeatures:
         assert "links" in data
         assert len(data["nodes"]) >= 20
         assert len(data["links"]) >= 20
+        assert not any(node["name"] == "Patrol Vessel Alpha" for node in data["nodes"])
+        assert all(node["id"].startswith(("http://", "https://")) for node in data["nodes"])
 
     def test_shacl_run(self, client):
         c, _tmp, _s, _d = client

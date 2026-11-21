@@ -20,7 +20,7 @@ from foundry.console.api.provenance_access import (
     visible_source_ids,
 )
 from foundry.events import EventLog
-from foundry.paths import demo_event_log_path, production_event_log_path
+from foundry.paths import production_event_log_path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -28,12 +28,16 @@ router = APIRouter(prefix="/monitor", tags=["monitoring"])
 
 
 def event_log_path() -> Path:
-    """Resolve the explicit event log or the active runtime's default log."""
-    if os.environ.get("FOUNDRY_EVENT_LOG"):
-        return demo_event_log_path()
-    if os.environ.get("FOUNDRY_DATABASE_URL"):
+    """Resolve the explicitly configured log or the production default.
+
+    The console never falls back to the seed/demo log. A local test or an
+    explicit development run can still select a log through FOUNDRY_EVENT_LOG.
+    """
+    if os.environ.get("FOUNDRY_ADMIN_LOG"):
         return production_event_log_path()
-    return demo_event_log_path()
+    if os.environ.get("FOUNDRY_EVENT_LOG"):
+        return Path(os.environ["FOUNDRY_EVENT_LOG"]).expanduser()
+    return production_event_log_path()
 
 
 def _validation_graphs() -> tuple[Graph, Graph, list[str], list[str]]:
@@ -66,7 +70,7 @@ def event_stats() -> dict:
             "path": str(path),
             "total": 0,
             "by_type": {},
-            "message": "no event log yet; run tools/seed_console_data.py",
+            "message": "No configured event log is available.",
         }
     by_type: dict[str, int] = {}
     total = 0

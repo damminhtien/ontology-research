@@ -15,6 +15,7 @@ from foundry.readmodel import (
     LocationFact,
     LocationResolution,
     format_instant,
+    parse_crs84_location,
     parse_instant,
 )
 
@@ -1015,6 +1016,102 @@ class PostgresReadModelStore:
         )
         return QueryPage(
             items=items,
+            total=total,
+            limit=limit,
+            offset=offset,
+            has_more=offset + len(items) < total,
+        )
+
+    def geospatial_positions_page(self, *, limit: int, offset: int) -> QueryPage[dict]:
+        """Page latest source-backed coordinates with conflicts left visible."""
+        now = datetime.now(UTC)
+        ctes = r"""WITH candidate AS (
+                       SELECT a.assertion_id, a.subject_id,
+                              a.object->>'value' AS location_uri,
+                              a.valid_from, a.recorded_at, a.source_ids
+                       FROM read_assertions AS a
+                       JOIN read_entities AS e ON e.entity_id = a.subject_id
+                       WHERE a.predicate_iri = %s AND a.status = 'asserted'
+                         AND a.subject_status = 'resolved' AND e.merged_into IS NULL
+                         AND a.object->>'kind' = 'location'
+                         AND jsonb_array_length(a.source_ids) > 0
+                         AND a.valid_from <= %s
+                         AND a.object->>'value' ~
+                             '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
+                         AND CASE
+                               WHEN a.object->>'value' ~
+                                 '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
+                               THEN split_part(a.object->>'value', ':', 4)::numeric
+                                    BETWEEN -90 AND 90
+                               ELSE FALSE
+                             END
+                         AND CASE
+                               WHEN a.object->>'value' ~
+                                 '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
+                               THEN split_part(a.object->>'value', ':', 5)::numeric
+                                    BETWEEN -180 AND 180
+                               ELSE FALSE
+                             END
+                     ), latest AS (
+                       SELECT subject_id, max(valid_from) AS observed_at
+                       FROM candidate GROUP BY subject_id
+                     ), grouped AS (
+                       SELECT e.entity_id, e.name, e.entity_type, c.location_uri,
+                              max(c.valid_from) AS observed_at,
+                              max(c.recorded_at) AS recorded_at,
+                              array_agg(DISTINCT source.source_id) AS source_ids,
+                              array_agg(DISTINCT c.assertion_id) AS assertion_ids
+                       FROM candidate AS c
+                       JOIN latest AS l
+                         ON l.subject_id = c.subject_id AND l.observed_at = c.valid_from
+                       JOIN read_entities AS e ON e.entity_id = c.subject_id
+                       CROSS JOIN LATERAL jsonb_array_elements_text(c.source_ids)
+                         AS source(source_id)
+                       WHERE e.merged_into IS NULL
+                       GROUP BY e.entity_id, e.name, e.entity_type, c.location_uri
+                     ), features AS (
+                       SELECT grouped.*,
+                              count(*) OVER (PARTITION BY entity_id) > 1 AS location_conflict
+                       FROM grouped
+                     )"""
+        with self.database.connection() as connection:
+            count_row = connection.execute(
+                ctes + " SELECT count(*) FROM features",
+                (CORE_LOCATED_AT, now),
+            ).fetchone()
+            rows = connection.execute(
+                ctes
+                + """ SELECT entity_id, name, entity_type, location_uri, observed_at,
+                             recorded_at, source_ids, assertion_ids, location_conflict
+                      FROM features
+                      ORDER BY observed_at DESC, entity_id, location_uri
+                      LIMIT %s OFFSET %s""",
+                (CORE_LOCATED_AT, now, limit, offset),
+            ).fetchall()
+
+        items = []
+        for row in rows:
+            coordinates = parse_crs84_location(row[3])
+            if coordinates is None:
+                continue
+            items.append(
+                {
+                    "entity_id": row[0],
+                    "name": row[1],
+                    "entity_type": row[2],
+                    "location_uri": row[3],
+                    "latitude": coordinates[0],
+                    "longitude": coordinates[1],
+                    "observed_at": format_instant(row[4]),
+                    "recorded_at": row[5],
+                    "source_ids": row[6],
+                    "assertion_ids": row[7],
+                    "location_conflict": row[8],
+                }
+            )
+        total = count_row[0] if count_row else 0
+        return QueryPage(
+            items=tuple(items),
             total=total,
             limit=limit,
             offset=offset,

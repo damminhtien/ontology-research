@@ -131,14 +131,22 @@ def get_profile() -> dict:
 
 @router.get("/templates")
 def get_templates(request: Request) -> dict:
-    """List registered templates and their example phrasings."""
+    """List supported query patterns and required bindings without sample records."""
     selector = _selector(request)
     service = SemanticQueryService(Dataset(), selector=selector)
     profile = load_vietnam_profile()
+    templates = [
+        {
+            "id": template["id"],
+            "label": template["label"],
+            "required_bindings": template["required_bindings"],
+        }
+        for template in service.template_catalog()
+    ]
     return {
         "profile_id": profile["profile_id"],
         "planner": getattr(selector, "name", "custom"),
-        "templates": service.template_catalog(),
+        "templates": templates,
     }
 
 
