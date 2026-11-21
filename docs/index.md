@@ -52,6 +52,7 @@ Nếu gặp lỗi, bắt đầu với [Tutorial 01 — Getting started](tutorial
 | Cấu hình entity/relation semantics và hỏi bằng CQ an toàn | `profiles/vietnam/README.md` · [Semantic Query](tutorials/06-console.md) |
 | Chạy các luồng sửa dữ liệu và data lanes | [Workflows guide](guides/workflows.md) |
 | Nạp PBF Geofabrik vào PostGIS và Oxigraph | [Geofabrik OSM import](guides/osm-geofabrik-import.md) |
+| Đồng bộ snapshot giữa PostgreSQL và Oxigraph | [PostgreSQL/Oxigraph consistency model](guides/postgres-oxigraph-consistency.md) |
 | Tra cứu lệnh CLI | [CLI reference](guides/cli-reference.md) |
 | Xem trạng thái triển khai và backlog | [Roadmap](generated/roadmap.md) |
 | Hiểu các quyết định kiến trúc | [ADRs 0001–0010](adr/ADR-0001-polyglot-persistence.md) |
