@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from foundry.console.api import (  # noqa: E402
     admin,
     crawler,
+    geoserver,
     impact,
     intelligence,
     monitor,
@@ -89,6 +90,7 @@ def create_app(*, semantic_intent_selector: IntentSelector | None = None) -> Fas
         projection.router,
         monitor.router,
         crawler.router,
+        geoserver.router,
         intelligence.router,
         admin.router,
     ):

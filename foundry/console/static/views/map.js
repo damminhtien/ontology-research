@@ -1,7 +1,7 @@
 /** Geospatial Operations Map: Interactive Leaflet 2D tactical map with real-time AIS tracks,
  * maritime facilities, EEZ boundaries, OSM features, and historical trajectory playback.
  */
-import { esc, get, badge, formatCoords } from "../api.js";
+import { esc, get, post, badge, formatCoords, showToast } from "../api.js";
 
 let mapInstance = null;
 let playbackTimer = null;
@@ -12,6 +12,7 @@ let layers = {
   facilities: null,
   zones: null,
   osm: null,
+  ontologyOsm: null,
 };
 
 export async function renderMap(view) {
@@ -45,6 +46,7 @@ export async function renderMap(view) {
             <label><input type="checkbox" id="toggle-tracks" checked> Trajectories</label>
             <label><input type="checkbox" id="toggle-zones" checked> EEZ / Zones</label>
             <label><input type="checkbox" id="toggle-osm" checked> OSM Layer</label>
+            <label><input type="checkbox" id="toggle-ontology-osm" checked> Full OSM ontology <span id="geoserver-status">(zoom 9+)</span></label>
           </div>
           <button id="map-reset-view" class="btn-subtle" title="Reset Camera">Reset View</button>
         </div>
@@ -101,6 +103,14 @@ export async function renderMap(view) {
   const mapEl = view.querySelector("#leaflet-map");
   if (!mapEl) return;
 
+  let localSessionReady = false;
+  try {
+    await post("/api/crawler/session", {});
+    localSessionReady = true;
+  } catch {
+    // The other map layers remain useful when the local GeoServer session is unavailable.
+  }
+
   // Initialize Leaflet Map
   mapInstance = L.map(mapEl, {
     center: [14.0, 111.0],
@@ -125,6 +135,24 @@ export async function renderMap(view) {
   layers.facilities = L.layerGroup().addTo(mapInstance);
   layers.zones = L.layerGroup().addTo(mapInstance);
   layers.osm = L.layerGroup().addTo(mapInstance);
+  layers.ontologyOsm = L.tileLayer.wms("/api/geoserver/wms", {
+    layers: "foundry_osm:ontology_features",
+    styles: "ontology_osm",
+    format: "image/png",
+    transparent: true,
+    version: "1.1.1",
+    srs: "EPSG:3857",
+    minZoom: 9,
+    maxZoom: 19,
+    tileSize: 256,
+    opacity: 0.82,
+    updateWhenIdle: true,
+    keepBuffer: 1,
+  });
+  if (localSessionReady && view.querySelector("#toggle-ontology-osm")?.checked) {
+    layers.ontologyOsm.addTo(mapInstance);
+  }
+  updateGeoServerStatus(localSessionReady);
 
   // Fetch Features
   try {
@@ -135,7 +163,9 @@ export async function renderMap(view) {
     console.error("Failed to load geospatial features:", err);
   }
 
-  setupEventListeners(view);
+  const ontologyToggle = view.querySelector("#toggle-ontology-osm");
+  if (ontologyToggle) ontologyToggle.disabled = !localSessionReady;
+  setupEventListeners(view, localSessionReady);
 }
 
 function createVesselIcon(props) {
@@ -385,7 +415,7 @@ function closeDrawer() {
   if (drawer) drawer.classList.add("closed");
 }
 
-function setupEventListeners(view) {
+function setupEventListeners(view, localSessionReady) {
   // Drawer close button
   view.querySelector("#drawer-close")?.addEventListener("click", closeDrawer);
 
@@ -414,6 +444,13 @@ function setupEventListeners(view) {
     if (e.target.checked) mapInstance.addLayer(layers.osm);
     else mapInstance.removeLayer(layers.osm);
   });
+
+  view.querySelector("#toggle-ontology-osm")?.addEventListener("change", (e) => {
+    if (e.target.checked && localSessionReady) mapInstance.addLayer(layers.ontologyOsm);
+    else mapInstance.removeLayer(layers.ontologyOsm);
+  });
+
+  mapInstance.on("click", identifyOntologyFeature);
 
   // Reset View
   view.querySelector("#map-reset-view")?.addEventListener("click", () => {
@@ -518,4 +555,130 @@ function setupEventListeners(view) {
     sessionStorage.setItem("foundry.admin.prefill_duplicate", entityName);
     location.hash = "#/admin";
   };
+}
+
+async function updateGeoServerStatus(sessionReady) {
+  const status = document.getElementById("geoserver-status");
+  if (!status) return;
+  if (!sessionReady) {
+    status.textContent = "(local session unavailable)";
+    return;
+  }
+  status.textContent = "(checking GeoServer…)";
+  try {
+    const result = await get("/api/geoserver/status");
+    status.textContent = result.available ? "(GeoServer online · zoom 9+)" : "(layer not published)";
+  } catch {
+    status.textContent = "(GeoServer offline · zoom 9+)";
+  }
+}
+
+async function identifyOntologyFeature(event) {
+  if (!mapInstance || !layers.ontologyOsm || !mapInstance.hasLayer(layers.ontologyOsm)) return;
+  if (event.originalEvent?.target?.closest?.(".leaflet-interactive, .leaflet-marker-icon, .leaflet-popup")) {
+    return;
+  }
+  if (mapInstance.getZoom() < 9) {
+    showToast("Zoom to level 9 or closer to inspect OSM ontology features.");
+    return;
+  }
+
+  const point = mapInstance.options.crs.project(event.latlng);
+  const tileSpan = 40_075_016.68557849 / 2 ** mapInstance.getZoom();
+  const halfTile = tileSpan / 2;
+  const params = new URLSearchParams({
+    service: "WMS",
+    request: "GetFeatureInfo",
+    version: "1.1.1",
+    layers: "foundry_osm:ontology_features",
+    query_layers: "foundry_osm:ontology_features",
+    styles: "ontology_osm",
+    format: "image/png",
+    info_format: "application/json",
+    srs: "EPSG:3857",
+    bbox: [point.x - halfTile, point.y - halfTile, point.x + halfTile, point.y + halfTile].join(","),
+    width: "256",
+    height: "256",
+    x: "128",
+    y: "128",
+    feature_count: "5",
+    buffer: "4",
+  });
+
+  try {
+    const response = await fetch(`/api/geoserver/wms?${params}`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error("GeoServer identify request failed");
+    const result = await response.json();
+    const feature = result.features?.[0];
+    if (!feature) {
+      showToast("No OSM ontology feature at this location.");
+      return;
+    }
+    openOntologyFeature(feature.properties || {}, feature.geometry || null);
+  } catch (error) {
+    showToast(error.message || "Could not inspect the OSM feature.", "warn");
+  }
+}
+
+function openOntologyFeature(properties, geometry) {
+  const drawer = document.getElementById("map-drawer");
+  const title = document.getElementById("drawer-title");
+  const content = document.getElementById("drawer-content");
+  if (!drawer || !content || !title) return;
+
+  const tags = decodeGeoServerJson(properties.tags_json) || {};
+  const nodeRefs = decodeGeoServerJson(properties.node_refs_json) || [];
+  const members = decodeGeoServerJson(properties.members_json) || [];
+  const osmId = `${properties.osm_type || "OSM"}/${properties.osm_id || "unknown"}`;
+  title.textContent = tags.name || osmId;
+  const rows = [
+    ["Canonical IRI", properties.feature_iri],
+    ["Ontology class", properties.class_iri],
+    ["OSM object", osmId],
+    ["Version", properties.version],
+    ["Updated", properties.osm_timestamp],
+    ["Geometry", geometry?.type],
+    ["Source", properties.source_iri],
+    ["Dataset", properties.dataset_id],
+  ].filter(([, value]) => value != null && value !== "");
+  const tagRows = Object.entries(tags).slice(0, 40).map(([key, value]) => [
+    `tag: ${key}`,
+    typeof value === "string" ? value : JSON.stringify(value),
+  ]);
+  content.innerHTML = `
+    <div class="drawer-section">
+      <div class="row section-heading"><h4>OSM Ontology Feature</h4>${badge("info", "GeoServer WMS")}</div>
+      <table class="data"><tbody>
+        ${rows.map(([key, value]) => `<tr><td>${esc(key)}</td><td class="mono">${esc(value)}</td></tr>`).join("")}
+        ${tagRows.map(([key, value]) => `<tr><td><code>${esc(key)}</code></td><td>${esc(value)}</td></tr>`).join("")}
+      </tbody></table>
+      ${renderReferenceList("Way node references", nodeRefs)}
+      ${renderReferenceList("Relation members", members)}
+      ${Object.keys(tags).length > tagRows.length ? `<p class="muted">Showing ${tagRows.length} of ${Object.keys(tags).length} tags.</p>` : ""}
+    </div>`;
+  drawer.classList.remove("closed");
+}
+
+function decodeGeoServerJson(value) {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function renderReferenceList(label, values) {
+  if (!Array.isArray(values) || values.length === 0) return "";
+  const preview = values.slice(0, 40);
+  const entries = preview.map((value) => {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    return `<li><code>${esc(text)}</code></li>`;
+  }).join("");
+  const remainder = values.length > preview.length
+    ? `<p class="muted">Showing ${preview.length} of ${values.length} records.</p>`
+    : "";
+  return `<details><summary>${esc(label)} (${values.length})</summary><ol>${entries}</ol>${remainder}</details>`;
 }
