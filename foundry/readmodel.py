@@ -152,16 +152,24 @@ class ReadModelStore(Protocol):
         """Check whether an event was already processed."""
         ...
 
-    def mark_applied(self, event_id: str, sequence: int | None) -> None:
+    def mark_applied(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record a projected event and advance the checkpoint."""
         ...
 
-    def mark_skipped(self, event_id: str, sequence: int | None) -> None:
+    def mark_skipped(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record an unsupported event as processed."""
         ...
 
     def touch(self, event_time: datetime) -> None:
         """Advance projection freshness metadata."""
+        ...
+
+    def touch_source(self, source_id: str, event_time: datetime) -> None:
+        """Record the newest event time attributed to one source."""
         ...
 
     def upsert_entity(
@@ -323,7 +331,7 @@ class ReadModelStore(Protocol):
         ...
 
     def stats(self, now: datetime | None = None) -> dict:
-        """Return operational counts and projection lag."""
+        """Return operational counts, apply latency, and source freshness."""
         ...
 
 
@@ -351,6 +359,7 @@ class ReadModel:
         self._processed_event_ids: set[str] = set()
         self._checkpoint_sequence: int | None = None
         self._last_event_time: datetime | None = None
+        self._source_last_event_time: dict[str, datetime] = {}
 
     # -- write surface (called by the projector only) -----------------------
 
@@ -559,8 +568,11 @@ class ReadModel:
         """True when this exact event was already folded into the model."""
         return event_id in self._processed_event_ids
 
-    def mark_applied(self, event_id: str, sequence: int | None) -> None:
+    def mark_applied(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record one applied event and advance the checkpoint watermark."""
+        del event_time  # in-memory replay has no durable apply timestamp
         self._applied_event_ids.add(event_id)
         self._processed_event_ids.add(event_id)
         if sequence is not None and (
@@ -568,8 +580,11 @@ class ReadModel:
         ):
             self._checkpoint_sequence = sequence
 
-    def mark_skipped(self, event_id: str, sequence: int | None) -> None:
+    def mark_skipped(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record an unknown event as processed so future replay can resume."""
+        del event_time
         self._processed_event_ids.add(event_id)
         if sequence is not None and (
             self._checkpoint_sequence is None or sequence > self._checkpoint_sequence
@@ -587,9 +602,17 @@ class ReadModel:
         return len(self._applied_event_ids)
 
     def touch(self, event_time: datetime) -> None:
-        """Track the newest event time seen for lag calculation."""
+        """Track the newest event time folded into the projection."""
         if self._last_event_time is None or event_time > self._last_event_time:
             self._last_event_time = event_time
+
+    def touch_source(self, source_id: str, event_time: datetime) -> None:
+        """Track the newest projected event attributed to a source."""
+        source_times = getattr(self, "_source_last_event_time", None)
+        if source_times is None:
+            source_times = self._source_last_event_time = {}
+        if source_id not in source_times or source_times[source_id] < event_time:
+            source_times[source_id] = event_time
 
     def transaction(self) -> AbstractContextManager[object]:
         """Provide interface parity; in-memory writes are not transactional."""
@@ -723,15 +746,12 @@ class ReadModel:
         }
 
     def stats(self, now: datetime | None = None) -> dict:
-        """Health numbers for monitoring: counts and projection lag in seconds."""
+        """Return projection counts, apply latency, and source freshness."""
         from foundry.events import utc_now_iso
 
         current = now or parse_instant(utc_now_iso())
-        lag_seconds = (
-            (current - self._last_event_time).total_seconds()
-            if self._last_event_time is not None
-            else None
-        )
+        last_event_time = getattr(self, "_last_event_time", None)
+        source_times = getattr(self, "_source_last_event_time", {})
         current_facts = [
             resolution.fact
             for entity_id in self._location_history
@@ -747,12 +767,21 @@ class ReadModel:
             "tracks": len(self._tracks),
             "pending_observations": self.pending_count,
             "pending_assertions": self.pending_count,
-            "last_event_time": (
-                self._last_event_time.strftime("%Y-%m-%dT%H:%M:%SZ")
-                if self._last_event_time
-                else None
+            "last_projected_event_time": (
+                format_instant(last_event_time.astimezone(UTC)) if last_event_time else None
             ),
-            "lag_seconds": lag_seconds,
+            "last_apply_event_sequence": None,
+            "last_apply_event_recorded_at": None,
+            "last_applied_at": None,
+            "last_apply_latency_seconds": None,
+            "source_freshness": [
+                {
+                    "source_id": source_id,
+                    "last_recorded_event_at": format_instant(event_time.astimezone(UTC)),
+                    "age_seconds": max(0.0, (current - event_time).total_seconds()),
+                }
+                for source_id, event_time in sorted(source_times.items())
+            ],
         }
 
     # -- track store (tracking vertical, Phase 4) ------------------------------

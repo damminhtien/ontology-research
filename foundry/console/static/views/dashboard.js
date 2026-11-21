@@ -67,11 +67,13 @@ export async function renderDashboard(view) {
       valueEl.textContent = "—";
       subEl.textContent = "no event log yet";
     } else {
-      const ok = proj.within_slo !== false;
-      valueEl.innerHTML = badge(ok ? "ok" : "error", `${proj.entities}`);
-      subEl.textContent = proj.within_slo === null
-        ? `${proj.with_location} with location`
-        : `lag ${proj.lag_seconds.toFixed(2)}s · ${proj.with_location} located`;
+      const backlog = proj.projection_backlog_events;
+      valueEl.innerHTML = badge(backlog === 0 ? "ok" : "error", `${backlog} waiting`);
+      const applyLatency = proj.last_apply_latency_seconds;
+      const latency = applyLatency === null || applyLatency === undefined
+        ? "apply latency not measured yet"
+        : `last apply ${(applyLatency * 1000).toFixed(1)}ms at ${proj.last_applied_at}`;
+      subEl.textContent = `${latency} · ${proj.with_location} located`;
     }
   } catch (_err) {
     // leave placeholder; health badge will show API issues

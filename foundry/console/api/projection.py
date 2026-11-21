@@ -102,6 +102,7 @@ def _read_model() -> ReadModelStore:
                 meta = {}
 
         checkpoint = model.checkpoint_sequence if model is not None else None
+        metrics_missing = model is not None and not hasattr(model, "_source_last_event_time")
         previous_segments = meta.get("segments")
         current_segments = [list(segment) for segment in fingerprint]
         active_grew = (
@@ -122,7 +123,7 @@ def _read_model() -> ReadModelStore:
             and meta.get("checkpoint_sequence") == checkpoint
             and active_grew
         )
-        if grew:
+        if grew and not metrics_missing:
             # append-only growth: fold in only what came after the checkpoint
             events = log.read_all()  # validates the entire log
             Projector(model).replay(events, after_sequence=checkpoint)
@@ -171,15 +172,21 @@ def reset_cache() -> None:
 
 @router.get("")
 def projection_stats() -> dict:
-    """Projection health: counts, freshness, and lag vs the 5s SLO."""
+    """Return projection backlog, apply latency, and source data freshness."""
     model = _read_model()
     stats = model.stats()
-    lag = stats["lag_seconds"]
-    exists = EventLog(event_log_path()).has_data()
+    log = EventLog(event_log_path())
+    log_last_sequence = log.last_sequence
+    checkpoint_sequence = model.checkpoint_sequence or 0
+    apply_latency = stats["last_apply_latency_seconds"]
     return {
-        "exists": exists,
-        "slo_lag_seconds": 5,
-        "within_slo": None if lag is None else lag <= 5.0,
+        "exists": log.has_data(),
+        "event_log_last_sequence": log_last_sequence,
+        "projection_checkpoint_sequence": checkpoint_sequence,
+        "projection_backlog_events": max(0, log_last_sequence - checkpoint_sequence),
+        "projection_checkpoint_ahead": checkpoint_sequence > log_last_sequence,
+        "apply_latency_slo_seconds": 5,
+        "apply_latency_within_slo": (None if apply_latency is None else 0 <= apply_latency <= 5.0),
         **stats,
     }
 

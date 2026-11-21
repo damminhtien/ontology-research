@@ -42,6 +42,7 @@ def test_migrations_are_applied_once(postgres_database):
     assert rows == [
         ("001_operational_store.sql",),
         ("002_assertion_surface_lookup.sql",),
+        ("003_projection_health_metrics.sql",),
     ]
 
 
@@ -415,6 +416,69 @@ def test_projector_group_commit_rolls_back_and_replays_idempotently(postgres_dat
     assert model.checkpoint_sequence == 2
     assert model.applied_event_count == 2
     assert postgres_database.verify_projection(log.last_sequence)["consistent"] is True
+
+
+def test_projection_metrics_record_apply_latency_and_source_freshness(postgres_database, tmp_path):
+    store = PostgresReadModelStore(postgres_database)
+    log = EventLog(tmp_path / "projection-metrics.jsonl")
+    log.extend(
+        [
+            make_event(
+                "EntityCreated",
+                {
+                    "entity_id": "urn:world:entity:projection-metrics",
+                    "entity_type": "Platform",
+                    "name": "Projection Metrics Fixture",
+                    "source_id": "metrics-fixture",
+                },
+            )
+        ]
+    )
+    event = next(log.iter_all())
+
+    Projector(store).apply(event)
+
+    stats = store.stats()
+    assert stats["last_apply_event_sequence"] == 1
+    assert stats["last_apply_latency_seconds"] is not None
+    assert stats["last_applied_at"] is not None
+    assert stats["source_freshness"][0]["source_id"] == "urn:source:metrics-fixture"
+    with postgres_database.connection() as connection:
+        event_time, applied_at = connection.execute(
+            "SELECT event_time, applied_at FROM projection_events WHERE event_id = %s",
+            (event.event_id,),
+        ).fetchone()
+    assert event_time == parse_instant(event.occurred_at)
+    assert applied_at >= event_time
+
+
+def test_projection_batch_tracks_source_freshness_for_skipped_events(postgres_database):
+    store = PostgresReadModelStore(postgres_database)
+    known = make_event(
+        "EntityCreated",
+        {
+            "entity_id": "urn:world:entity:projection-freshness-known",
+            "entity_type": "Platform",
+            "name": "Known Event",
+            "source_id": "known-source",
+        },
+    )
+    skipped = replace(
+        known,
+        event_id=f"{known.event_id}-skipped",
+        event_type="FutureEvent",
+        occurred_at="2026-11-20T00:00:00Z",
+        payload={**known.payload, "source_id": "urn:source:skipped-source"},
+    )
+
+    stats = Projector(store).apply_batch([known, skipped])
+
+    assert stats.applied == 1
+    assert stats.skipped == 1
+    source_times = {
+        row["source_id"]: row["last_recorded_event_at"] for row in store.stats()["source_freshness"]
+    }
+    assert source_times["urn:source:skipped-source"] == "2026-11-20T00:00:00Z"
 
 
 def test_new_name_collision_reopens_resolved_pending_assertions(postgres_database, tmp_path):

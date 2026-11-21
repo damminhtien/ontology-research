@@ -104,7 +104,7 @@ class PostgresDatabase:
         """Clear rebuildable identity and read projections, preserving the log."""
         with self.transaction() as connection:
             connection.execute(
-                """TRUNCATE TABLE projection_events,
+                """TRUNCATE TABLE projection_events, projection_source_freshness,
                    read_tracks, read_assertions, read_entity_names, read_entities,
                    identity_cannot_links, identity_source_records, identity_merges,
                    identity_external_ids, identity_alias_tokens, identity_aliases,

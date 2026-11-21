@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -263,7 +264,33 @@ class TestProjectionEndpoints:
         assert data["exists"] is True
         assert data["entities"] == 1
         assert data["with_location"] == 1
-        assert data["last_event_time"] is not None
+        assert data["event_log_last_sequence"] == data["projection_checkpoint_sequence"]
+        assert data["projection_backlog_events"] == 0
+        assert data["last_projected_event_time"] is not None
+        assert data["last_apply_latency_seconds"] is None
+        assert {row["source_id"] for row in data["source_freshness"]} == {
+            "urn:source:s1",
+            "urn:source:s2",
+        }
+
+    def test_projection_backlog_counts_unprojected_sequences(self, seeded_client, monkeypatch):
+        from os import environ
+
+        from foundry.console.api import projection
+        from foundry.events import EventLog
+        from foundry.projector import Projector
+        from foundry.readmodel import ReadModel
+
+        events = list(EventLog(Path(environ["FOUNDRY_EVENT_LOG"])).iter_all())
+        partial = ReadModel()
+        Projector(partial).apply(events[0])
+        monkeypatch.setattr(projection, "_read_model", lambda: partial)
+
+        data = seeded_client.get("/api/projection").json()
+
+        assert data["event_log_last_sequence"] == 2
+        assert data["projection_checkpoint_sequence"] == 1
+        assert data["projection_backlog_events"] == 1
 
     def test_entity_by_id_with_current_location(self, seeded_client):
         data = seeded_client.get("/api/projection/entities/urn:x:patrol-01").json()

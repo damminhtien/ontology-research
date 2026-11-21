@@ -31,7 +31,9 @@ stream mà không đổi payload contract (schema_version field đã có sẵn).
 
 - (+) Full history + replay; read models rebuild được từ log bất kỳ lúc nào.
 - (+) Provenance trở thành first-class: mọi event mang source_ids.
-- (-) Read models luôn lag sau log → ProjectionLag < 5s là SLO.
+- (-) Read models có thể tụt sau log. Backlog đo bằng sequence gap; apply latency
+  đo từ `occurred_at` đến lúc projection commit và có SLO < 5s. Freshness nguồn
+  được theo dõi riêng theo source.
 - ~~Supersede/correction events sẽ được thêm ở Phase 5 khi có governance.~~
   Đã có: `EntityMerged`
   ([ADR-0007](ADR-0007-under-merge-repair-via-append-only-merge-events.md)) —

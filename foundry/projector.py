@@ -38,6 +38,22 @@ class ProjectStats:
     duplicates: int = 0
 
 
+def _event_source_ids(event: SemanticEvent) -> tuple[str, ...]:
+    """Return source IDs declared directly on an event or its evidence."""
+    payload = event.payload
+    raw_source_ids = payload.get("source_ids")
+    values = list(raw_source_ids) if isinstance(raw_source_ids, (list, tuple, set)) else []
+    source_id = payload.get("source_id")
+    if isinstance(source_id, str):
+        values.append(source_id)
+    for evidence in payload.get("evidence") or ():
+        if isinstance(evidence, dict) and isinstance(evidence.get("source_id"), str):
+            values.append(evidence["source_id"])
+    return tuple(
+        sorted({value.strip() for value in values if isinstance(value, str) and value.strip()})
+    )
+
+
 class Projector:
     """Applies domain events onto a ReadModel."""
 
@@ -118,7 +134,9 @@ class Projector:
 
         if record:
             self._model.touch(occurred)
-            self._model.mark_applied(event.event_id, event.sequence)
+            for source_id in _event_source_ids(event):
+                self._model.touch_source(source_id, occurred)
+            self._model.mark_applied(event.event_id, event.sequence, occurred)
         return True
 
     def apply_batch(
@@ -246,16 +264,31 @@ class Projector:
 
             if callable(bulk_mark):
                 bulk_mark(
-                    ((event.event_id, event.sequence, handled) for event, handled in processed),
+                    (
+                        (event.event_id, event.sequence, handled, parse_instant(event.occurred_at))
+                        for event, handled in processed
+                    ),
                     last_event_time=max(handled_times) if handled_times else None,
+                    source_events=(
+                        (source_id, parse_instant(event.occurred_at))
+                        for event, handled in processed
+                        for source_id in _event_source_ids(event)
+                    ),
                 )
             else:
                 for event, handled in processed:
+                    event_time = parse_instant(event.occurred_at)
+                    for source_id in _event_source_ids(event):
+                        self._model.touch_source(source_id, event_time)
                     if handled:
-                        self._model.touch(parse_instant(event.occurred_at))
-                        self._model.mark_applied(event.event_id, event.sequence)
+                        self._model.touch(event_time)
+                        self._model.mark_applied(event.event_id, event.sequence, event_time)
                     else:
-                        self._model.mark_skipped(event.event_id, event.sequence)
+                        self._model.mark_skipped(
+                            event.event_id,
+                            event.sequence,
+                            event_time,
+                        )
 
         return ProjectStats(
             applied=applied,
@@ -311,7 +344,11 @@ class Projector:
             if self.apply(event):
                 applied += 1
             else:
-                self._model.mark_skipped(event.event_id, event.sequence)
+                event_time = parse_instant(event.occurred_at)
+                with self._model.transaction():
+                    for source_id in _event_source_ids(event):
+                        self._model.touch_source(source_id, event_time)
+                    self._model.mark_skipped(event.event_id, event.sequence, event_time)
                 skipped += 1
         return ProjectStats(
             applied=applied, skipped=skipped, by_type=by_type, duplicates=duplicates

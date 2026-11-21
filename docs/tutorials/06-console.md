@@ -21,7 +21,7 @@ Các màn hình monitor đọc projection và trạng thái từ logic trong `fo
 - **Dependency DAG** — có vòng lặp hay import ngược chiều không
 - **CQ regression** — 41 executable competency queries pass/fail
 - **Worst stability** — module kém ổn định nhất
-- **Projection** — số entities + projection lag so SLO 5s
+- **Projection** — số event đang chờ, apply latency gần nhất và số entity có location
 - **Events logged** — tổng events theo type
 
 Bên dưới: bảng modules (version, classes/props, last release) và bảng stability
@@ -134,7 +134,8 @@ và không được nạp vào giao diện mặc định.
 
 ## Projection — read model
 
-- Cards read-model stats + projection lag
+- Cards read-model stats, backlog event và apply latency
+- Bảng freshness của dữ liệu theo source
 - Biểu đồ D3: p95 latency vs SLO (xanh/vàng theo ngưỡng)
 - Bảng p50/p95/p99 đầy đủ từ `build/benchmark-report.json`
   (chạy `make benchmark` nếu chưa có)
@@ -166,8 +167,10 @@ Mọi view đều gọi REST endpoint — dùng trực tiếp được:
 curl -s http://127.0.0.1:8787/api/projection
 ```
 
-Response gồm trạng thái projection, số entity/location, projection lag và thời
-điểm event gần nhất. Giá trị phụ thuộc event log và trạng thái runtime hiện tại.
+Response gồm số event trong log và checkpoint, số event còn chờ projection,
+latency của event áp dụng gần nhất, cùng thời điểm và tuổi của event source gần
+nhất đã được projector xử lý. Backlog và apply latency đo trạng thái projector;
+source freshness đo độ mới của dữ liệu đã ghi nhận, không dùng chung một SLO.
 
 ```bash
 curl -s 'http://127.0.0.1:8787/api/projection/lookup?name=Patrol+Vessel+01'

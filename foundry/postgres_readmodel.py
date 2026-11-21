@@ -77,33 +77,54 @@ class PostgresReadModelStore:
 
     def mark_processed_batch(
         self,
-        entries: Iterable[tuple[str, int | None, bool]],
+        entries: Iterable[tuple[str, int | None, bool, datetime]],
         *,
         last_event_time: datetime | None,
+        source_events: Iterable[tuple[str, datetime]] = (),
     ) -> None:
-        """Write a group ledger and advance its checkpoint in one statement."""
+        """Write event timing, source freshness, and checkpoint atomically."""
         batch = tuple(entries)
         if not batch:
             return
+        source_batch = tuple(source_events)
         with self.database.connection() as connection:
             connection.execute(
                 """CREATE TEMP TABLE IF NOT EXISTS projection_event_stage (
                        event_id text NOT NULL,
                        sequence bigint,
-                       applied boolean NOT NULL
+                       applied boolean NOT NULL,
+                       event_time timestamptz NOT NULL
                    ) ON COMMIT DELETE ROWS"""
             )
             connection.execute("TRUNCATE pg_temp.projection_event_stage")
             with connection.cursor().copy(
-                """COPY pg_temp.projection_event_stage(event_id, sequence, applied)
+                """COPY pg_temp.projection_event_stage(
+                       event_id, sequence, applied, event_time
+                   )
                    FROM STDIN"""
             ) as copy:
                 for entry in batch:
                     copy.write_row(entry)
             connection.execute(
+                """CREATE TEMP TABLE IF NOT EXISTS projection_source_stage (
+                       source_id text NOT NULL,
+                       event_time timestamptz NOT NULL
+                   ) ON COMMIT DELETE ROWS"""
+            )
+            connection.execute("TRUNCATE pg_temp.projection_source_stage")
+            with connection.cursor().copy(
+                """COPY pg_temp.projection_source_stage(source_id, event_time)
+                   FROM STDIN"""
+            ) as copy:
+                for source_event in source_batch:
+                    copy.write_row(source_event)
+            connection.execute(
                 """WITH inserted AS (
-                       INSERT INTO projection_events(event_id, sequence, applied)
-                       SELECT event_id, sequence, applied FROM pg_temp.projection_event_stage
+                       INSERT INTO projection_events(
+                           event_id, sequence, applied, event_time, applied_at
+                       )
+                       SELECT event_id, sequence, applied, event_time, clock_timestamp()
+                       FROM pg_temp.projection_event_stage
                        ON CONFLICT (event_id) DO NOTHING
                        RETURNING sequence, applied
                      ),
@@ -130,22 +151,47 @@ class PostgresReadModelStore:
                      WHERE singleton = TRUE""",
                 (last_event_time, last_event_time),
             )
+            connection.execute(
+                """INSERT INTO projection_source_freshness(source_id, last_event_time)
+                   SELECT source_id, max(event_time)
+                   FROM pg_temp.projection_source_stage
+                   GROUP BY source_id
+                   ON CONFLICT (source_id) DO UPDATE
+                   SET last_event_time = GREATEST(
+                       projection_source_freshness.last_event_time,
+                       EXCLUDED.last_event_time
+                   )"""
+            )
 
-    def mark_applied(self, event_id: str, sequence: int | None) -> None:
+    def mark_applied(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Persist an applied event and advance the committed watermark."""
-        self._mark_processed(event_id, sequence, applied=True)
+        self._mark_processed(event_id, sequence, applied=True, event_time=event_time)
 
-    def mark_skipped(self, event_id: str, sequence: int | None) -> None:
+    def mark_skipped(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Persist an unknown event as processed without counting it as applied."""
-        self._mark_processed(event_id, sequence, applied=False)
+        self._mark_processed(event_id, sequence, applied=False, event_time=event_time)
 
-    def _mark_processed(self, event_id: str, sequence: int | None, *, applied: bool) -> None:
+    def _mark_processed(
+        self,
+        event_id: str,
+        sequence: int | None,
+        *,
+        applied: bool,
+        event_time: datetime | None,
+    ) -> None:
         with self.database.connection() as connection:
             inserted = connection.execute(
-                """INSERT INTO projection_events(event_id, sequence, applied)
-                   VALUES (%s, %s, %s) ON CONFLICT (event_id) DO NOTHING
+                """INSERT INTO projection_events(
+                       event_id, sequence, applied, event_time, applied_at
+                   )
+                   VALUES (%s, %s, %s, %s, clock_timestamp())
+                   ON CONFLICT (event_id) DO NOTHING
                    RETURNING event_id""",
-                (event_id, sequence, applied),
+                (event_id, sequence, applied, event_time),
             ).fetchone()
             if inserted is None:
                 return
@@ -158,6 +204,20 @@ class PostgresReadModelStore:
                        applied_count = applied_count + %s
                    WHERE singleton = TRUE""",
                 (sequence, sequence, int(applied)),
+            )
+
+    def touch_source(self, source_id: str, event_time: datetime) -> None:
+        """Advance one source's latest recorded event time."""
+        with self.database.connection() as connection:
+            connection.execute(
+                """INSERT INTO projection_source_freshness(source_id, last_event_time)
+                   VALUES (%s, %s)
+                   ON CONFLICT (source_id) DO UPDATE
+                   SET last_event_time = GREATEST(
+                       projection_source_freshness.last_event_time,
+                       EXCLUDED.last_event_time
+                   )""",
+                (source_id, event_time),
             )
 
     @property
@@ -179,7 +239,7 @@ class PostgresReadModelStore:
         return row[0] if row else 0
 
     def touch(self, event_time: datetime) -> None:
-        """Advance the last-event timestamp for lag reporting."""
+        """Advance the latest event timestamp represented in the projection."""
         with self.database.connection() as connection:
             connection.execute(
                 """UPDATE projection_state
@@ -1119,7 +1179,7 @@ class PostgresReadModelStore:
         )
 
     def stats(self, now: datetime | None = None) -> dict:
-        """Summarize entity, assertion, location, and freshness metrics."""
+        """Summarize counts, latest apply latency, and per-source freshness."""
         from foundry.events import utc_now_iso
 
         current = now or parse_instant(utc_now_iso())
@@ -1142,11 +1202,39 @@ class PostgresReadModelStore:
                        (SELECT count(*) FROM read_tracks),
                        (SELECT count(*) FROM read_assertions
                          WHERE subject_ref IS NOT NULL AND subject_id = ''),
-                       (SELECT last_event_time FROM projection_state WHERE singleton = TRUE)""",
+                       (SELECT last_event_time FROM projection_state WHERE singleton = TRUE),
+                       (SELECT sequence FROM projection_events
+                         WHERE applied AND event_time IS NOT NULL AND applied_at IS NOT NULL
+                         ORDER BY sequence DESC NULLS LAST LIMIT 1),
+                       (SELECT event_time FROM projection_events
+                         WHERE applied AND event_time IS NOT NULL AND applied_at IS NOT NULL
+                         ORDER BY sequence DESC NULLS LAST LIMIT 1),
+                       (SELECT applied_at FROM projection_events
+                         WHERE applied AND event_time IS NOT NULL AND applied_at IS NOT NULL
+                         ORDER BY sequence DESC NULLS LAST LIMIT 1),
+                       (SELECT EXTRACT(EPOCH FROM applied_at - event_time)
+                         FROM projection_events
+                         WHERE applied AND event_time IS NOT NULL AND applied_at IS NOT NULL
+                         ORDER BY sequence DESC NULLS LAST LIMIT 1)""",
                 (CORE_LOCATED_AT, current, current),
             ).fetchone()
-        entities, with_location, locations, assertions, tracks, pending, last_event_time = counts
-        lag = (current - last_event_time).total_seconds() if last_event_time else None
+            source_rows = connection.execute(
+                """SELECT source_id, last_event_time
+                   FROM projection_source_freshness ORDER BY source_id"""
+            ).fetchall()
+        (
+            entities,
+            with_location,
+            locations,
+            assertions,
+            tracks,
+            pending,
+            last_event_time,
+            apply_sequence,
+            apply_event_time,
+            applied_at,
+            apply_latency,
+        ) = counts
         return {
             "entities": entities,
             "with_location": with_location,
@@ -1155,8 +1243,23 @@ class PostgresReadModelStore:
             "tracks": tracks,
             "pending_observations": pending,
             "pending_assertions": pending,
-            "last_event_time": (
-                last_event_time.strftime("%Y-%m-%dT%H:%M:%SZ") if last_event_time else None
+            "last_projected_event_time": (
+                format_instant(last_event_time.astimezone(UTC)) if last_event_time else None
             ),
-            "lag_seconds": lag,
+            "last_apply_event_sequence": apply_sequence,
+            "last_apply_event_recorded_at": (
+                format_instant(apply_event_time.astimezone(UTC)) if apply_event_time else None
+            ),
+            "last_applied_at": (format_instant(applied_at.astimezone(UTC)) if applied_at else None),
+            "last_apply_latency_seconds": (
+                float(apply_latency) if apply_latency is not None else None
+            ),
+            "source_freshness": [
+                {
+                    "source_id": source_id,
+                    "last_recorded_event_at": format_instant(event_time.astimezone(UTC)),
+                    "age_seconds": max(0.0, (current - event_time).total_seconds()),
+                }
+                for source_id, event_time in source_rows
+            ],
         }

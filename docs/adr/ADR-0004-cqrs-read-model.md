@@ -57,7 +57,9 @@ evidence supports a change.
   event subsets.
 - (+) New event types can be emitted before the projector understands them;
   skips keep the model safe.
-- (-) Read model lags behind the log; `ProjectionLag < 5s` is an operational SLO.
+- (-) Read model can lag behind the log. Backlog is the log/checkpoint sequence
+  gap; the <5s SLO measures event apply latency from `occurred_at` to projection
+  commit. Source data freshness is reported separately per source.
 - (-) Projector changes require careful replay regression tests because they
   re-interpret history.
 - The current console exposes projection stats and benchmark latency so lag

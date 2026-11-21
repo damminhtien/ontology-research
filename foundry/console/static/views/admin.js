@@ -617,7 +617,7 @@ async function maintReplay(authToken) {
   const pre = document.getElementById("maint-result");
   try {
     const res = await post("/api/admin/maintenance/replay", {}, authToken);
-    showToast(`Replay complete! Lag: ${res.stats?.lag_seconds ?? "0"}s`, "ok");
+    showToast(`Replay complete! ${res.stats?.entities ?? 0} entities projected`, "ok");
     if (pre) {
       pre.style.display = "block";
       pre.textContent = JSON.stringify(res, null, 2);
