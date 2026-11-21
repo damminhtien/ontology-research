@@ -519,7 +519,8 @@ def _import_database(
 ) -> dict[str, Any]:
     env, dbname = _database_environment(database_url)
     env["PGOPTIONS"] = (
-        f"{env.get('PGOPTIONS', '')} -c default_tablespace=foundry_osm_data"
+        f"{env.get('PGOPTIONS', '')} -c default_tablespace=foundry_osm_data "
+        "-c temp_tablespaces=foundry_osm_data"
     ).strip()
     merged = Path(manifest["merged_pbf"]["path"])
     with psycopg.connect(database_url, autocommit=True) as connection:
@@ -633,13 +634,23 @@ def _import_database(
         str(merged),
     ]
     started = time.perf_counter()
+    osm2pgsql_log = manifest_path.parent / "osm2pgsql.log"
+    manifest["osm2pgsql_log"] = str(osm2pgsql_log)
+    _atomic_json(manifest_path, manifest)
     print(
         f"Importing {merged.stat().st_size:,} bytes into PostgreSQL schema {SCHEMA} "
-        f"with osm2pgsql cache {cache_mb} MiB…",
+        f"with osm2pgsql cache {cache_mb} MiB; output log: {osm2pgsql_log}…",
         flush=True,
     )
     try:
-        subprocess.run(command, env=env, check=True)
+        with osm2pgsql_log.open("w", encoding="utf-8") as log_file:
+            subprocess.run(
+                command,
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
     except Exception:
         with psycopg.connect(database_url, autocommit=True) as connection:
             connection.execute(
@@ -652,6 +663,14 @@ def _import_database(
         psycopg.connect(database_url, autocommit=True) as connection,
         connection.cursor() as cursor,
     ):
+        cursor.execute(
+            "CREATE INDEX osm_features_geometry_gist ON osm.features "
+            "USING gist (geom) TABLESPACE foundry_osm_data"
+        )
+        cursor.execute(
+            "CREATE UNIQUE INDEX osm_features_type_id ON osm.features "
+            "(osm_type, osm_id) TABLESPACE foundry_osm_data"
+        )
         cursor.execute(
             "CREATE INDEX osm_features_tags_gin ON osm.features "
             "USING gin (tags jsonb_path_ops) TABLESPACE foundry_osm_data"
@@ -742,13 +761,14 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
         "",
         "## Source extracts",
         "",
-        "| Extract | Bytes | Last modified | Replication sequence"
+        "| Extract | Bytes | Last modified | Replication feed | Feed sequence"
         " | MD5 verified | SHA-256 | Source |",
-        "|---|---:|---:|---|---|---|---|",
+        "|---|---:|---:|---|---:|---|---|---|",
     ]
     for entry in manifest["extracts"]:
         lines.append(
             f"| {entry['label']} | {entry['actual_bytes']:,} | {entry['last_modified']} | "
+            f"{entry.get('replication', {}).get('base_url', 'n/a')} | "
             f"{entry.get('replication', {}).get('sequence_number', 'n/a')} | yes | "
             f"`{entry['sha256']}` | "
             f"[Geofabrik]({entry['url']}) |"
@@ -766,7 +786,8 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 f"- osmium-tool: `{manifest['osmium_version']}`.",
                 f"- Replication timestamp: "
                 f"`{manifest['extracts'][0]['replication']['timestamp']}`.",
-                "- Sequence numbers are checked per replication feed; `osmium merge` "
+                "- All extracts must have the same replication timestamp. Sequence numbers "
+                "are feed-local and checked only within the same feed; `osmium merge` "
                 "emits duplicate objects once.",
             ]
         )
@@ -776,6 +797,7 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
         geometries = imported["geometry_counts"]
         invalid = imported["invalid_geometry_counts"]
         tagged = imported["tagged_object_counts"]
+        osm2pgsql_log = manifest.get("osm2pgsql_log") or "not recorded"
         lines.extend(
             [
                 "",
@@ -783,6 +805,7 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 "",
                 f"- PostgreSQL: `{imported['database_name']}.{imported['schema']}`.",
                 f"- PostgreSQL tablespace: `{imported['tablespace_paths']['foundry_osm_data']}`.",
+                f"- osm2pgsql output log: `{osm2pgsql_log}`.",
                 f"- Full primitives: {sum(counts.values()):,} total; "
                 f"{counts['nodes']:,} nodes, {counts['ways']:,} ways, "
                 f"{counts['relations']:,} relations.",
@@ -793,7 +816,7 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 f"invalid geometries: {sum(invalid.values()):,}.",
                 f"- OSM and middle schema size: {imported['imported_schema_bytes']:,} bytes.",
                 f"- Full PostgreSQL database size: {imported['database_bytes']:,} bytes.",
-                f"- Import duration: {imported['import_seconds']:.1f} seconds.",
+                f"- Initial import attempt: {imported['import_seconds']:,.1f} seconds.",
                 f"- PostGIS: `{imported['postgis_version']}`.",
                 f"- osm2pgsql: `{imported['osm2pgsql_version']}`.",
                 f"- Geometry extent: `{imported['extent']}`.",
@@ -803,6 +826,29 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 "explicit evidence.",
             ]
         )
+        if imported.get("recovered_after_client_disconnect"):
+            lines.append(f"- Recovery: {manifest['recovery_note']}")
+            recovery_seconds = float(imported.get("recovery_seconds", 0))
+            index_seconds = float(imported.get("index_build_seconds", 0))
+            lines.extend(
+                [
+                    f"- Recovery and validation processing: {recovery_seconds:,.1f} seconds; "
+                    f"index creation: {index_seconds:,.1f} seconds.",
+                    f"- Combined import and recovery processing: "
+                    f"{imported['import_seconds'] + recovery_seconds:,.1f} seconds, "
+                    "excluding time between the disconnected attempt and recovery.",
+                ]
+            )
+            created_at = manifest.get("created_at")
+            verified_at = imported.get("verified_at")
+            if created_at and verified_at:
+                elapsed = (
+                    datetime.fromisoformat(verified_at) - datetime.fromisoformat(created_at)
+                ).total_seconds()
+                lines.append(
+                    f"- Elapsed from dataset preparation start to database verification: "
+                    f"{elapsed:,.1f} seconds."
+                )
     rdf_export = manifest.get("rdf_export")
     if rdf_export:
         lines.extend(
@@ -832,6 +878,41 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 f"- Load/optimize duration: {oxigraph['elapsed_seconds']:.1f} seconds.",
             ]
         )
+    oxigraph_assessment = manifest.get("oxigraph_assessment")
+    if oxigraph_assessment:
+        lines.extend(
+            [
+                "",
+                "## Oxigraph capacity assessment",
+                "",
+                f"- pyoxigraph: `{oxigraph_assessment['pyoxigraph_version']}`.",
+                f"- Stratified sample: {oxigraph_assessment['sample_features']:,} features, "
+                f"{oxigraph_assessment['sample_quads']:,} quads, and "
+                f"{oxigraph_assessment['sample_store_bytes']:,} optimized store bytes.",
+                f"- Estimated compressed RDF output: "
+                f"{oxigraph_assessment['estimated_full_rdf_bytes']:,} bytes "
+                f"({oxigraph_assessment['estimated_full_rdf_bytes'] / 1024**3:.1f} GiB).",
+                f"- Estimated full store size: "
+                f"{oxigraph_assessment['estimated_full_store_bytes']:,} bytes "
+                f"({oxigraph_assessment['estimated_full_store_bytes'] / 1024**3:.1f} GiB) "
+                f"for {oxigraph_assessment['estimated_full_quads']:,} quads.",
+                f"- Free space when assessed: "
+                f"{oxigraph_assessment['available_bytes_at_assessment']:,} bytes "
+                f"({oxigraph_assessment['available_bytes_at_assessment'] / 1024**3:.1f} GiB).",
+                f"- Estimated shortfall: "
+                f"{oxigraph_assessment['estimated_store_shortfall_bytes']:,} bytes before "
+                "reserving operating headroom.",
+                f"- Decision: {oxigraph_assessment['decision']}.",
+                f"- Estimate method and limits: {oxigraph_assessment['method']}.",
+            ]
+        )
+    oxigraph_command = f"make osm-oxigraph-load OSM_MANIFEST='{manifest_path}'"
+    if (
+        oxigraph_assessment
+        and not manifest.get("oxigraph_store")
+        and "deferred" in oxigraph_assessment["decision"].lower()
+    ):
+        oxigraph_command = "# Oxigraph load deferred by capacity assessment above."
     lines.extend(
         [
             "",
@@ -839,9 +920,9 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
             "",
             "```bash",
             ".venv/bin/python tools/import_osm_geofabrik.py "
-            f"--snapshot-date {manifest['snapshot_date']}",
+            f"--snapshot-date {manifest['snapshot_date']} --replace-existing",
             f".venv/bin/python tools/export_osm_rdf.py --manifest '{manifest_path}'",
-            f"make osm-oxigraph-load OSM_MANIFEST='{manifest_path}'",
+            oxigraph_command,
             "```",
             "",
             "Source PBFs, merged PBF, PostgreSQL bulk data, RDF output, and the "

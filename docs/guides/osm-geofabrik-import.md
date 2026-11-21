@@ -52,6 +52,11 @@ under `FOUNDRY_DATA_ROOT` (default `~/Data/ontology-research`).
 `https://www.openstreetmap.org/{node|way|relation}/{id}` IRI, ontology class,
 and source snapshot.
 
+The importer builds a spatial GiST index, a unique primitive type/ID index,
+JSON tag and name-search indexes. `osm2pgsql` progress is written to
+`osm2pgsql.log` in the external snapshot directory so long imports do not
+stream large progress output through the terminal.
+
 The `--replace-existing` option drops only the `osm` and `osm_middle` schemas
 before a full rebuild. The regular event log and identity/read-model tables are
 not part of that operation.
@@ -78,7 +83,12 @@ make osm-oxigraph-load OSM_MANIFEST="$HOME/Data/ontology-research/data/osm/geofa
 Oxigraph builds in a temporary sibling directory, checks the loaded quad count,
 and publishes the store only after the load succeeds. The report includes
 object and geometry counts, database/store sizes, software versions,
-import/export/load durations, input checksums, and output hashes.
+import/export/load durations, input checksums, and output hashes. Before loading
+a large snapshot, estimate the final store size from a representative sample
+covering nodes, ways, relations, tags, references, and geometries. The compressed
+N-Quads file size does not predict the indexed store size. Keep enough free space
+for the existing data, RDF file, and staged Oxigraph directory; the report records
+the capacity estimate and whether a full store was loaded.
 
 ## Queries
 
