@@ -1,0 +1,93 @@
+# OpenStreetMap Geofabrik import
+
+The OSM import keeps the raw Geofabrik PBF extracts outside Git, loads every
+node, way, relation, tag, way-node reference, relation member, and available
+geometry into PostgreSQL/PostGIS, and writes a full RDF 1.1 N-Quads projection
+using the `openstreetmap` ontology module.
+
+OSM map features stay source records. The import does not bind features to
+canonical entities based on names, tags, or proximity. A later identity link
+must carry explicit evidence.
+
+## Scope
+
+The configured region uses three dated extracts: China, Taiwan, and Geofabrik's
+South-East Asia extract. The latter includes Brunei, Cambodia, East Timor,
+Indonesia, Laos, Malaysia, Myanmar, the Philippines, Singapore, Thailand, and
+Vietnam. The importer verifies that all extracts use the same snapshot date
+and replication header before merging them. Identical overlapping objects are
+emitted once.
+
+Geofabrik public extracts omit OSM contributor usernames, user IDs, and
+changeset IDs. The import keeps the available object ID, version, tags,
+geometry, way-node references, and relation members.
+
+## Dependencies
+
+This local import uses PostgreSQL 18, PostGIS, `osm2pgsql` flex output, and
+`osmium-tool`. Install PostGIS into the database once if needed:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS postgis;
+```
+
+## Full import
+
+The default data root is `~/Data/ontology-research`; set
+`FOUNDRY_DATA_ROOT` to move it. Source PBFs, the merged PBF, the report, and the
+RDF snapshot remain under `data/osm/geofabrik/` outside the repository.
+
+```bash
+make osm-import
+```
+
+The importer resolves one dated source version, downloads and checks all three
+PBFs against Geofabrik MD5 sidecars, records SHA-256 digests, merges identical
+overlap objects, and creates the `osm` and `osm_middle` PostgreSQL schemas.
+`osm.features` stores every OSM primitive, JSONB tags, ordered way node IDs,
+relation members, object version and timestamp, and available geometry. Source
+PBFs, merged PBF, flat-node index, and PostgreSQL data/index tablespaces are
+under `FOUNDRY_DATA_ROOT` (default `~/Data/ontology-research`).
+`osm.ontology_features` maps each record to a stable
+`https://www.openstreetmap.org/{node|way|relation}/{id}` IRI, ontology class,
+and source snapshot.
+
+The `--replace-existing` option drops only the `osm` and `osm_middle` schemas
+before a full rebuild. The regular event log and identity/read-model tables are
+not part of that operation.
+
+## RDF projection
+
+Use the manifest path printed by `make osm-import`:
+
+```bash
+make osm-rdf-export OSM_MANIFEST="$HOME/Data/ontology-research/data/osm/geofabrik/YYMMDD/manifest.json"
+```
+
+The exporter streams the complete PostGIS view to a gzip-compressed N-Quads
+file. Tag maps, way node-reference order, and relation member order are kept as
+`rdf:JSON` literals. Available geometries are serialized as GeoSPARQL WKT with
+CRS84 coordinates. The export also includes the local core and OSM TBox in
+separate named graphs. Load the complete dataset into an on-disk Oxigraph store
+with:
+
+```bash
+make osm-oxigraph-load OSM_MANIFEST="$HOME/Data/ontology-research/data/osm/geofabrik/YYMMDD/manifest.json"
+```
+
+Oxigraph builds in a temporary sibling directory, checks the loaded quad count,
+and publishes the store only after the load succeeds. The report includes
+object and geometry counts, database/store sizes, software versions,
+import/export/load durations, input checksums, and output hashes.
+
+## Queries
+
+```sql
+SELECT feature_iri, tags, ST_AsText(geom)
+FROM osm.ontology_features
+WHERE tags @> '{"amenity":"port"}'::jsonb
+  AND ST_Intersects(geom, ST_MakeEnvelope(102, 5, 122, 25, 4326));
+```
+
+The schema is an independent source-data projection. It does not append every
+OSM primitive as a canonical event-log event.

@@ -1,0 +1,52 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix osm: <https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#> .
+
+osm:FeatureShape a sh:NodeShape ;
+    sh:targetClass osm:Feature ;
+    sh:property [
+        sh:path osm:osmId ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:positiveInteger ;
+    ] ;
+    sh:property [
+        sh:path osm:osmVersion ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:positiveInteger ;
+    ] ;
+    sh:property [
+        sh:path osm:osmTimestamp ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:dateTime ;
+    ] ;
+    sh:property [
+        sh:path osm:tagsJson ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype rdf:JSON ;
+    ] ;
+    sh:property [
+        sh:path osm:derivedFrom ;
+        sh:minCount 1 ; sh:class core:Source ;
+    ] ;
+    sh:property [
+        sh:path osm:geometry ;
+        sh:maxCount 1 ;
+    ] .
+
+osm:WayShape a sh:NodeShape ;
+    sh:targetClass osm:Way ;
+    sh:property [
+        sh:path osm:nodeRefsJson ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype rdf:JSON ;
+    ] .
+
+osm:RelationShape a sh:NodeShape ;
+    sh:targetClass osm:Relation ;
+    sh:property [
+        sh:path osm:membersJson ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype rdf:JSON ;
+    ] .

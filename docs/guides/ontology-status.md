@@ -1,11 +1,11 @@
-# Trạng thái và đánh giá ontology (2026-11-16)
+# Trạng thái và đánh giá ontology
 
 Báo cáo này tổng hợp kết quả từ `tools/manage_ontology.py stats`, `stability`,
 `blast-radius` và `report`, cùng usage audit trên `foundry/`, `shapes/` và
 `benchmarks/queries`. Chạy `make quality` để tạo lại các phép đo schema, focus
 node của SHACL và kết quả CQ; xem [phương pháp đánh giá](ontology-quality.md).
 
-## 1. Inventory: 7 module, 31 lớp, 79 thuộc tính
+## 1. Inventory: 8 module, 36 lớp, 88 thuộc tính
 
 | Module | Version | Classes | Object properties | Datatype properties | Dùng bởi production code |
 |--------|-----|--------:|----------:|-----------:|--------------------------|
@@ -15,7 +15,8 @@ node của SHACL và kết quả CQ; xem [phương pháp đánh giá](ontology-q
 | middle/location | 1 | 2 | 0 | 0 | Country, AdministrativeRegion |
 | middle/organization | 1 | 0 | 2 | 0 | `foundry/public_sources.py` (`subsidiaryOf`) |
 | domain/sensor | 2 | 1 | 2 | 0 | `foundry/tracking.py` |
-| domain/tracking | 2 | 2 | 7 | 8 | `foundry/tracking.py`, `readmodel.py` |
+| domain/tracking | 2 | 4 | 7 | 8 | `foundry/tracking.py`, `readmodel.py` |
+| domain/openstreetmap | 0.1.0 | 5 | 3 | 6 | Geofabrik PostGIS/RDF projection |
 
 `middle/assertion` tách `Assertion` khỏi `core:Event`: `Assertion` là một
 `core:InformationObject`, còn `AssertionMade` là event tạo assertion. Module
@@ -79,6 +80,7 @@ Các phụ thuộc trong audit đi theo chiều core → middle → domain → a
 | domain_shapes.ttl | TrackShape, ObservationResultShape, SensorShape | pipeline gate (tracking vertical) + `make validate` |
 | assertion_shapes.ttl | AssertionShape, DocumentShape | pipeline gate (assertion lane) + `make validate` |
 | identity_shapes.ttl | UnresolvedReferenceShape, IdentifierShape | pipeline gate (pending/identity) + `make validate` |
+| osm_shapes.ttl | FeatureShape, WayShape, RelationShape | `make validate` |
 | interop_shapes.ttl | PROV-O, SOSA, GeoSPARQL export constraints | `make conformance` trên export hợp lệ và fixture lỗi |
 | profiles/vietnam/affiliation_shapes.ttl | Membership, role assignment, event participation | `make profile-check` với assertion SHACL và fixture có nguồn/evidence |
 

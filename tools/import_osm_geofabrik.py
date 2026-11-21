@@ -1,0 +1,848 @@
+"""Download, merge, and import a complete Geofabrik South China Sea region."""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError, URLError
+
+import psycopg
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DATA_ROOT = Path.home() / "Data" / "ontology-research"
+SOURCE_ROOT = "https://download.geofabrik.de/asia"
+DATASET_REGION = "South China Sea coastal and connected countries/territories"
+PBF_SOURCES = (
+    ("china", "China"),
+    ("taiwan", "Taiwan"),
+    ("sea", "South-East Asia"),
+)
+SCHEMA = "osm"
+MIDDLE_SCHEMA = "osm_middle"
+TABLESPACES = {
+    "foundry_osm_data": "osm-data",
+}
+_RETRY_LOCK = threading.Lock()
+_NETWORK_RETRIES = 0
+
+
+def _record_retry() -> None:
+    global _NETWORK_RETRIES
+    with _RETRY_LOCK:
+        _NETWORK_RETRIES += 1
+
+
+@dataclass(frozen=True)
+class Extract:
+    """One immutable Geofabrik source extract."""
+
+    slug: str
+    label: str
+    url: str
+    md5: str
+    expected_bytes: int
+    last_modified: str | None
+    snapshot_date: str
+
+
+def _atomic_json(path: Path, value: dict[str, Any]) -> None:
+    """Write a JSON manifest atomically outside Git."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _md5(path: Path) -> str:
+    digest = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _read_url(url: str, *, method: str = "GET", timeout: int = 60) -> tuple[str, Any]:
+    request = urllib.request.Request(
+        url,
+        method=method,
+        headers={"User-Agent": "ontology-research/OSM-import (offline dataset loader)"},
+    )
+    for attempt in range(1, 6):
+        try:
+            response = urllib.request.urlopen(request, timeout=timeout)
+            return response.geturl(), response
+        except HTTPError as exc:
+            if exc.code not in {408, 429, 500, 502, 503, 504} or attempt == 5:
+                raise
+            retry_after = exc.headers.get("Retry-After")
+            exc.close()
+            delay = (
+                min(float(retry_after), 30)
+                if retry_after and retry_after.isdigit()
+                else min(2**attempt, 20)
+            )
+        except (TimeoutError, URLError):
+            if attempt == 5:
+                raise
+            delay = min(2**attempt, 20)
+        _record_retry()
+        print(f"Retrying {method} {url} in {delay}s (attempt {attempt}/5)…", flush=True)
+        time.sleep(delay)
+    raise RuntimeError(f"Unable to retrieve {url}")
+
+
+def _resolve_extract(slug: str, label: str, snapshot_date: str | None = None) -> Extract:
+    if snapshot_date:
+        source_url = f"{SOURCE_ROOT}/{slug}/{slug}-{snapshot_date}.osm.pbf"
+    else:
+        source_url = f"{SOURCE_ROOT}/{slug}/{slug}-latest.osm.pbf"
+    final_url, response = _read_url(source_url, method="HEAD")
+    headers = response.headers
+    response.close()
+    match = re.search(rf"/{re.escape(slug)}-(\d{{6}})\.osm\.pbf$", final_url)
+    if match is None:
+        raise RuntimeError(f"Geofabrik did not resolve {slug} to a dated PBF: {final_url}")
+    sidecar_url = f"{final_url}.md5"
+    _, sidecar = _read_url(sidecar_url)
+    checksum_text = sidecar.read().decode("ascii", errors="replace")
+    sidecar.close()
+    checksum_match = re.search(r"\b([0-9a-fA-F]{32})\b", checksum_text)
+    if checksum_match is None:
+        raise RuntimeError(f"Geofabrik MD5 sidecar is malformed: {sidecar_url}")
+    size = headers.get("Content-Length")
+    if not size:
+        _, head_response = _read_url(final_url, method="HEAD")
+        size = head_response.headers.get("Content-Length")
+        head_response.close()
+    if not size:
+        raise RuntimeError(f"Geofabrik did not publish a content length for {final_url}")
+    return Extract(
+        slug=slug,
+        label=label,
+        url=final_url,
+        md5=checksum_match.group(1).lower(),
+        expected_bytes=int(size),
+        last_modified=headers.get("Last-Modified"),
+        snapshot_date=match.group(1),
+    )
+
+
+def _download_resumable(url: str, destination: Path) -> None:
+    """Download a source file, resuming an interrupted transfer when possible."""
+    partial = destination.with_suffix(destination.suffix + ".part")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, 6):
+        offset = partial.stat().st_size if partial.exists() else 0
+        headers = {"User-Agent": "ontology-research/OSM-import"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                append = offset > 0 and response.status == 206
+                if offset and not append:
+                    offset = 0
+                mode = "ab" if append else "wb"
+                with partial.open(mode) as output:
+                    while block := response.read(4 * 1024 * 1024):
+                        output.write(block)
+            partial.replace(destination)
+            return
+        except Exception:
+            if attempt == 5:
+                raise
+            _record_retry()
+            time.sleep(min(2**attempt, 20))
+
+
+def _download_one(extract: Extract, directory: Path) -> dict[str, Any]:
+    destination = directory / f"{extract.slug}-{extract.snapshot_date}.osm.pbf"
+    if not destination.exists():
+        _download_resumable(extract.url, destination)
+    size = destination.stat().st_size
+    actual_md5 = _md5(destination)
+    if size != extract.expected_bytes:
+        raise RuntimeError(
+            f"{extract.slug}: expected {extract.expected_bytes} bytes, downloaded {size}"
+        )
+    if actual_md5 != extract.md5:
+        raise RuntimeError(f"{extract.slug}: MD5 mismatch for {destination}")
+    return {
+        **asdict(extract),
+        "path": str(destination),
+        "actual_bytes": size,
+        "md5_verified": True,
+        "sha256": _sha256(destination),
+    }
+
+
+def _run_json(command: list[str]) -> dict[str, Any]:
+    result = subprocess.run(command, capture_output=True, text=True, check=True)
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Expected JSON from {' '.join(command)}") from exc
+
+
+def _file_info(path: Path) -> dict[str, Any]:
+    return _run_json(["osmium", "fileinfo", "--extended", "--json", str(path)])
+
+
+def _snapshot_key(info: dict[str, Any]) -> tuple[str | None, int | None]:
+    header = info.get("header", {})
+    options = header.get("option", {})
+    timestamp = options.get("osmosis_replication_timestamp")
+    sequence = options.get("osmosis_replication_sequence_number")
+    return timestamp, int(sequence) if sequence not in (None, "") else None
+
+
+def _source_counts(info: dict[str, Any]) -> dict[str, int]:
+    data = info.get("data", {})
+    candidates = (data.get("counts"), data.get("count"), data)
+    result: dict[str, int] = {}
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        for plural, singular in (("nodes", "node"), ("ways", "way"), ("relations", "relation")):
+            value = candidate.get(plural, candidate.get(singular))
+            if isinstance(value, (int, float, str)) and str(value).isdigit():
+                result[plural] = int(value)
+        if len(result) == 3:
+            return result
+    return result
+
+
+def _manifest_path(root: Path, snapshot_date: str) -> Path:
+    return root / snapshot_date / "manifest.json"
+
+
+def _download_dataset(
+    root: Path, workers: int, snapshot_date: str | None
+) -> tuple[dict[str, Any], Path]:
+    started = time.perf_counter()
+    retries_before = _NETWORK_RETRIES
+    print("Resolving Geofabrik dated extracts…", flush=True)
+    extracts = [_resolve_extract(*source, snapshot_date=snapshot_date) for source in PBF_SOURCES]
+    snapshot_dates = {extract.snapshot_date for extract in extracts}
+    if len(snapshot_dates) != 1:
+        raise RuntimeError(
+            "Geofabrik latest extracts do not share one daily snapshot: "
+            + ", ".join(f"{item.slug}={item.snapshot_date}" for item in extracts)
+        )
+    snapshot_date = extracts[0].snapshot_date
+    directory = root / snapshot_date / "source"
+    print(
+        f"Downloading {len(extracts)} extracts "
+        f"({sum(e.expected_bytes for e in extracts):,} bytes)…",
+        flush=True,
+    )
+    downloaded: list[dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, 2)) as executor:
+        futures = {executor.submit(_download_one, item, directory): item for item in extracts}
+        for future in concurrent.futures.as_completed(futures):
+            entry = future.result()
+            downloaded.append(entry)
+            print(
+                f"Verified {entry['slug']}: {entry['actual_bytes']:,} bytes, "
+                f"sha256={entry['sha256'][:16]}…",
+                flush=True,
+            )
+    downloaded.sort(key=lambda item: item["slug"])
+    osmium_version_result = subprocess.run(
+        ["osmium", "--version"], capture_output=True, text=True, check=True
+    )
+    manifest: dict[str, Any] = {
+        "manifest_version": 1,
+        "dataset_id": f"geofabrik-scs-{snapshot_date}",
+        "region": DATASET_REGION,
+        "snapshot_date": snapshot_date,
+        "created_at": datetime.now(UTC).isoformat(),
+        "source_provider": "Geofabrik OpenStreetMap extracts",
+        "osmium_version": (osmium_version_result.stdout or osmium_version_result.stderr).strip(),
+        "download_seconds": round(time.perf_counter() - started, 3),
+        "network_retry_count": _NETWORK_RETRIES - retries_before,
+        "license": "OpenStreetMap ODbL 1.0; attribution: © OpenStreetMap contributors",
+        "exclusions": [
+            "OSM contributor usernames, user IDs, and changeset IDs are not present "
+            "in the public extracts."
+        ],
+        "extracts": downloaded,
+    }
+    path = _manifest_path(root, snapshot_date)
+    _atomic_json(path, manifest)
+    return manifest, path
+
+
+def _check_source_snapshots(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    entries = []
+    snapshot_keys = set()
+    for extract in manifest["extracts"]:
+        info = _file_info(Path(extract["path"]))
+        key = _snapshot_key(info)
+        snapshot_keys.add(key)
+        extract["file_info"] = info
+        extract["counts"] = _source_counts(info)
+        entries.append(extract)
+    if len(snapshot_keys) > 1:
+        raise RuntimeError(f"PBF replication headers differ; refusing to merge: {snapshot_keys}")
+    return entries
+
+
+def _merge_sources(manifest: dict[str, Any], manifest_path: Path) -> Path:
+    root = manifest_path.parent
+    pbf_paths = [entry["path"] for entry in manifest["extracts"]]
+    output = root / "merged" / f"south-china-sea-{manifest['snapshot_date']}.osm.pbf"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(output.name + ".part")
+    if temporary.exists():
+        temporary.unlink()
+    command = [
+        "osmium",
+        "merge",
+        "--overwrite",
+        "--output-format=pbf",
+        "--output",
+        str(temporary),
+        *pbf_paths,
+    ]
+    print("Merging source extracts and removing identical overlapping objects…", flush=True)
+    subprocess.run(command, check=True)
+    temporary.replace(output)
+    manifest["merged_pbf"] = {
+        "path": str(output),
+        "bytes": output.stat().st_size,
+        "sha256": _sha256(output),
+        "file_info": _file_info(output),
+    }
+    manifest["merged_counts"] = _source_counts(manifest["merged_pbf"]["file_info"])
+    _atomic_json(manifest_path, manifest)
+    return output
+
+
+def _database_environment(database_url: str) -> tuple[dict[str, str], str]:
+    parts = conninfo_to_dict(database_url)
+    env = os.environ.copy()
+    mapping = {
+        "host": "PGHOST",
+        "port": "PGPORT",
+        "dbname": "PGDATABASE",
+        "user": "PGUSER",
+        "password": "PGPASSWORD",
+        "passfile": "PGPASSFILE",
+        "sslmode": "PGSSLMODE",
+        "service": "PGSERVICE",
+    }
+    for key, variable in mapping.items():
+        if parts.get(key):
+            env[variable] = parts[key]
+    dbname = parts.get("dbname") or env.get("PGDATABASE") or "ontology_research"
+    return env, dbname
+
+
+def _database_stats(connection: psycopg.Connection[Any]) -> dict[str, Any]:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT osm_type, count(*)::bigint, count(geom)::bigint,
+                      count(*) FILTER (WHERE geom IS NOT NULL AND NOT ST_IsValid(geom))::bigint,
+                      count(*) FILTER (WHERE tags <> '{}'::jsonb)::bigint
+                 FROM osm.features GROUP BY osm_type ORDER BY osm_type"""
+        )
+        rows = cursor.fetchall()
+        cursor.execute("SELECT pg_database_size(current_database())::bigint")
+        database_bytes = cursor.fetchone()[0]
+        cursor.execute(
+            """SELECT COALESCE(sum(pg_total_relation_size(c.oid)), 0)::bigint
+                 FROM pg_class c
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname IN (%s, %s) AND c.relkind IN ('r', 'm')""",
+            (SCHEMA, MIDDLE_SCHEMA),
+        )
+        imported_schema_bytes = cursor.fetchone()[0]
+        cursor.execute("SELECT ST_Extent(geom)::text FROM osm.features WHERE geom IS NOT NULL")
+        extent = cursor.fetchone()[0]
+        cursor.execute("SELECT PostGIS_Full_Version()")
+        postgis_version = cursor.fetchone()[0]
+    counts = {"N": 0, "W": 0, "R": 0}
+    geometry_counts = {"N": 0, "W": 0, "R": 0}
+    invalid_geometry_counts = {"N": 0, "W": 0, "R": 0}
+    tagged_object_counts = {"N": 0, "W": 0, "R": 0}
+    for osm_type, count, geometries, invalid, tagged in rows:
+        counts[osm_type] = count
+        geometry_counts[osm_type] = geometries
+        invalid_geometry_counts[osm_type] = invalid
+        tagged_object_counts[osm_type] = tagged
+    return {
+        "object_counts": {"nodes": counts["N"], "ways": counts["W"], "relations": counts["R"]},
+        "geometry_counts": geometry_counts,
+        "invalid_geometry_counts": invalid_geometry_counts,
+        "tagged_object_counts": {
+            "nodes": tagged_object_counts["N"],
+            "ways": tagged_object_counts["W"],
+            "relations": tagged_object_counts["R"],
+        },
+        "extent": extent,
+        "database_bytes": database_bytes,
+        "imported_schema_bytes": imported_schema_bytes,
+        "postgis_version": postgis_version,
+    }
+
+
+def _ensure_tablespaces(connection: psycopg.Connection[Any], data_root: Path) -> dict[str, str]:
+    """Create or verify tablespaces that keep the OSM import under the data root."""
+    tablespace_paths = {
+        name: (data_root / "postgres" / "tablespaces" / directory).resolve()
+        for name, directory in TABLESPACES.items()
+    }
+    with connection.cursor() as cursor:
+        for name, path in tablespace_paths.items():
+            path.mkdir(parents=True, exist_ok=True)
+            cursor.execute(
+                "SELECT pg_tablespace_location(oid) FROM pg_tablespace WHERE spcname = %s",
+                (name,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                cursor.execute(
+                    sql.SQL("CREATE TABLESPACE {} LOCATION {}").format(
+                        sql.Identifier(name), sql.Literal(str(path))
+                    )
+                )
+            elif Path(row[0]).resolve() != path:
+                raise RuntimeError(f"Tablespace {name} already points to {row[0]}, expected {path}")
+    return {name: str(path) for name, path in tablespace_paths.items()}
+
+
+def _import_database(
+    manifest: dict[str, Any],
+    manifest_path: Path,
+    database_url: str,
+    data_root: Path,
+    cache_mb: int,
+    replace_existing: bool,
+) -> dict[str, Any]:
+    env, dbname = _database_environment(database_url)
+    env["PGOPTIONS"] = (
+        f"{env.get('PGOPTIONS', '')} -c default_tablespace=foundry_osm_data"
+    ).strip()
+    merged = Path(manifest["merged_pbf"]["path"])
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)",
+                (SCHEMA,),
+            )
+            schema_exists = cursor.fetchone()[0]
+            if schema_exists and not replace_existing:
+                raise RuntimeError(
+                    "The osm schema already exists. Use --replace-existing to rebuild "
+                    "this OSM schema."
+                )
+        tablespace_paths = _ensure_tablespaces(connection, data_root)
+        with connection.cursor() as cursor:
+            if replace_existing:
+                cursor.execute(f"DROP SCHEMA IF EXISTS {MIDDLE_SCHEMA} CASCADE")
+                cursor.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
+            cursor.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+            cursor.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+            cursor.execute(f"CREATE SCHEMA {SCHEMA}")
+            cursor.execute(f"CREATE SCHEMA {MIDDLE_SCHEMA}")
+            cursor.execute(
+                """CREATE TABLE osm.dataset (
+                       dataset_id text PRIMARY KEY,
+                       region text NOT NULL,
+                       snapshot_date date NOT NULL,
+                       source_manifest jsonb NOT NULL,
+                       merged_pbf_sha256 text NOT NULL,
+                       status text NOT NULL,
+                       imported_at timestamptz,
+                       import_seconds double precision,
+                       object_counts jsonb,
+                       geometry_counts jsonb,
+                       invalid_geometry_counts jsonb,
+                       extent text,
+                       database_bytes bigint,
+                       postgis_version text,
+                       osm2pgsql_version text
+                   )"""
+            )
+            cursor.execute(
+                """CREATE TABLE osm.source_extract (
+                       dataset_id text NOT NULL REFERENCES osm.dataset(dataset_id),
+                       slug text NOT NULL,
+                       label text NOT NULL,
+                       source_url text NOT NULL,
+                       source_snapshot text NOT NULL,
+                       source_md5 text NOT NULL,
+                       source_sha256 text NOT NULL,
+                       byte_size bigint NOT NULL,
+                       PRIMARY KEY (dataset_id, slug)
+                   )"""
+            )
+            cursor.execute(
+                """INSERT INTO osm.dataset
+                   (dataset_id, region, snapshot_date, source_manifest, merged_pbf_sha256, status)
+                   VALUES (%s, %s, %s, %s, %s, 'loading')""",
+                (
+                    manifest["dataset_id"],
+                    manifest["region"],
+                    f"20{manifest['snapshot_date'][:2]}-{manifest['snapshot_date'][2:4]}-{manifest['snapshot_date'][4:6]}",
+                    json.dumps(manifest),
+                    manifest["merged_pbf"]["sha256"],
+                ),
+            )
+            for entry in manifest["extracts"]:
+                cursor.execute(
+                    """INSERT INTO osm.source_extract
+                       (dataset_id, slug, label, source_url, source_snapshot, source_md5,
+                        source_sha256, byte_size)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (
+                        manifest["dataset_id"],
+                        entry["slug"],
+                        entry["label"],
+                        entry["url"],
+                        entry["snapshot_date"],
+                        entry["md5"],
+                        entry["sha256"],
+                        entry["actual_bytes"],
+                    ),
+                )
+
+    version_result = subprocess.run(
+        ["osm2pgsql", "--version"], capture_output=True, text=True, check=True
+    )
+    osm2pgsql_version = (version_result.stdout or version_result.stderr).strip()
+    flat_nodes = manifest_path.parent / "osm-flat-nodes.bin"
+    command = [
+        "osm2pgsql",
+        "--create",
+        "--slim",
+        "--flat-nodes",
+        str(flat_nodes),
+        "--cache",
+        str(cache_mb),
+        "--number-processes",
+        "8",
+        "--output",
+        "flex",
+        "--style",
+        str(REPO_ROOT / "tools" / "osm2pgsql_full.lua"),
+        "--schema",
+        SCHEMA,
+        "--middle-schema",
+        MIDDLE_SCHEMA,
+        "--database",
+        dbname,
+        str(merged),
+    ]
+    started = time.perf_counter()
+    print(
+        f"Importing {merged.stat().st_size:,} bytes into PostgreSQL schema {SCHEMA} "
+        f"with osm2pgsql cache {cache_mb} MiB…",
+        flush=True,
+    )
+    try:
+        subprocess.run(command, env=env, check=True)
+    except Exception:
+        with psycopg.connect(database_url, autocommit=True) as connection:
+            connection.execute(
+                "UPDATE osm.dataset SET status = 'failed' WHERE dataset_id = %s",
+                (manifest["dataset_id"],),
+            )
+        raise
+    import_seconds = round(time.perf_counter() - started, 3)
+    with (
+        psycopg.connect(database_url, autocommit=True) as connection,
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(
+            "CREATE INDEX osm_features_tags_gin ON osm.features "
+            "USING gin (tags jsonb_path_ops) TABLESPACE foundry_osm_data"
+        )
+        cursor.execute(
+            "CREATE INDEX osm_features_name_trgm ON osm.features "
+            "USING gin ((tags ->> 'name') gin_trgm_ops) TABLESPACE foundry_osm_data"
+        )
+        cursor.execute("ANALYZE osm.features")
+        cursor.execute(
+            """CREATE VIEW osm.ontology_features AS
+                   SELECT f.osm_type, f.osm_id,
+                          CASE f.osm_type
+                            WHEN 'N' THEN 'https://www.openstreetmap.org/node/' || f.osm_id
+                            WHEN 'W' THEN 'https://www.openstreetmap.org/way/' || abs(f.osm_id)
+                            WHEN 'R' THEN 'https://www.openstreetmap.org/relation/' || abs(f.osm_id)
+                          END AS feature_iri,
+                          CASE f.osm_type
+                            WHEN 'N' THEN 'https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#Node'
+                            WHEN 'W' THEN 'https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#Way'
+                            WHEN 'R' THEN 'https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#Relation'
+                          END AS class_iri,
+                          f.version, f.osm_timestamp, f.tags, f.node_refs, f.members, f.geom,
+                          'urn:osm:source:' || d.dataset_id AS source_iri,
+                          d.dataset_id
+                     FROM osm.features f
+                     CROSS JOIN osm.dataset d
+                    WHERE d.status = 'complete'"""
+        )
+        stats = _database_stats(connection)
+        expected = manifest.get("merged_counts", {})
+        actual = {
+            "nodes": stats["object_counts"]["nodes"],
+            "ways": stats["object_counts"]["ways"],
+            "relations": stats["object_counts"]["relations"],
+        }
+        if any(expected.get(kind) != count for kind, count in actual.items()):
+            cursor.execute(
+                "UPDATE osm.dataset SET status = 'failed' WHERE dataset_id = %s",
+                (manifest["dataset_id"],),
+            )
+            raise RuntimeError(f"Full-import count mismatch: PBF={expected}, PostgreSQL={actual}")
+        cursor.execute(
+            """UPDATE osm.dataset SET status = 'complete', imported_at = now(),
+                       import_seconds = %s, object_counts = %s, geometry_counts = %s,
+                       invalid_geometry_counts = %s, extent = %s, database_bytes = %s,
+                       postgis_version = %s, osm2pgsql_version = %s
+                   WHERE dataset_id = %s""",
+            (
+                import_seconds,
+                json.dumps(stats["object_counts"]),
+                json.dumps(stats["geometry_counts"]),
+                json.dumps(stats["invalid_geometry_counts"]),
+                stats["extent"],
+                stats["database_bytes"],
+                stats["postgis_version"],
+                osm2pgsql_version,
+                manifest["dataset_id"],
+            ),
+        )
+    manifest["database_import"] = {
+        **stats,
+        "schema": SCHEMA,
+        "middle_schema": MIDDLE_SCHEMA,
+        "database_name": dbname,
+        "tablespace_paths": tablespace_paths,
+        "import_seconds": import_seconds,
+        "osm2pgsql_version": osm2pgsql_version,
+        "flat_nodes_path": str(flat_nodes),
+        "status": "complete",
+    }
+    return manifest["database_import"]
+
+
+def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
+    report_path = manifest_path.parent / "report.md"
+    lines = [
+        f"# Geofabrik OpenStreetMap import: {manifest['dataset_id']}",
+        "",
+        f"- Scope: {manifest['region']}.",
+        f"- Snapshot date: 20{manifest['snapshot_date'][:2]}-"
+        f"{manifest['snapshot_date'][2:4]}-{manifest['snapshot_date'][4:6]}.",
+        f"- Dataset status: {manifest.get('database_import', {}).get('status', 'downloaded')}.",
+        "- Attribution: © OpenStreetMap contributors; data available under ODbL 1.0.",
+        "- Public Geofabrik extracts omit contributor usernames, user IDs, and changeset IDs.",
+        f"- Download/verification: {manifest.get('download_seconds', 0):.1f}s; "
+        f"network retries: {manifest.get('network_retry_count', 0)}.",
+        "",
+        "## Source extracts",
+        "",
+        "| Extract | Bytes | Last modified | MD5 verified | SHA-256 | Source |",
+        "|---|---:|---|---|---|---|",
+    ]
+    for entry in manifest["extracts"]:
+        lines.append(
+            f"| {entry['label']} | {entry['actual_bytes']:,} | {entry['last_modified']} | yes | "
+            f"`{entry['sha256']}` | "
+            f"[Geofabrik]({entry['url']}) |"
+        )
+    merged = manifest.get("merged_pbf")
+    if merged:
+        lines.extend(
+            [
+                "",
+                "## Merged PBF",
+                "",
+                f"- Bytes: {merged['bytes']:,}.",
+                f"- SHA-256: `{merged['sha256']}`.",
+                f"- Path: `{merged['path']}`.",
+                f"- osmium-tool: `{manifest['osmium_version']}`.",
+                "- `osmium merge` emits duplicate objects once; replication headers are "
+                "checked before merging.",
+            ]
+        )
+    imported = manifest.get("database_import")
+    if imported:
+        counts = imported["object_counts"]
+        geometries = imported["geometry_counts"]
+        invalid = imported["invalid_geometry_counts"]
+        tagged = imported["tagged_object_counts"]
+        lines.extend(
+            [
+                "",
+                "## PostgreSQL and ontology projection",
+                "",
+                f"- PostgreSQL: `{imported['database_name']}.{imported['schema']}`.",
+                f"- PostgreSQL tablespace: `{imported['tablespace_paths']['foundry_osm_data']}`.",
+                f"- Full primitives: {sum(counts.values()):,} total; "
+                f"{counts['nodes']:,} nodes, {counts['ways']:,} ways, "
+                f"{counts['relations']:,} relations.",
+                f"- Tagged primitives: {sum(tagged.values()):,}; "
+                f"{tagged['nodes']:,} nodes, {tagged['ways']:,} ways, "
+                f"{tagged['relations']:,} relations.",
+                f"- Geometries: {sum(geometries.values()):,}; "
+                f"invalid geometries: {sum(invalid.values()):,}.",
+                f"- OSM and middle schema size: {imported['imported_schema_bytes']:,} bytes.",
+                f"- Full PostgreSQL database size: {imported['database_bytes']:,} bytes.",
+                f"- Import duration: {imported['import_seconds']:.1f} seconds.",
+                f"- PostGIS: `{imported['postgis_version']}`.",
+                f"- osm2pgsql: `{imported['osm2pgsql_version']}`.",
+                f"- Geometry extent: `{imported['extent']}`.",
+                "- `osm.ontology_features` provides stable OSM IRIs, ontology classes, "
+                "source links, tag/reference payloads, and available geometry.",
+                "- OSM map features remain source records. Identity links require "
+                "explicit evidence.",
+            ]
+        )
+    rdf_export = manifest.get("rdf_export")
+    if rdf_export:
+        lines.extend(
+            [
+                "",
+                "## RDF dataset",
+                "",
+                f"- N-Quads: `{rdf_export['path']}`.",
+                f"- Quads: {rdf_export['quad_count']:,}.",
+                f"- Local ontology TBox quads: {rdf_export['ontology_quad_count']:,} "
+                f"({', '.join(rdf_export['ontology_modules'])}).",
+                f"- Compressed bytes: {rdf_export['bytes']:,}.",
+                f"- SHA-256: `{rdf_export['sha256']}`.",
+            ]
+        )
+    oxigraph = manifest.get("oxigraph_store")
+    if oxigraph:
+        lines.extend(
+            [
+                "",
+                "## Persistent RDF store",
+                "",
+                f"- Oxigraph store: `{oxigraph['path']}`.",
+                f"- Quads verified after load: {oxigraph['quad_count']:,}.",
+                f"- Store size: {oxigraph['directory_bytes']:,} bytes.",
+                f"- pyoxigraph: `{oxigraph['pyoxigraph_version']}`.",
+                f"- Load/optimize duration: {oxigraph['elapsed_seconds']:.1f} seconds.",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "## Reproduction",
+            "",
+            "```bash",
+            ".venv/bin/python tools/import_osm_geofabrik.py "
+            f"--snapshot-date {manifest['snapshot_date']}",
+            f".venv/bin/python tools/export_osm_rdf.py --manifest '{manifest_path}'",
+            f"make osm-oxigraph-load OSM_MANIFEST='{manifest_path}'",
+            "```",
+            "",
+            "Source PBFs, merged PBF, PostgreSQL bulk data, RDF output, and the "
+            "manifest are stored outside Git under the configured data root.",
+            "",
+        ]
+    )
+    report_path.write_text("\n".join(lines), encoding="utf-8")
+    return report_path
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=Path(os.environ.get("FOUNDRY_DATA_ROOT", str(DEFAULT_DATA_ROOT))),
+        help="Foundry data root outside the repository.",
+    )
+    parser.add_argument(
+        "--database-url",
+        default=None,
+        help="Defaults to FOUNDRY_DATABASE_URL or the local database.",
+    )
+    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--cache-mb", type=int, default=12_000)
+    parser.add_argument("--snapshot-date", help="Require a Geofabrik YYMMDD snapshot.")
+    parser.add_argument("--download-only", action="store_true")
+    parser.add_argument("--merge-only", action="store_true")
+    parser.add_argument(
+        "--replace-existing",
+        action="store_true",
+        help="Drop only osm and osm_middle schemas before import.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = _parse_args()
+    if args.workers < 1 or args.cache_mb < 512:
+        raise SystemExit("--workers must be positive and --cache-mb must be at least 512")
+    root = args.data_root.expanduser().resolve() / "data" / "osm" / "geofabrik"
+    manifest, manifest_path = _download_dataset(root, args.workers, args.snapshot_date)
+    if args.snapshot_date and manifest["snapshot_date"] != args.snapshot_date:
+        raise SystemExit(
+            f"Resolved Geofabrik snapshot {manifest['snapshot_date']} does not match "
+            f"requested {args.snapshot_date}"
+        )
+    _check_source_snapshots(manifest)
+    if args.download_only:
+        _atomic_json(manifest_path, manifest)
+        report = _write_report(manifest, manifest_path)
+        print(f"Downloaded and verified source files. Report: {report}")
+        return 0
+    merged_path = _merge_sources(manifest, manifest_path)
+    if args.merge_only:
+        report = _write_report(manifest, manifest_path)
+        print(f"Merged PBF: {merged_path}\nReport: {report}")
+        return 0
+    database_url = args.database_url or os.environ.get(
+        "FOUNDRY_DATABASE_URL", "postgresql:///ontology_research"
+    )
+    _import_database(
+        manifest,
+        manifest_path,
+        database_url,
+        args.data_root.expanduser().resolve(),
+        args.cache_mb,
+        args.replace_existing,
+    )
+    _atomic_json(manifest_path, manifest)
+    report = _write_report(manifest, manifest_path)
+    print(f"Full OSM import completed. Report: {report}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, RuntimeError, subprocess.CalledProcessError, psycopg.Error) as exc:
+        print(f"OSM import failed: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

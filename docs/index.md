@@ -12,7 +12,7 @@ vụ truy vấn theo nhu cầu.
 
 | Lớp | Thành phần | Điểm vào |
 |-----|------------|----------|
-| **Ontology kernel** | 7 module / 31 lớp / 79 thuộc tính; bốn nhóm SHACL canonical và interop profile | `ontology/` · [Trạng thái ontology](guides/ontology-status.md) |
+| **Ontology kernel** | 8 module; bốn nhóm SHACL canonical, OSM profile, và interop profile | `ontology/` · [Trạng thái ontology](guides/ontology-status.md) |
 | **Ingestion** | Event log chỉ ghi nối tiếp; identity resolution và SHACL gate | `foundry/` |
 | **Read model** | PostgreSQL indexes cho identity, assertion và relation; replay có checkpoint | `foundry/projector.py` · `foundry/postgres_readmodel.py` |
 | **Query service** | Truy vấn vận hành có phân trang, timeout và giới hạn traversal | `foundry/query_service.py` · [OSINT query contract](https://github.com/damminhtien/ontology-research/blob/main/requirements/osint_queries.md) |
@@ -51,6 +51,7 @@ Nếu gặp lỗi, bắt đầu với [Tutorial 01 — Getting started](tutorial
 | Thu thập feed quanh Việt Nam và Biển Đông | [Vietnam-SCS OSINT ingestion](osint-vietnam-scs.md) |
 | Cấu hình entity/relation semantics và hỏi bằng CQ an toàn | `profiles/vietnam/README.md` · [Semantic Query](tutorials/06-console.md) |
 | Chạy các luồng sửa dữ liệu và data lanes | [Workflows guide](guides/workflows.md) |
+| Nạp PBF Geofabrik vào PostGIS và Oxigraph | [Geofabrik OSM import](guides/osm-geofabrik-import.md) |
 | Tra cứu lệnh CLI | [CLI reference](guides/cli-reference.md) |
 | Xem trạng thái triển khai và backlog | [Roadmap](generated/roadmap.md) |
 | Hiểu các quyết định kiến trúc | [ADRs 0001–0010](adr/ADR-0001-polyglot-persistence.md) |

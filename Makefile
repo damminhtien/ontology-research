@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl osm-import osm-rdf-export osm-oxigraph-load project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -25,6 +25,9 @@ validate:
 		--shapes shapes/assertion_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
 		--data benchmarks/datasets/domain_tracking.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/osm_shapes.ttl \
+		--data benchmarks/datasets/osm_sample.ttl
 
 dag:
 	$(PY) tools/check_dependency_dag.py
@@ -109,6 +112,15 @@ openwaters-vessel-crawl:
 		--config config/openwaters_vessels.json \
 		--output-root /Users/macbook/Data/ontology-research/data/openwaters \
 		$(OPENWATERS_CRAWL_ARGS)
+
+osm-import:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/import_osm_geofabrik.py $(OSM_IMPORT_ARGS)
+
+osm-rdf-export:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/export_osm_rdf.py --manifest "$(OSM_MANIFEST)" $(OSM_RDF_ARGS)
+
+osm-oxigraph-load:
+	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python tools/load_osm_oxigraph.py --manifest "$(OSM_MANIFEST)"
 
 splink-test:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-splink.txt python -m pytest -q tests/test_splink_evaluation.py

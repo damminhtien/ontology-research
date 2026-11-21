@@ -54,6 +54,9 @@ Toàn bộ lệnh CLI của repo. Chạy từ root repo với `.venv/` đã setu
 | `.venv/bin/python tools/backfill_external_ids.py [--log PATH] [--no-lake]` | Khôi phục QID binding của log cũ (quy ước `source_id: wikidata:QID`) thành `ExternalIdBound` events; idempotent |
 | `.venv/bin/python tools/import_events.py --src PATH --dst PATH [--skip N] [--dry-run]` | Copy events giữa hai log, re-stamp sequence theo log nhận (event_id giữ nguyên) |
 | `.venv/bin/python tools/export_rdf.py --event-log PATH --profile {canonical-v1,interop-v1} --output PATH [--geometry CSV] [--context-index PATH]` | Stream offline event log thành TriG với SQLite reference index; xem [RDF export profiles](rdf-export.md) |
+| `make osm-import [OSM_IMPORT_ARGS="--snapshot-date YYMMDD"]` | Tải extract Geofabrik China, Taiwan, và South-East Asia; xác minh checksum; nhập toàn bộ primitive vào PostgreSQL/PostGIS tablespace dưới data root |
+| `make osm-rdf-export OSM_MANIFEST=PATH` | Stream PostGIS projection thành RDF N-Quads nén |
+| `make osm-oxigraph-load OSM_MANIFEST=PATH` | Nạp RDF đầy đủ vào Oxigraph persistent store dưới data root; xác minh số quad |
 | `make oxigraph-test` | Kiểm tra atomic publication, read-only reopen và full rebuild trong môi trường riêng |
 | `make oxigraph-eval` | So sánh 41 CQ; đo query engine Oxigraph/TDB2 và HTTP service Fuseki thành hai nhóm riêng ở 10K, 100K entity; xem [Oxigraph snapshot evaluation](oxigraph-evaluation.md) |
 | `make query-adapter-eval QUERY_ADAPTER_ARGS="--event-log PATH --snapshot-root PATH"` | So sánh kết quả operational lookup, as-of relationship và provenance giữa PostgreSQL `QueryService` và Oxigraph trên cùng workload; xem [OSINT query contract](https://github.com/damminhtien/ontology-research/blob/main/requirements/osint_queries.md) |

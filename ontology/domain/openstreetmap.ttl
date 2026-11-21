@@ -1,0 +1,89 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix osm: <https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+
+<https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap> a owl:Ontology ;
+    dcterms:title "Domain Layer: OpenStreetMap"@en ;
+    dcterms:description "A source-faithful model for OSM nodes, ways, relations, tags, references, geometries, and dataset provenance. OSM features are not canonical entities."@en ;
+    dcterms:version "0.1.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
+    vann:preferredNamespacePrefix "osm" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#" .
+
+osm:Feature a owl:Class ;
+    rdfs:subClassOf core:InformationObject, geo:Feature ;
+    rdfs:label "OpenStreetMap feature"@en ;
+    rdfs:comment "A source-reported OSM primitive. It records mapped data and does not by itself identify a canonical real-world entity."@en .
+
+osm:Node a owl:Class ;
+    rdfs:subClassOf osm:Feature ;
+    rdfs:label "OSM node"@en .
+
+osm:Way a owl:Class ;
+    rdfs:subClassOf osm:Feature ;
+    rdfs:label "OSM way"@en .
+
+osm:Relation a owl:Class ;
+    rdfs:subClassOf osm:Feature ;
+    rdfs:label "OSM relation"@en .
+
+osm:GeofabrikSource a owl:Class ;
+    rdfs:subClassOf core:Source ;
+    rdfs:label "Geofabrik OSM snapshot source"@en .
+
+osm:osmId a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range xsd:positiveInteger ;
+    rdfs:label "OSM identifier"@en .
+
+osm:osmVersion a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range xsd:positiveInteger ;
+    rdfs:label "OSM object version"@en .
+
+osm:osmTimestamp a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range xsd:dateTime ;
+    rdfs:label "OSM object timestamp"@en ;
+    rdfs:comment "The source object version timestamp supplied in the public extract."@en .
+
+osm:tagsJson a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range rdf:JSON ;
+    rdfs:label "OSM tags"@en ;
+    rdfs:comment "The complete source-reported key/value tag map, preserved as an RDF JSON literal rather than converted into ontology predicates."@en .
+
+osm:nodeRefsJson a owl:DatatypeProperty ;
+    rdfs:domain osm:Way ;
+    rdfs:range rdf:JSON ;
+    rdfs:label "way node references"@en ;
+    rdfs:comment "Ordered node identifiers defining the source way geometry."@en .
+
+osm:membersJson a owl:DatatypeProperty ;
+    rdfs:domain osm:Relation ;
+    rdfs:range rdf:JSON ;
+    rdfs:label "relation members"@en ;
+    rdfs:comment "Ordered member type, reference, and role records from the source relation."@en .
+
+osm:geometry a owl:ObjectProperty ;
+    rdfs:subPropertyOf geo:hasGeometry ;
+    rdfs:domain osm:Feature ;
+    rdfs:range geo:Geometry ;
+    rdfs:label "feature geometry"@en .
+
+osm:derivedFrom a owl:ObjectProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range core:Source ;
+    rdfs:label "derived from source snapshot"@en .
+
+osm:represents a owl:ObjectProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range core:Entity ;
+    rdfs:label "represents canonical entity"@en ;
+    rdfs:comment "Populate only when explicit identity evidence links the map feature to a canonical entity. Similar names, tags, or proximity are insufficient."@en .
