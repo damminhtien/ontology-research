@@ -104,6 +104,9 @@ DEFAULT_IDENTIFIER_POLICIES: Mapping[str, IdentifierPolicy] = {
     # and can be corrected with the replayable split workflow if evidenced.
     "icao24": IdentifierPolicy(unique_authoritative=True, confidence=1.0),
     "ais-mmsi": IdentifierPolicy(unique_authoritative=False, confidence=0.55),
+    # This Open Waters key combines MMSI with an IMO or a source-reported name
+    # fingerprint, so it can safely distinguish reused MMSIs during ingestion.
+    "openwaters-vessel-key": IdentifierPolicy(unique_authoritative=True, confidence=1.0),
     "mnis": IdentifierPolicy(unique_authoritative=False, confidence=0.55),
     "naval-registry": IdentifierPolicy(unique_authoritative=False, confidence=0.55),
 }

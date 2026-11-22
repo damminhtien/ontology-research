@@ -24,7 +24,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from foundry.events import EventLog, SemanticEvent
+from foundry.events import (
+    EVENT_TYPE_REVIEW_QUEUED,
+    EVENT_TYPE_REVIEW_RESOLVED,
+    EventLog,
+    SemanticEvent,
+)
 from foundry.readmodel import ReadModel, ReadModelStore, parse_instant
 
 
@@ -107,6 +112,8 @@ class Projector:
             pass  # identity-level fact; the read model holds no binding state
         elif event.event_type == "SourceRecordMatched":
             pass  # identity-level source-record mapping; no operational read projection
+        elif event.event_type in {EVENT_TYPE_REVIEW_QUEUED, EVENT_TYPE_REVIEW_RESOLVED}:
+            pass  # review state is an audit concern; no operational read projection
         elif event.event_type == "EntityCannotLinkAsserted":
             pass  # identity constraint; no operational read projection
         elif event.event_type == "ResolutionReviewQueued":

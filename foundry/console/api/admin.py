@@ -50,6 +50,7 @@ from foundry.events import (  # noqa: E402
     EVENT_TYPE_ENTITY_SPLIT,
     EVENT_TYPE_EXTERNAL_ID_BOUND,
     EVENT_TYPE_REVIEW_QUEUED,
+    EVENT_TYPE_REVIEW_RESOLVED,
     EventLog,
     make_event,
 )
@@ -58,6 +59,10 @@ from foundry.lake import default_lake_root, persist_events  # noqa: E402
 from foundry.merge import merge_entities, split_entities  # noqa: E402
 from foundry.paths import production_event_log_path  # noqa: E402
 from foundry.storage import identity_service_for_log  # noqa: E402
+from foundry.target_identity import (  # noqa: E402
+    TargetIdentityError,
+    cached_target_identity,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -169,14 +174,19 @@ def list_review_queue(
     """List every ``ResolutionReviewQueued`` fact in the admin log."""
     _check_token(authorization, session_token, request)
     log = EventLog(_admin_log_path())
-    queued = []
+    queued: dict[str, dict] = {}
     if log.has_data():
         for event in log.iter_all():
             if event.event_type == EVENT_TYPE_REVIEW_QUEUED:
-                queued.append(
-                    {"event_id": event.event_id, "occurred_at": event.occurred_at, **event.payload}
-                )
-    return {"count": len(queued), "items": queued}
+                queued[event.event_id] = {
+                    "event_id": event.event_id,
+                    "occurred_at": event.occurred_at,
+                    **event.payload,
+                }
+            elif event.event_type == EVENT_TYPE_REVIEW_RESOLVED:
+                queued.pop(event.payload.get("review_event_id"), None)
+    items = list(queued.values())
+    return {"count": len(items), "items": items}
 
 
 @router.post("/merge")
@@ -506,10 +516,44 @@ def admin_review_resolve(
         log.append(event)
         rows = _persist_to_lake([event])
         return {"status": "cannot_link_asserted", "event_id": event.event_id, "lake_rows": rows}
+    if request.action not in {"dismiss", "resolve"}:
+        raise HTTPException(
+            status_code=422,
+            detail="action must be dismiss, resolve, or cannot_link",
+        )
+
+    review_event = None
+    dismissal = None
+    for event in log.iter_all():
+        if event.event_type == EVENT_TYPE_REVIEW_QUEUED and event.event_id == request.event_id:
+            review_event = event
+        elif (
+            event.event_type == EVENT_TYPE_REVIEW_RESOLVED
+            and event.payload.get("review_event_id") == request.event_id
+        ):
+            dismissal = event
+    if review_event is None:
+        raise HTTPException(status_code=404, detail="review event was not found")
+    if dismissal is None:
+        dismissal = make_event(
+            EVENT_TYPE_REVIEW_RESOLVED,
+            {
+                "review_event_id": request.event_id,
+                "action": request.action,
+                "reason": request.reason,
+                "actor": request.actor,
+                "external_source": review_event.payload.get("external_source"),
+            },
+        )
+        log.append(dismissal)
+        lake_rows = _persist_to_lake([dismissal])
+    else:
+        lake_rows = 0
     return {
         "status": "resolved",
         "action": request.action,
-        "event_id": request.event_id,
+        "event_id": dismissal.event_id,
+        "lake_rows": lake_rows,
     }
 
 
@@ -603,6 +647,7 @@ def admin_geospatial_features(
                 "recorded_at": position["recorded_at"],
                 "source_ids": position["source_ids"],
                 "assertion_ids": position["assertion_ids"],
+                "identity_reports": position.get("identity_reports", []),
                 "location_conflict": position["location_conflict"],
             },
         }
@@ -620,6 +665,54 @@ def admin_geospatial_features(
         "has_more": page.has_more,
         "latest_observed_at": latest_observed_at,
     }
+
+
+@router.get("/geospatial/identity")
+def admin_geospatial_identity(
+    request: Request,
+    entity_id: str = Query(min_length=1, max_length=500),
+    authorization: Annotated[str | None, Header()] = None,
+    session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
+) -> dict:
+    """Look up public identity metadata by an entity's exact external identifier."""
+    _check_read_token(authorization, session_token, request)
+    log = EventLog(_admin_log_path())
+    identity, _apply_projection = _admin_identity(log)
+    canonical_id = identity.merged_into(entity_id) or entity_id
+    if not identity.knows(canonical_id):
+        raise HTTPException(status_code=404, detail="entity identity is unavailable")
+
+    _entity_type, _aliases, external_ids = identity.identity(canonical_id)
+    supported = [
+        (namespace, value)
+        for namespace in (
+            "icao24",
+            "opensky-icao24",
+            "adsb-lol-icao24",
+            "adsb-fi-icao24",
+            "ais-mmsi",
+            "mmsi",
+            "openwaters-mmsi",
+            "openwaters-vessel-key",
+        )
+        for value in sorted(external_ids.get(namespace, ()))
+    ]
+    if not supported:
+        return {"identity": None, "reason": "entity has no supported exact identifier"}
+
+    # If a canonical entity has several IDs in a supported namespace, avoid
+    # choosing a possibly stale or conflicting source identifier arbitrarily.
+    namespace = supported[0][0]
+    candidates = [item for item in supported if item[0] == namespace]
+    if len(candidates) != 1:
+        raise HTTPException(status_code=409, detail="entity has ambiguous external identifiers")
+    try:
+        target_identity = cached_target_identity(*candidates[0])
+    except TargetIdentityError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if target_identity is None:
+        raise HTTPException(status_code=404, detail="identity metadata was not found")
+    return {"identity": target_identity}
 
 
 def _ontology_graph_payload() -> dict:

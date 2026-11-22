@@ -226,12 +226,23 @@ class TestAdminExtendedFeatures:
         assert survivor in ids
 
     def test_review_resolve(self, client):
-        c, _tmp, _s, _d = client
+        c, tmp, _s, _d = client
+        review = make_event(
+            "ResolutionReviewQueued",
+            {
+                "reference_name": "Duplicate vessel name",
+                "entity_type": "Platform",
+                "external_source": "openwaters-vessel-key",
+                "external_id": "574001234:source-key",
+                "reason": "name similarity",
+            },
+        )
+        EventLog(tmp / "production.jsonl").append(review)
         res = c.post(
             "/api/admin/review/resolve",
             headers=_auth(),
             json={
-                "event_id": "test-event-123",
+                "event_id": review.event_id,
                 "action": "dismiss",
                 "reason": "duplicate dismissed",
                 "actor": "tester",
@@ -239,6 +250,7 @@ class TestAdminExtendedFeatures:
         )
         assert res.status_code == 200
         assert res.json()["status"] == "resolved"
+        assert c.post("/api/admin/review", headers=_auth()).json()["count"] == 0
 
     def test_maintenance_cache_and_replay(self, client):
         c, _tmp, _s, _d = client
@@ -280,7 +292,16 @@ class TestAdminExtendedFeatures:
                         "valid_until": None,
                         "recorded_at": observed_text,
                         "source_ids": ["urn:source:opensky"],
-                        "evidence": [{"source_id": "urn:source:opensky", "locator": "record:1"}],
+                        "evidence": [
+                            {
+                                "source_id": "urn:source:opensky",
+                                "locator": "record:1",
+                                "reported_identity": {
+                                    "country": "Thailand",
+                                    "callsign": "THA123",
+                                },
+                            }
+                        ],
                     },
                 ),
                 make_event(
@@ -313,6 +334,103 @@ class TestAdminExtendedFeatures:
         assert feature["properties"]["source_ids"] == ["urn:source:opensky"]
         assert feature["properties"]["observed_at"] == observed_text
         assert feature["properties"]["entity_id"] == survivor
+        assert feature["properties"]["identity_reports"] == [
+            {
+                "country": "Thailand",
+                "callsign": "THA123",
+                "source_id": "urn:source:opensky",
+            }
+        ]
+
+    def test_geospatial_identity_lookup_uses_exact_aircraft_identifier(self, client, monkeypatch):
+        from foundry.console.api import admin
+        from foundry.merge import rebuild_identity
+
+        c, tmp, _survivor, _duplicate = client
+        log_path = tmp / "production.jsonl"
+        log = EventLog(log_path)
+        pipeline = IngestionPipeline(
+            identity=rebuild_identity(log),
+            log=log,
+            ontology_path=CORE_ONTOLOGY,
+            shapes_path=SHAPES_FILE,
+        )
+        entity = pipeline.ingest_entity(
+            name="Aircraft 88044d",
+            entity_type="Platform",
+            source_id="aircraft-position",
+            record_id="88044d",
+            external_source="icao24",
+            external_id="88044d",
+        )
+        assert entity.accepted
+        calls = []
+
+        def lookup(namespace, external_id):
+            calls.append((namespace, external_id))
+            return {
+                "kind": "aircraft",
+                "display_name": "HS-ABM",
+                "registration": "HS-ABM",
+                "country": "Thailand",
+                "source": {"id": "adsbdb"},
+            }
+
+        monkeypatch.setattr(admin, "cached_target_identity", lookup)
+        response = c.get(
+            "/api/admin/geospatial/identity",
+            params={"entity_id": entity.canonical_id},
+            headers=_auth(),
+        )
+
+        assert response.status_code == 200
+        assert response.json()["identity"]["registration"] == "HS-ABM"
+        assert calls == [("icao24", "88044d")]
+
+    def test_geospatial_identity_lookup_resolves_openwaters_vessel_key(self, client, monkeypatch):
+        from foundry.console.api import admin
+        from foundry.merge import rebuild_identity
+
+        c, tmp, _survivor, _duplicate = client
+        log_path = tmp / "production.jsonl"
+        log = EventLog(log_path)
+        pipeline = IngestionPipeline(
+            identity=rebuild_identity(log),
+            log=log,
+            ontology_path=CORE_ONTOLOGY,
+            shapes_path=SHAPES_FILE,
+        )
+        entity = pipeline.ingest_entity(
+            name="Vessel 574001234",
+            entity_type="Platform",
+            source_id="openwaters-vessels-vn-scs",
+            record_id="574001234:imo-9876543",
+            external_source="openwaters-vessel-key",
+            external_id="574001234:imo-9876543",
+        )
+        assert entity.accepted
+        calls = []
+
+        def lookup(namespace, external_id):
+            calls.append((namespace, external_id))
+            return {
+                "kind": "vessel",
+                "display_name": "NAM THINH 26",
+                "name": "NAM THINH 26",
+                "country_code": "VN",
+                "source": {"id": "openwaters-ais"},
+            }
+
+        monkeypatch.setattr(admin, "cached_target_identity", lookup)
+        response = c.get(
+            "/api/admin/geospatial/identity",
+            params={"entity_id": entity.canonical_id},
+            headers=_auth(),
+        )
+
+        assert response.status_code == 200
+        assert response.json()["identity"]["name"] == "NAM THINH 26"
+        assert calls == [("openwaters-vessel-key", "574001234:imo-9876543")]
 
     def test_graph_3d(self, client):
         c, _tmp, _s, _d = client

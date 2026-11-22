@@ -62,6 +62,38 @@ def parse_crs84_location(location_uri: str) -> tuple[float, float] | None:
     return latitude, longitude
 
 
+def _identity_reports(evidence: tuple[dict, ...]) -> tuple[dict[str, str], ...]:
+    """Extract source-reported target identity fields from position evidence."""
+    allowed = {
+        "reported_name",
+        "registration",
+        "operator",
+        "country",
+        "country_code",
+        "callsign",
+        "aircraft_type",
+        "ship_type",
+        "mmsi",
+        "imo",
+    }
+    reports: dict[tuple[tuple[str, str], ...], dict[str, str]] = {}
+    for item in evidence:
+        raw_identity = item.get("reported_identity")
+        if not isinstance(raw_identity, dict):
+            continue
+        report = {
+            key: value.strip()[:200]
+            for key, value in raw_identity.items()
+            if key in allowed and isinstance(value, str) and value.strip()
+        }
+        source_id = item.get("source_id")
+        if isinstance(source_id, str) and source_id.strip():
+            report["source_id"] = source_id.strip()[:200]
+        if report:
+            reports[tuple(sorted(report.items()))] = report
+    return tuple(reports[key] for key in sorted(reports))
+
+
 @dataclass(frozen=True)
 class EntityView:
     """Projection of one entity as the operational API sees it."""
@@ -884,10 +916,13 @@ class ReadModel:
                     "recorded_at": assertion.recorded_at,
                     "source_ids": set(),
                     "assertion_ids": set(),
+                    "identity_reports": {},
                 },
             )
             location["source_ids"].update(assertion.source_ids)
             location["assertion_ids"].add(assertion_id)
+            for report in _identity_reports(assertion.evidence):
+                location["identity_reports"][tuple(sorted(report.items()))] = report
 
         positions = []
         for locations in locations_by_entity.values():
@@ -898,6 +933,10 @@ class ReadModel:
                         **location,
                         "source_ids": sorted(location["source_ids"]),
                         "assertion_ids": sorted(location["assertion_ids"]),
+                        "identity_reports": [
+                            location["identity_reports"][key]
+                            for key in sorted(location["identity_reports"])
+                        ],
                         "location_conflict": conflict,
                     }
                 )

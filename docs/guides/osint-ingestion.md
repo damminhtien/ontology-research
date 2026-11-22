@@ -29,6 +29,7 @@ identifier rules, mapping và quality checks của từng nguồn:
 | ADSB.lol | Readsb position có ICAO24 và `seen_pos`; ICAO24 dùng namespace chung, callsign/registration chỉ là metadata. | Một snapshot 250 NM quanh 12.5°N, 110°E; lọc lại theo AOI và tuổi tối đa một giờ. |
 | adsb.fi | Readsb position từ API v3; ICAO24 dùng namespace chung để nối aircraft giữa các feed. | Một snapshot 250 NM quanh 12.5°N, 110°E; tuân thủ giới hạn công khai một request/giây. |
 | AISStream | MMSI là identifier có thể được tái sử dụng. Position reports được lưu nguyên nguồn; timestamp giây trong phút không thành valid time. | Cửa sổ live có giới hạn; cần `AISSTREAM_API_KEY`. |
+| Open Waters AIS | Vị trí tàu GeoJSON giữ tên AIS, cờ, IMO, callsign và MMSI cùng điểm quan sát; MMSI được source-scope, không tự merge giữa các nguồn. | Snapshot theo vùng; tên/cờ được giữ như thông tin nguồn báo cáo và có thể thiếu hoặc cũ. |
 | GDELT Events | Giữ GlobalEventID, ngày, CAMEO và ActionGeo như metadata báo cáo. Không xem GDELT row hoặc URL bài báo là fact đã kiểm chứng. | Lấy export mới nhất, xác nhận MD5 rồi lọc theo vùng. |
 | OpenStreetMap | Object cảng/harbour được chọn theo tag, tọa độ và OSM type/ID. Không suy ra ownership hay operator. | Overpass quét bốn tile với checkpoint; `max_records` có thể dừng trước khi hết vùng. |
 | USGS Earthquake Catalog | Feature GeoJSON cùng magnitude, origin time, depth và status do catalog báo cáo. Không suy ra thiệt hại. | Feed tuần mới nhất; mapper lọc tại máy chạy theo AOI. |
@@ -36,10 +37,12 @@ identifier rules, mapping và quality checks của từng nguồn:
 | Global Fishing Watch | Event id, type, thời gian, vị trí và vessel metadata; đây là kết quả phân tích hoạt động AIS-derived. | Cửa sổ ngày được ghim theo run; cần `GFW_API_ACCESS_TOKEN` và quyền dataset. |
 | GDACS | Feature GeoJSON cho alert episode, loại sự kiện, alert level và vị trí do GDACS tổng hợp. | Public API truy vấn theo polygon WKT trong 4 ngày gần nhất; có thể cấu hình tối đa 30 ngày. |
 
-Registry có mười ba nhà cung cấp/đầu mối riêng tính cả Wikidata, GLEIF và
-Wikipedia. Chúng không tương đương mười ba tín hiệu độc lập; các feed ADS-B
+Registry có mười bốn nhà cung cấp/đầu mối riêng tính cả Wikidata, GLEIF và
+Wikipedia. Chúng không tương đương cùng số tín hiệu độc lập; các feed ADS-B
 có thể chồng lặp nhau, AISStream và Global Fishing Watch có thể dùng dữ liệu
-AIS chồng lặp. Xem [ingestion theo vùng
+AIS chồng lặp. Open Waters AIS lưu nguồn và timestamp riêng cho từng điểm; tên
+tàu và cờ là dữ liệu AIS được báo cáo, không phải xác nhận danh tính độc lập.
+Xem [ingestion theo vùng
 Việt Nam và Biển Đông](../osint-vietnam-scs.md) để biết cách chạy, time window
 và giới hạn của từng adapter.
 
@@ -102,3 +105,16 @@ Các run cũ có event log riêng được hợp nhất bằng lệnh:
 Lệnh giữ nguyên event log và raw archive cũ, replay record qua validation của
 ingestion pipeline, khôi phục aircraft position từ snapshot đã lưu và ghi
 manifest ngoài repo. Có thể chạy lại an toàn nhờ idempotency.
+
+Open Waters crawl tạo snapshot tàu dưới `data/openwaters/`. Nạp snapshot đã lưu
+vào production event log bằng:
+
+```bash
+make openwaters-vessel-ingest OPENWATERS_INGEST_ARGS="--dry-run"
+make openwaters-vessel-ingest
+```
+
+Mapper chỉ nhận feature `kind=vessel` trong AOI và timestamp `seen` hợp lệ. MMSI
+được giữ trong namespace source-scoped; key canonical dùng MMSI cộng IMO nếu có,
+hoặc fingerprint tên AIS khi thiếu IMO. Bằng chứng vị trí giữ tên và cờ được báo
+cáo tại thời điểm đó để lịch sử không bị gắn nhầm metadata mới nhất.

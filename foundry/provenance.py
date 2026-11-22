@@ -87,8 +87,9 @@ def normalize_evidence(
     """Normalize inline evidence references and their source IDs.
 
     An evidence item is a source ID plus an optional source-local locator or
-    character/page span. It is data attached to the assertion, not an ontology
-    class. Sources introduced by evidence are included in ``source_ids``.
+    character/page span. It may also retain source-reported target identity
+    fields alongside a position observation. This is assertion data, not an
+    ontology class. Sources introduced by evidence are included in ``source_ids``.
     """
     sources = list(normalize_source_ids(source_ids))
     entries: list[dict[str, object]] = []
@@ -136,6 +137,33 @@ def normalize_evidence(
                 normalized_span["exact_text"] = exact_text
             span = normalized_span
         entry = {"source_id": source_id, "locator": locator, "span": span}
+        raw_identity = raw.get("reported_identity")
+        if raw_identity is not None:
+            if not isinstance(raw_identity, Mapping):
+                raise ValueError("reported_identity must be an object")
+            allowed_identity_fields = {
+                "reported_name",
+                "registration",
+                "operator",
+                "country",
+                "country_code",
+                "callsign",
+                "aircraft_type",
+                "ship_type",
+                "mmsi",
+                "imo",
+            }
+            normalized_identity: dict[str, str] = {}
+            for key, value in raw_identity.items():
+                if key not in allowed_identity_fields:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, (str, int)):
+                    raise ValueError(f"reported_identity.{key} must be a string or integer")
+                text = str(value).strip()
+                if text:
+                    normalized_identity[key] = text[:200]
+            if normalized_identity:
+                entry["reported_identity"] = normalized_identity
         if entry not in entries:
             entries.append(entry)
     if not entries:

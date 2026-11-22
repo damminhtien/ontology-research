@@ -111,6 +111,30 @@ class TestCanonicalProvenance:
             },
         )
 
+    def test_source_reported_identity_survives_evidence_normalization(self):
+        sources, evidence = normalize_evidence(
+            ["openwaters-vessels-vn-scs"],
+            [
+                {
+                    "source_id": "openwaters-vessels-vn-scs",
+                    "locator": "record=42",
+                    "reported_identity": {
+                        "reported_name": "NAM THINH 26",
+                        "country_code": "VN",
+                        "imo": 9876543,
+                        "unsupported": "discarded",
+                    },
+                }
+            ],
+        )
+
+        assert sources == ("urn:source:openwaters-vessels-vn-scs",)
+        assert evidence[0]["reported_identity"] == {
+            "reported_name": "NAM THINH 26",
+            "country_code": "VN",
+            "imo": "9876543",
+        }
+
 
 class TestFirstClassIdentifiers:
     def test_entity_external_ids_project_to_identifier_resources(self):

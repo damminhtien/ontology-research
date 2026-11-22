@@ -824,6 +824,16 @@ button.primary:hover, .btn-primary:hover {
   color: #94a3b8;
 }
 .map-popup-meta strong { color: #f1f5f9; }
+.identity-details {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-left: 2px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.06);
+  color: #94a3b8;
+}
+.identity-report + .identity-report { border-top: 1px solid var(--border); padding-top: 6px; }
 .map-popup-actions {
   display: flex;
   gap: 6px;

@@ -560,3 +560,57 @@ def test_group_ledger_records_skipped_events_with_checkpoint(postgres_database):
         ).fetchall()
     assert rows == [(1, True), (2, False)]
     assert postgres_database.verify_projection(2)["consistent"] is True
+
+
+def test_postgres_geospatial_positions_include_reported_identity(postgres_database, tmp_path):
+    log = EventLog(tmp_path / "geospatial-identity.jsonl")
+    entity_id = "urn:world:entity:geospatial-identity"
+    log.extend(
+        [
+            make_event(
+                "EntityCreated",
+                {
+                    "entity_id": entity_id,
+                    "entity_type": "Platform",
+                    "name": "Vessel 574001234",
+                },
+            ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:assertion:geospatial-identity",
+                    "subject_id": entity_id,
+                    "predicate_iri": CORE_LOCATED_AT,
+                    "object": {"kind": "location", "value": "urn:osint:crs84:10.8:106.7"},
+                    "valid_from": "2026-11-18T11:55:47Z",
+                    "valid_until": "2026-11-18T11:55:48Z",
+                    "recorded_at": "2026-11-22T00:00:00Z",
+                    "source_ids": ["openwaters-vessels-vn-scs"],
+                    "evidence": [
+                        {
+                            "source_id": "openwaters-vessels-vn-scs",
+                            "reported_identity": {
+                                "reported_name": "NAM THINH 26",
+                                "country_code": "VN",
+                            },
+                        }
+                    ],
+                    "confidence": 0.8,
+                    "evidence_quality": "primary",
+                },
+            ),
+        ]
+    )
+    identity = IdentityService(PostgresIdentityStore(postgres_database))
+    model = PostgresReadModelStore(postgres_database)
+    assert project_once(log, identity, model)["applied"] == 2
+
+    page = model.geospatial_positions_page(limit=10, offset=0)
+
+    assert page.items[0]["identity_reports"] == [
+        {
+            "reported_name": "NAM THINH 26",
+            "country_code": "VN",
+            "source_id": "openwaters-vessels-vn-scs",
+        }
+    ]

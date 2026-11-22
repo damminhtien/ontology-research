@@ -5,6 +5,7 @@ let mapInstance = null;
 let currentFeatures = [];
 let activeFeatures = [];
 let latestObservedAt = null;
+const identityLookups = new Map();
 const layers = { positions: null, ontologyOsm: null };
 const OSM_OVERVIEW_LAYER = "foundry_osm:ontology_overview";
 const OSM_DETAIL_LAYER = "foundry_osm:ontology_features";
@@ -235,21 +236,11 @@ function addPositionMarker(feature) {
     fillColor: sourceColor(props),
     fillOpacity: 0.75,
   });
-  marker.bindPopup(`
-    <div class="map-popup">
-      <div class="map-popup-header"><strong>${esc(props.name)}</strong>${badge(props.location_conflict ? "warn" : "info", props.location_conflict ? "Conflicting reports" : "Source report")}</div>
-      <div class="map-popup-meta">
-        <div>Type: <strong>${esc(props.entity_type)}</strong></div>
-        <div>Observed: <code>${esc(props.observed_at)}</code></div>
-        <div>Recorded: <code>${esc(props.recorded_at || "—")}</code></div>
-        <div>Coordinates: <span class="mono">${formatCoords(latitude, longitude)}</span></div>
-        <div>Sources: <code>${esc(props.source_ids.join(", "))}</code></div>
-        ${props.location_conflict ? "<div>Other coordinates were reported at the same observation time; see the linked assertions.</div>" : ""}
-      </div>
-      <div class="map-popup-actions">
-        <a href="#/intelligence?q=${encodeURIComponent(props.name)}" class="popup-btn">Open Entity 360°</a>
-      </div>
-    </div>`);
+  marker.bindPopup(buildPositionPopup(feature));
+  marker.on("popupopen", async () => {
+    const identity = await lookupIdentity(props);
+    marker.setPopupContent(buildPositionPopup(feature, identity, true));
+  });
   marker.on("click", () => openDrawer(feature));
   layers.positions.addLayer(marker);
 }
@@ -262,7 +253,25 @@ function openDrawer(feature) {
 
   const props = feature.properties || {};
   const [longitude, latitude] = feature.geometry.coordinates;
-  title.textContent = props.name || "Source Observation";
+  title.textContent = displayName(props) || "Source Observation";
+  drawer.dataset.entityId = props.entity_id || "";
+  renderDrawerContent(content, props, latitude, longitude);
+  drawer.classList.remove("closed");
+  void lookupIdentity(props).then((identity) => {
+    if (drawer.dataset.entityId !== props.entity_id) return;
+    title.textContent = displayName(props, identity) || "Source Observation";
+    renderDrawerContent(content, props, latitude, longitude, identity, true);
+  });
+}
+
+function renderDrawerContent(
+  content,
+  props,
+  latitude,
+  longitude,
+  identity = null,
+  lookupComplete = false,
+) {
   const rows = [
     ["Canonical entity", props.entity_id],
     ["Entity type", props.entity_type],
@@ -277,15 +286,124 @@ function openDrawer(feature) {
   content.innerHTML = `
     <div class="drawer-section">
       <div class="row section-heading"><h4>Source Position</h4>${badge(props.location_conflict ? "warn" : "info", "Historical observation")}</div>
+      ${renderIdentityDetails(props, identity, lookupComplete)}
       <table class="data"><tbody>
         ${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td class="mono">${esc(value)}</td></tr>`).join("")}
       </tbody></table>
-      <p class="muted">This marker is derived from a source-linked assertion. Its timestamp identifies when the source observed the position.</p>
+      <p class="muted">The position and any AIS or ADS-B fields above are tied to this observation. Registry lookups are current metadata and may differ from the identity at the historical time.</p>
     </div>
     <div class="drawer-actions">
       <a href="#/intelligence?q=${encodeURIComponent(props.name || "")}" class="btn-primary" style="display:inline-block;text-align:center;text-decoration:none;">Open Entity 360°</a>
     </div>`;
-  drawer.classList.remove("closed");
+}
+
+function buildPositionPopup(feature, identity = null, lookupComplete = false) {
+  const props = feature.properties || {};
+  const [longitude, latitude] = feature.geometry.coordinates;
+  const currentName = displayName(props, identity) || props.name || "Source Observation";
+  return `
+    <div class="map-popup">
+      <div class="map-popup-header"><strong>${esc(currentName)}</strong>${badge(props.location_conflict ? "warn" : "info", props.location_conflict ? "Conflicting reports" : "Source report")}</div>
+      <div class="map-popup-meta">
+        <div>Type: <strong>${esc(props.entity_type)}</strong></div>
+        <div>Observed: <code>${esc(props.observed_at)}</code></div>
+        <div>Recorded: <code>${esc(props.recorded_at || "—")}</code></div>
+        <div>Coordinates: <span class="mono">${formatCoords(latitude, longitude)}</span></div>
+        <div>Sources: <code>${esc((props.source_ids || []).join(", "))}</code></div>
+        ${renderIdentityDetails(props, identity, lookupComplete)}
+        ${props.location_conflict ? "<div>Other coordinates were reported at the same observation time; see the linked assertions.</div>" : ""}
+      </div>
+      <div class="map-popup-actions">
+        <a href="#/intelligence?q=${encodeURIComponent(currentName)}" class="popup-btn">Open Entity 360°</a>
+      </div>
+    </div>`;
+}
+
+function renderIdentityDetails(props, identity = null, lookupComplete = false) {
+  if (identity) {
+    const rows = identity.kind === "aircraft"
+      ? [
+          ["Registration", identity.registration],
+          ["Registered operator", identity.operator],
+          ["Registered operator country", countryLabel(identity.country, identity.country_code)],
+          ["Aircraft type", identity.aircraft_type || identity.icao_type],
+          ["Identity source", "ADSBDB · current registry lookup"],
+        ]
+      : [
+          ["Vessel name", identity.name],
+          ["Flag country", countryLabel(identity.country, identity.country_code)],
+          ["IMO", identity.imo],
+          ["Call sign", identity.callsign],
+          ["Identity source", "Open Waters AIS · last known state"],
+        ];
+    return `<div class="identity-details">${rows
+      .filter(([, value]) => value != null && value !== "")
+      .map(([label, value]) => `<div>${esc(label)}: <strong>${esc(value)}</strong></div>`)
+      .join("")}</div>`;
+  }
+
+  const reports = Array.isArray(props.identity_reports) ? props.identity_reports : [];
+  if (!reports.length) {
+    const message = lookupComplete
+      ? "No current registry metadata was returned; historical source reports remain authoritative for the observation time."
+      : "Looking up registered name and country…";
+    return `<div class="identity-details"><div class="muted">${esc(message)}</div></div>`;
+  }
+  return `<div class="identity-details">${reports.map((report) => {
+    const values = [
+      ["Reported name", report.reported_name],
+      ["Registration", report.registration],
+      ["Operator", report.operator],
+      ["Country", countryLabel(report.country, report.country_code)],
+      ["Call sign", report.callsign],
+      ["Aircraft type", report.aircraft_type],
+      ["Ship type", report.ship_type],
+      ["IMO", report.imo],
+    ].filter(([, value]) => value != null && value !== "");
+    if (!values.length) return "";
+    const source = sourceLabel(report.source_id);
+    return `<div class="identity-report"><strong>${esc(source)}</strong>${values
+      .map(([label, value]) => `<div>${esc(label)}: <strong>${esc(value)}</strong></div>`)
+      .join("")}</div>`;
+  }).join("")}</div>`;
+}
+
+function displayName(props, identity = null) {
+  if (identity?.display_name) return identity.display_name;
+  const reports = Array.isArray(props.identity_reports) ? props.identity_reports : [];
+  const names = [...new Set(reports.map((report) => report.reported_name).filter(Boolean))];
+  if (names.length === 1) return names[0];
+  const registrations = [...new Set(reports.map((report) => report.registration).filter(Boolean))];
+  if (registrations.length === 1) return registrations[0];
+  return props.name;
+}
+
+function countryLabel(name, code) {
+  if (name) return name;
+  if (!code) return "";
+  if (/^[A-Za-z]{2}$/.test(code) && typeof Intl.DisplayNames === "function") {
+    const label = new Intl.DisplayNames(["en"], { type: "region" }).of(code.toUpperCase());
+    if (label && label !== code.toUpperCase()) return `${label} (${code.toUpperCase()})`;
+  }
+  return code;
+}
+
+function sourceLabel(sourceId) {
+  if (String(sourceId || "").includes("openwaters")) return "Open Waters AIS · reported at observation time";
+  if (String(sourceId || "").includes("opensky")) return "OpenSky · country inferred from ICAO24";
+  if (String(sourceId || "").includes("adsb")) return "ADS-B · reported at observation time";
+  return sourceId || "Source report";
+}
+
+function lookupIdentity(props) {
+  const entityId = props.entity_id;
+  if (!entityId) return Promise.resolve(null);
+  if (identityLookups.has(entityId)) return identityLookups.get(entityId);
+  const promise = get(`/api/admin/geospatial/identity?entity_id=${encodeURIComponent(entityId)}`)
+    .then((result) => result.identity || null)
+    .catch(() => null);
+  identityLookups.set(entityId, promise);
+  return promise;
 }
 
 function closeDrawer() {

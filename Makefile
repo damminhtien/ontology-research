@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -112,6 +112,9 @@ openwaters-vessel-crawl:
 		--config config/openwaters_vessels.json \
 		--output-root /Users/macbook/Data/ontology-research/data/openwaters \
 		$(OPENWATERS_CRAWL_ARGS)
+
+openwaters-vessel-ingest:
+	$(PY) tools/ingest_openwaters_vessels.py $(OPENWATERS_INGEST_ARGS)
 
 osm-import:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/import_osm_geofabrik.py $(OSM_IMPORT_ARGS)

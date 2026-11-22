@@ -51,6 +51,7 @@ SUPPORTED_EVENT_TYPES = frozenset(
         EVENT_TYPE_ASSERTION_MADE,
         EVENT_TYPE_DOCUMENT_REGISTERED,
         "ResolutionReviewQueued",
+        "ResolutionReviewResolved",
     }
 )
 
@@ -97,13 +98,13 @@ class ConsolidationResult:
 def ingest_position(
     pipeline: IngestionPipeline, position: PositionRecord
 ) -> tuple[IngestResult, IngestResult]:
-    """Resolve one ADS-B position and append it against its canonical entity."""
+    """Resolve one source position and append it against its canonical entity."""
     entity = pipeline.ingest_entity(
         name=position.entity_name,
         entity_type="Platform",
         source_id=position.source_id,
         record_id=position.source_record_id,
-        external_source=ICAO24_NAMESPACE,
+        external_source=position.external_namespace,
         external_id=position.external_id,
         content_hash=position.identity_content_hash,
     )
@@ -112,6 +113,10 @@ def ingest_position(
             f"{position.source_id} entity {position.source_record_id} was not resolved: "
             f"{entity.reason}"
         )
+    reported_identity = _reported_identity(position.measurements)
+    evidence = {"source_id": position.source_id, "locator": position.locator}
+    if reported_identity:
+        evidence["reported_identity"] = reported_identity
     assertion = pipeline.ingest_assertion(
         subject_id=entity.canonical_id,
         predicate_iri=CORE_LOCATED_AT,
@@ -120,7 +125,7 @@ def ingest_position(
         valid_from=position.observed_at,
         valid_until=position.valid_until,
         source_ids=[position.source_id],
-        evidence=[{"source_id": position.source_id, "locator": position.locator}],
+        evidence=[evidence],
         evidence_quality="unknown",
         idempotency_key=(f"osint-position:{position.source_id}:{position.position_record_id}"),
     )
@@ -130,6 +135,33 @@ def ingest_position(
             f"{assertion.reason}"
         )
     return entity, assertion
+
+
+def _reported_identity(measurements: tuple[dict[str, object], ...]) -> dict[str, str]:
+    """Keep source-reported names and country fields with their location evidence."""
+    field_names = {
+        "reported_name": "reported_name",
+        "registration": "registration",
+        "operator": "operator",
+        "origin_country": "country",
+        "country": "country",
+        "country_code": "country_code",
+        "callsign": "callsign",
+        "aircraft_type": "aircraft_type",
+        "ship_type": "ship_type",
+        "mmsi": "mmsi",
+        "imo": "imo",
+    }
+    identity: dict[str, str] = {}
+    for measurement in measurements:
+        name = measurement.get("name")
+        value = measurement.get("value")
+        field = field_names.get(name) if isinstance(name, str) else None
+        if field and isinstance(value, (str, int)) and not isinstance(value, bool):
+            normalized = str(value).strip()
+            if normalized:
+                identity[field] = normalized[:200]
+    return identity
 
 
 def consolidate_crawl_data(

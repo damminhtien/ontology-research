@@ -243,6 +243,7 @@ def apply_identity_events(identity: IdentityService, events: list[SemanticEvent]
         "DocumentRegistered",
         "ObservationRecorded",
         "ResolutionReviewQueued",
+        "ResolutionReviewResolved",
         "TrackObserved",
     }
     pending_creations: list[SemanticEvent] = []

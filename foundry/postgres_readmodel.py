@@ -14,6 +14,7 @@ from foundry.readmodel import (
     EntityView,
     LocationFact,
     LocationResolution,
+    _identity_reports,
     format_instant,
     parse_crs84_location,
     parse_instant,
@@ -1088,7 +1089,7 @@ class PostgresReadModelStore:
         ctes = r"""WITH candidate AS (
                        SELECT a.assertion_id, a.subject_id,
                               a.object->>'value' AS location_uri,
-                              a.valid_from, a.recorded_at, a.source_ids
+                              a.valid_from, a.recorded_at, a.source_ids, a.evidence
                        FROM read_assertions AS a
                        JOIN read_entities AS e ON e.entity_id = a.subject_id
                        WHERE a.predicate_iri = %s AND a.status = 'asserted'
@@ -1120,7 +1121,8 @@ class PostgresReadModelStore:
                               max(c.valid_from) AS observed_at,
                               max(c.recorded_at) AS recorded_at,
                               array_agg(DISTINCT source.source_id) AS source_ids,
-                              array_agg(DISTINCT c.assertion_id) AS assertion_ids
+                              array_agg(DISTINCT c.assertion_id) AS assertion_ids,
+                              jsonb_agg(c.evidence) AS evidence
                        FROM candidate AS c
                        JOIN latest AS l
                          ON l.subject_id = c.subject_id AND l.observed_at = c.valid_from
@@ -1142,7 +1144,8 @@ class PostgresReadModelStore:
             rows = connection.execute(
                 ctes
                 + """ SELECT entity_id, name, entity_type, location_uri, observed_at,
-                             recorded_at, source_ids, assertion_ids, location_conflict
+                             recorded_at, source_ids, assertion_ids, location_conflict,
+                             evidence
                       FROM features
                       ORDER BY observed_at DESC, entity_id, location_uri
                       LIMIT %s OFFSET %s""",
@@ -1167,6 +1170,15 @@ class PostgresReadModelStore:
                     "source_ids": row[6],
                     "assertion_ids": row[7],
                     "location_conflict": row[8],
+                    "identity_reports": _identity_reports(
+                        tuple(
+                            evidence
+                            for assertion_evidence in row[9]
+                            if isinstance(assertion_evidence, list)
+                            for evidence in assertion_evidence
+                            if isinstance(evidence, dict)
+                        )
+                    ),
                 }
             )
         total = count_row[0] if count_row else 0
