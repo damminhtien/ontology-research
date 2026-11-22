@@ -19,6 +19,13 @@ from foundry.console.local_auth import CONSOLE_SESSION_COOKIE
 router = APIRouter(prefix="/geoserver", tags=["GeoServer"])
 
 LAYER_NAME = "foundry_osm:ontology_features"
+OVERVIEW_LAYER_NAME = "foundry_osm:ontology_overview"
+COMBINED_LAYER_NAMES = f"{OVERVIEW_LAYER_NAME},{LAYER_NAME}"
+STYLE_BY_LAYER = {
+    LAYER_NAME: "ontology_osm",
+    OVERVIEW_LAYER_NAME: "ontology_overview",
+}
+COMBINED_STYLE_NAMES = f"{STYLE_BY_LAYER[OVERVIEW_LAYER_NAME]},{STYLE_BY_LAYER[LAYER_NAME]}"
 DEFAULT_GEOSERVER_URL = "http://127.0.0.1:8760/geoserver"
 MAX_TILE_SIZE = 512
 MAX_FEATURE_INFO_COUNT = 5
@@ -114,13 +121,19 @@ def _validate_bbox(params: dict[str, str]) -> None:
 
 
 def _validate_layer_value(value: str | None, name: str) -> None:
-    if value != LAYER_NAME:
-        raise HTTPException(status_code=400, detail=f"Only {LAYER_NAME} is allowed for {name}")
+    if value not in STYLE_BY_LAYER:
+        raise HTTPException(status_code=400, detail=f"Unsupported OSM layer for {name}")
 
 
-def _validate_style(value: str | None) -> None:
-    if value not in {None, "", "ontology_osm"}:
-        raise HTTPException(status_code=400, detail="Only the ontology_osm style is allowed")
+def _validate_map_layers_and_styles(layers: str | None, styles: str | None) -> None:
+    if layers == COMBINED_LAYER_NAMES:
+        expected_style = COMBINED_STYLE_NAMES
+    elif layers in STYLE_BY_LAYER:
+        expected_style = STYLE_BY_LAYER[layers]
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported OSM layer selection")
+    if styles not in {None, "", expected_style}:
+        raise HTTPException(status_code=400, detail="Style does not match the OSM layer")
 
 
 def _bounded_pixel(value: str | None, name: str, image_size: int) -> int:
@@ -143,8 +156,7 @@ def _validated_parameters(params: dict[str, str]) -> list[tuple[str, str]]:
         allowed = _COMMON_PARAMS
     elif operation == "getmap":
         allowed = _COMMON_PARAMS | _MAP_PARAMS
-        _validate_layer_value(params.get("layers"), "layers")
-        _validate_style(params.get("styles"))
+        _validate_map_layers_and_styles(params.get("layers"), params.get("styles"))
         if params.get("format", "").lower() != "image/png":
             raise HTTPException(status_code=400, detail="WMS tiles must use image/png")
         _bounded_integer(params.get("width"), "width", MAX_TILE_SIZE)
@@ -154,7 +166,9 @@ def _validated_parameters(params: dict[str, str]) -> list[tuple[str, str]]:
         allowed = _COMMON_PARAMS | _INFO_PARAMS
         _validate_layer_value(params.get("layers"), "layers")
         _validate_layer_value(params.get("query_layers"), "query_layers")
-        _validate_style(params.get("styles"))
+        _validate_map_layers_and_styles(params.get("layers"), params.get("styles"))
+        if params.get("query_layers") != params.get("layers"):
+            raise HTTPException(status_code=400, detail="Query layer must match the map layer")
         if params.get("format", "").lower() != "image/png":
             raise HTTPException(status_code=400, detail="Feature info must reference image/png")
         if params.get("info_format", "").lower() != "application/json":
@@ -171,7 +185,7 @@ def _validated_parameters(params: dict[str, str]) -> list[tuple[str, str]]:
     elif operation == "getlegendgraphic":
         allowed = _COMMON_PARAMS | _LEGEND_PARAMS
         _validate_layer_value(params.get("layer"), "layer")
-        _validate_style(params.get("style"))
+        _validate_map_layers_and_styles(params.get("layer"), params.get("style"))
         if params.get("format", "image/png").lower() != "image/png":
             raise HTTPException(status_code=400, detail="Legend must use image/png")
     else:
@@ -225,11 +239,16 @@ def geoserver_status(
     status, _content_type, body = _upstream_response(
         [("SERVICE", "WMS"), ("REQUEST", "GetCapabilities"), ("VERSION", "1.1.1")]
     )
-    available = status == 200 and LAYER_NAME.encode("ascii") in body
+    available = status == 200 and all(
+        layer.encode("ascii") in body for layer in (LAYER_NAME, OVERVIEW_LAYER_NAME)
+    )
     return {
         "available": available,
         "service": "GeoServer WMS",
         "layer": LAYER_NAME,
+        "overview_layer": OVERVIEW_LAYER_NAME,
+        "overview_zoom": "6-11",
+        "detail_zoom": "12",
         "url": "/api/geoserver/wms",
     }
 

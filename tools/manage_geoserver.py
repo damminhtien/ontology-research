@@ -30,10 +30,65 @@ WORKSPACE = "foundry_osm"
 STORE = "osm_postgis"
 LAYER = "ontology_features"
 STYLE = "ontology_osm"
+OVERVIEW_LAYER = "ontology_overview"
+OVERVIEW_STYLE = "ontology_overview"
 VIEW_SQL = (
     "SELECT feature_iri, class_iri, osm_type, osm_id, version, osm_timestamp, "
     "tags_json, node_refs_json, members_json, source_iri, dataset_id, geom "
     "FROM osm.geoserver_features"
+)
+OVERVIEW_FILTER_SQL = """
+    tags @> '{"natural":"coastline"}'::jsonb
+    OR tags @> '{"boundary":"administrative","admin_level":"2"}'::jsonb
+    OR tags @> '{"boundary":"administrative","admin_level":"3"}'::jsonb
+    OR tags @> '{"boundary":"administrative","admin_level":"4"}'::jsonb
+    OR tags @> '{"highway":"motorway"}'::jsonb
+    OR tags @> '{"highway":"trunk"}'::jsonb
+    OR tags @> '{"highway":"primary"}'::jsonb
+    OR (tags @> '{"waterway":"river"}'::jsonb
+        AND (tags ? 'name' OR tags ? 'name:en'))
+    OR tags @> '{"railway":"rail"}'::jsonb
+    OR tags @> '{"place":"city"}'::jsonb
+    OR tags @> '{"place":"town"}'::jsonb
+    OR tags @> '{"aeroway":"aerodrome"}'::jsonb
+    OR tags @> '{"aeroway":"airport"}'::jsonb
+    OR tags @> '{"landuse":"port"}'::jsonb
+    OR tags @> '{"harbour":"yes"}'::jsonb
+"""
+OVERVIEW_CLASS_SQL = """
+    CASE
+      WHEN tags @> '{"natural":"coastline"}'::jsonb THEN 'coastline'
+      WHEN tags @> '{"boundary":"administrative","admin_level":"2"}'::jsonb
+        OR tags @> '{"boundary":"administrative","admin_level":"3"}'::jsonb
+        OR tags @> '{"boundary":"administrative","admin_level":"4"}'::jsonb
+        THEN 'boundary'
+      WHEN tags @> '{"highway":"motorway"}'::jsonb
+        OR tags @> '{"highway":"trunk"}'::jsonb THEN 'major_road'
+      WHEN tags @> '{"highway":"primary"}'::jsonb THEN 'primary_road'
+      WHEN tags @> '{"waterway":"river"}'::jsonb THEN 'river'
+      WHEN tags @> '{"railway":"rail"}'::jsonb THEN 'railway'
+      WHEN tags @> '{"place":"city"}'::jsonb THEN 'city'
+      WHEN tags @> '{"place":"town"}'::jsonb THEN 'town'
+      WHEN tags @> '{"aeroway":"aerodrome"}'::jsonb
+        OR tags @> '{"aeroway":"airport"}'::jsonb THEN 'airport'
+      ELSE 'port'
+    END
+"""
+OVERVIEW_FEATURES_VIEW_SQL = f"""
+    SELECT osm_type, osm_id, feature_iri, class_iri, version, osm_timestamp,
+           tags::text AS tags_json,
+           node_refs::text AS node_refs_json,
+           members::text AS members_json,
+           {OVERVIEW_CLASS_SQL} AS map_class,
+           COALESCE(tags->>'name:en', tags->>'name') AS map_label,
+           geom, source_iri, dataset_id
+      FROM osm.ontology_features
+     WHERE ({OVERVIEW_FILTER_SQL})
+"""
+OVERVIEW_VIEW_SQL = (
+    "SELECT feature_iri, class_iri, osm_type, osm_id, version, osm_timestamp, "
+    "tags_json, node_refs_json, members_json, map_class, map_label, "
+    "source_iri, dataset_id, geom FROM osm.geoserver_overview"
 )
 DATASET_BOUNDS = {
     "min_x": 71.6150204,
@@ -62,7 +117,7 @@ STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
               <ogc:Literal>W</ogc:Literal>
             </ogc:PropertyIsEqualTo>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>150000</sld:MaxScaleDenominator>
           <sld:LineSymbolizer>
             <sld:Stroke>
               <sld:CssParameter name="stroke">#38bdf8</sld:CssParameter>
@@ -79,7 +134,7 @@ STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
               <ogc:Literal>W</ogc:Literal>
             </ogc:PropertyIsEqualTo>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>150000</sld:MaxScaleDenominator>
           <sld:PolygonSymbolizer>
             <sld:Fill>
               <sld:CssParameter name="fill">#0ea5e9</sld:CssParameter>
@@ -100,7 +155,7 @@ STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
               <ogc:Literal>R</ogc:Literal>
             </ogc:PropertyIsEqualTo>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>150000</sld:MaxScaleDenominator>
           <sld:LineSymbolizer>
             <sld:Stroke>
               <sld:CssParameter name="stroke">#c084fc</sld:CssParameter>
@@ -118,7 +173,7 @@ STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
               <ogc:Literal>R</ogc:Literal>
             </ogc:PropertyIsEqualTo>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>150000</sld:MaxScaleDenominator>
           <sld:PolygonSymbolizer>
             <sld:Fill>
               <sld:CssParameter name="fill">#a855f7</sld:CssParameter>
@@ -139,7 +194,7 @@ STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
               <ogc:Literal>N</ogc:Literal>
             </ogc:PropertyIsEqualTo>
           </ogc:Filter>
-          <sld:MaxScaleDenominator>750000</sld:MaxScaleDenominator>
+          <sld:MaxScaleDenominator>150000</sld:MaxScaleDenominator>
           <sld:PointSymbolizer>
             <sld:Graphic>
               <sld:Mark>
@@ -156,6 +211,209 @@ STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
               <sld:Size>4</sld:Size>
             </sld:Graphic>
           </sld:PointSymbolizer>
+        </sld:Rule>
+      </sld:FeatureTypeStyle>
+    </sld:UserStyle>
+  </sld:NamedLayer>
+</sld:StyledLayerDescriptor>
+"""
+
+OVERVIEW_STYLE_SLD = """<?xml version="1.0" encoding="UTF-8"?>
+<sld:StyledLayerDescriptor version="1.0.0"
+  xmlns:sld="http://www.opengis.net/sld"
+  xmlns:ogc="http://www.opengis.net/ogc"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <sld:NamedLayer>
+    <sld:Name>ontology_overview</sld:Name>
+    <sld:UserStyle>
+      <sld:Name>ontology_overview</sld:Name>
+      <sld:Title>OpenStreetMap regional overview</sld:Title>
+      <sld:FeatureTypeStyle>
+        <sld:Rule>
+          <sld:Name>Coastline</sld:Name>
+          <ogc:Filter>
+            <ogc:PropertyIsEqualTo>
+              <ogc:PropertyName>map_class</ogc:PropertyName>
+              <ogc:Literal>coastline</ogc:Literal>
+            </ogc:PropertyIsEqualTo>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>10000000</sld:MaxScaleDenominator>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#22d3ee</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">1.3</sld:CssParameter>
+              <sld:CssParameter name="stroke-opacity">0.95</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Administrative boundaries</sld:Name>
+          <ogc:Filter>
+            <ogc:PropertyIsEqualTo>
+              <ogc:PropertyName>map_class</ogc:PropertyName>
+              <ogc:Literal>boundary</ogc:Literal>
+            </ogc:PropertyIsEqualTo>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>10000000</sld:MaxScaleDenominator>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#fb7185</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">1.2</sld:CssParameter>
+              <sld:CssParameter name="stroke-opacity">0.9</sld:CssParameter>
+              <sld:CssParameter name="stroke-dasharray">5 3</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Major roads</sld:Name>
+          <ogc:Filter>
+            <ogc:PropertyIsEqualTo>
+              <ogc:PropertyName>map_class</ogc:PropertyName>
+              <ogc:Literal>major_road</ogc:Literal>
+            </ogc:PropertyIsEqualTo>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>10000000</sld:MaxScaleDenominator>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#fbbf24</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">0.9</sld:CssParameter>
+              <sld:CssParameter name="stroke-opacity">0.9</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Named rivers</sld:Name>
+          <ogc:Filter>
+            <ogc:PropertyIsEqualTo>
+              <ogc:PropertyName>map_class</ogc:PropertyName>
+              <ogc:Literal>river</ogc:Literal>
+            </ogc:PropertyIsEqualTo>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>10000000</sld:MaxScaleDenominator>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#38bdf8</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">0.75</sld:CssParameter>
+              <sld:CssParameter name="stroke-opacity">0.8</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Primary roads and railways</sld:Name>
+          <ogc:Filter>
+            <ogc:Or>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>map_class</ogc:PropertyName>
+                <ogc:Literal>primary_road</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>map_class</ogc:PropertyName>
+                <ogc:Literal>railway</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Or>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:LineSymbolizer>
+            <sld:Stroke>
+              <sld:CssParameter name="stroke">#a78bfa</sld:CssParameter>
+              <sld:CssParameter name="stroke-width">0.8</sld:CssParameter>
+              <sld:CssParameter name="stroke-opacity">0.85</sld:CssParameter>
+            </sld:Stroke>
+          </sld:LineSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Cities, airports, and ports</sld:Name>
+          <ogc:Filter>
+            <ogc:Or>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>map_class</ogc:PropertyName>
+                <ogc:Literal>city</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>map_class</ogc:PropertyName>
+                <ogc:Literal>airport</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>map_class</ogc:PropertyName>
+                <ogc:Literal>port</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:Or>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>10000000</sld:MaxScaleDenominator>
+          <sld:PointSymbolizer>
+            <sld:Graphic>
+              <sld:Mark>
+                <sld:WellKnownName>circle</sld:WellKnownName>
+                <sld:Fill><sld:CssParameter name="fill">#f8fafc</sld:CssParameter></sld:Fill>
+                <sld:Stroke>
+                  <sld:CssParameter name="stroke">#0f172a</sld:CssParameter>
+                  <sld:CssParameter name="stroke-width">1</sld:CssParameter>
+                </sld:Stroke>
+              </sld:Mark>
+              <sld:Size>5</sld:Size>
+            </sld:Graphic>
+          </sld:PointSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>Towns</sld:Name>
+          <ogc:Filter>
+            <ogc:PropertyIsEqualTo>
+              <ogc:PropertyName>map_class</ogc:PropertyName>
+              <ogc:Literal>town</ogc:Literal>
+            </ogc:PropertyIsEqualTo>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:PointSymbolizer>
+            <sld:Graphic>
+              <sld:Mark>
+                <sld:WellKnownName>circle</sld:WellKnownName>
+                <sld:Fill><sld:CssParameter name="fill">#f8fafc</sld:CssParameter></sld:Fill>
+                <sld:Stroke>
+                  <sld:CssParameter name="stroke">#0f172a</sld:CssParameter>
+                  <sld:CssParameter name="stroke-width">1</sld:CssParameter>
+                </sld:Stroke>
+              </sld:Mark>
+              <sld:Size>4</sld:Size>
+            </sld:Graphic>
+          </sld:PointSymbolizer>
+        </sld:Rule>
+        <sld:Rule>
+          <sld:Name>City labels</sld:Name>
+          <ogc:Filter>
+            <ogc:And>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>map_class</ogc:PropertyName>
+                <ogc:Literal>city</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+              <ogc:PropertyIsEqualTo>
+                <ogc:PropertyName>osm_type</ogc:PropertyName>
+                <ogc:Literal>N</ogc:Literal>
+              </ogc:PropertyIsEqualTo>
+            </ogc:And>
+          </ogc:Filter>
+          <sld:MinScaleDenominator>150000</sld:MinScaleDenominator>
+          <sld:MaxScaleDenominator>4000000</sld:MaxScaleDenominator>
+          <sld:TextSymbolizer>
+            <sld:Label><ogc:PropertyName>map_label</ogc:PropertyName></sld:Label>
+            <sld:Font>
+              <sld:CssParameter name="font-family">DejaVu Sans</sld:CssParameter>
+              <sld:CssParameter name="font-size">10</sld:CssParameter>
+              <sld:CssParameter name="font-weight">bold</sld:CssParameter>
+            </sld:Font>
+            <sld:Halo>
+              <sld:Radius>1</sld:Radius>
+              <sld:Fill><sld:CssParameter name="fill">#0f172a</sld:CssParameter></sld:Fill>
+            </sld:Halo>
+            <sld:Fill><sld:CssParameter name="fill">#f8fafc</sld:CssParameter></sld:Fill>
+          </sld:TextSymbolizer>
         </sld:Rule>
       </sld:FeatureTypeStyle>
     </sld:UserStyle>
@@ -247,15 +505,19 @@ def build_store_xml(database: str, database_password: str) -> bytes:
     return _xml_bytes(store)
 
 
-def build_feature_type_xml() -> bytes:
+def build_feature_type_xml(
+    layer_name: str = LAYER,
+    *,
+    view_sql: str = VIEW_SQL,
+    title: str = "OpenStreetMap ontology features",
+    abstract: str = "Read-only ontology projection over the complete imported OSM snapshot.",
+) -> bytes:
     """Build a view-backed feature type with a known extent and stable feature ID."""
     feature_type = ET.Element("featureType")
-    ET.SubElement(feature_type, "name").text = LAYER
-    ET.SubElement(feature_type, "nativeName").text = LAYER
-    ET.SubElement(feature_type, "title").text = "OpenStreetMap ontology features"
-    ET.SubElement(
-        feature_type, "abstract"
-    ).text = "Read-only ontology projection over the complete imported OSM snapshot."
+    ET.SubElement(feature_type, "name").text = layer_name
+    ET.SubElement(feature_type, "nativeName").text = layer_name
+    ET.SubElement(feature_type, "title").text = title
+    ET.SubElement(feature_type, "abstract").text = abstract
     ET.SubElement(feature_type, "srs").text = "EPSG:4326"
     ET.SubElement(feature_type, "enabled").text = "true"
     ET.SubElement(feature_type, "advertised").text = "true"
@@ -274,8 +536,8 @@ def build_feature_type_xml() -> bytes:
     metadata = ET.SubElement(feature_type, "metadata")
     entry = ET.SubElement(metadata, "entry", {"key": "JDBC_VIRTUAL_TABLE"})
     virtual_table = ET.SubElement(entry, "virtualTable")
-    ET.SubElement(virtual_table, "name").text = LAYER
-    ET.SubElement(virtual_table, "sql").text = VIEW_SQL
+    ET.SubElement(virtual_table, "name").text = layer_name
+    ET.SubElement(virtual_table, "sql").text = view_sql
     ET.SubElement(virtual_table, "escapeSql").text = "true"
     ET.SubElement(virtual_table, "keyColumn").text = "feature_iri"
     geometry = ET.SubElement(virtual_table, "geometry")
@@ -283,6 +545,19 @@ def build_feature_type_xml() -> bytes:
     ET.SubElement(geometry, "type").text = "Geometry"
     ET.SubElement(geometry, "srid").text = "4326"
     return _xml_bytes(feature_type)
+
+
+def build_overview_feature_type_xml() -> bytes:
+    """Build the scale-aware, tag-filtered regional overview feature type."""
+    return build_feature_type_xml(
+        OVERVIEW_LAYER,
+        view_sql=OVERVIEW_VIEW_SQL,
+        title="OpenStreetMap regional overview",
+        abstract=(
+            "Indexed overview of real OSM coastlines, administrative borders, major routes, "
+            "rivers, railways, settlements, airports, and ports."
+        ),
+    )
 
 
 def _rest_request(
@@ -358,56 +633,63 @@ def _ensure_store(database: str, database_password: str, username: str, password
         raise RuntimeError(f"Unable to configure GeoServer PostGIS store (HTTP {status})")
 
 
-def _ensure_style(username: str, password: str) -> None:
-    """Install or replace the OSM geometry-type style."""
-    path = f"workspaces/{WORKSPACE}/styles/{STYLE}"
+def _ensure_style(style_name: str, style_sld: str, username: str, password: str) -> None:
+    """Install or replace one workspace SLD style."""
+    path = f"workspaces/{WORKSPACE}/styles/{style_name}"
     status, _body = _rest_request(path + ".sld", username=username, password=password)
     method = "PUT" if status == 200 else "POST"
-    resource = path if method == "PUT" else f"workspaces/{WORKSPACE}/styles?name={STYLE}"
+    resource = path if method == "PUT" else f"workspaces/{WORKSPACE}/styles?name={style_name}"
     status, _body = _rest_request(
         resource,
         username=username,
         password=password,
         method=method,
-        body=STYLE_SLD.encode("utf-8"),
+        body=style_sld.encode("utf-8"),
         content_type="application/vnd.ogc.sld+xml",
     )
     if status not in {200, 201}:
         raise RuntimeError(f"Unable to configure GeoServer style (HTTP {status})")
 
 
-def _ensure_feature_type(username: str, password: str) -> None:
-    """Publish the ontology view without asking GeoServer to scan its full extent."""
-    path = f"workspaces/{WORKSPACE}/datastores/{STORE}/featuretypes/{LAYER}.xml"
+def _ensure_feature_type(
+    layer_name: str,
+    feature_type_xml: bytes,
+    username: str,
+    password: str,
+) -> None:
+    """Publish a view-backed OSM layer without scanning its full extent."""
+    path = f"workspaces/{WORKSPACE}/datastores/{STORE}/featuretypes/{layer_name}.xml"
     status, _body = _rest_request(path, username=username, password=password)
     if status == 404:
         method = "POST"
         path = f"workspaces/{WORKSPACE}/datastores/{STORE}/featuretypes"
     else:
         method = "PUT"
-        path = f"workspaces/{WORKSPACE}/datastores/{STORE}/featuretypes/{LAYER}.xml?recalculate="
+        path = (
+            f"workspaces/{WORKSPACE}/datastores/{STORE}/featuretypes/{layer_name}.xml?recalculate="
+        )
     status, _body = _rest_request(
         path,
         username=username,
         password=password,
         method=method,
-        body=build_feature_type_xml(),
+        body=feature_type_xml,
     )
     if status not in {200, 201}:
         raise RuntimeError(f"Unable to publish GeoServer feature type (HTTP {status})")
 
 
-def _set_default_style(username: str, password: str) -> None:
-    """Set the workspace style as the layer's default rendering."""
+def _set_default_style(layer_name: str, style_name: str, username: str, password: str) -> None:
+    """Set the workspace style as a layer's default rendering."""
     layer = ET.Element("layer")
     ET.SubElement(layer, "enabled").text = "true"
     ET.SubElement(layer, "advertised").text = "true"
     default_style = ET.SubElement(layer, "defaultStyle")
-    ET.SubElement(default_style, "name").text = STYLE
+    ET.SubElement(default_style, "name").text = style_name
     workspace = ET.SubElement(default_style, "workspace")
     ET.SubElement(workspace, "name").text = WORKSPACE
     status, _body = _rest_request(
-        f"layers/{WORKSPACE}:{LAYER}.xml",
+        f"layers/{WORKSPACE}:{layer_name}.xml",
         username=username,
         password=password,
         method="PUT",
@@ -439,6 +721,9 @@ def _ensure_postgis_projection(database_url: str, database_password: str) -> str
                           members::text AS members_json,
                           geom, source_iri, dataset_id
                      FROM osm.ontology_features"""
+            )
+            cursor.execute(
+                "CREATE OR REPLACE VIEW osm.geoserver_overview AS " + OVERVIEW_FEATURES_VIEW_SQL
             )
             cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (DATABASE_USER,))
             role_exists = cursor.fetchone() is not None
@@ -489,6 +774,9 @@ def _ensure_postgis_projection(database_url: str, database_password: str) -> str
                 sql.SQL("GRANT SELECT ON osm.geoserver_features TO {}").format(
                     sql.Identifier(DATABASE_USER)
                 ),
+                sql.SQL("GRANT SELECT ON osm.geoserver_overview TO {}").format(
+                    sql.Identifier(DATABASE_USER)
+                ),
                 sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(DATABASE_USER)),
                 sql.SQL("GRANT SELECT ON public.spatial_ref_sys TO {}").format(
                     sql.Identifier(DATABASE_USER)
@@ -506,6 +794,14 @@ def _ensure_postgis_projection(database_url: str, database_password: str) -> str
             )
             if cursor.fetchone() is None:
                 raise RuntimeError("PostGIS did not register the GeoServer view geometry")
+            cursor.execute(
+                """SELECT 1 FROM geometry_columns
+                    WHERE f_table_schema = 'osm'
+                      AND f_table_name = 'geoserver_overview'
+                      AND f_geometry_column = 'geom'"""
+            )
+            if cursor.fetchone() is None:
+                raise RuntimeError("PostGIS did not register the GeoServer overview geometry")
     return database
 
 
@@ -566,19 +862,33 @@ def _wait_for_server(timeout_seconds: int = 240) -> None:
 def _configure_geoserver(
     database: str, database_password: str, username: str, password: str
 ) -> None:
-    """Idempotently publish the full OSM ontology view to GeoServer."""
+    """Idempotently publish indexed overview and full-detail OSM layers."""
     _ensure_workspace(username, password)
     _ensure_store(database, database_password, username, password)
-    _ensure_style(username, password)
-    _ensure_feature_type(username, password)
-    _set_default_style(username, password)
+    _ensure_style(STYLE, STYLE_SLD, username, password)
+    _ensure_style(OVERVIEW_STYLE, OVERVIEW_STYLE_SLD, username, password)
+    _ensure_feature_type(LAYER, build_feature_type_xml(), username, password)
+    _ensure_feature_type(
+        OVERVIEW_LAYER,
+        build_overview_feature_type_xml(),
+        username,
+        password,
+    )
+    _set_default_style(LAYER, STYLE, username, password)
+    _set_default_style(OVERVIEW_LAYER, OVERVIEW_STYLE, username, password)
 
     capabilities_url = f"{GEOSERVER_URL}/wms?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1"
     with urllib.request.urlopen(capabilities_url, timeout=20) as response:
         capabilities = response.read(5_000_000)
-    qualified_layer = f"{WORKSPACE}:{LAYER}".encode("ascii")
-    if qualified_layer not in capabilities:
-        raise RuntimeError("GeoServer started but did not advertise the OSM ontology layer")
+    missing_layers = {
+        layer_name
+        for layer_name in (LAYER, OVERVIEW_LAYER)
+        if f"{WORKSPACE}:{layer_name}".encode("ascii") not in capabilities
+    }
+    if missing_layers:
+        raise RuntimeError(
+            "GeoServer did not advertise OSM layers: " + ", ".join(sorted(missing_layers))
+        )
 
 
 def start() -> None:
@@ -607,17 +917,31 @@ def stop() -> None:
 
 
 def status() -> None:
-    """Show the Compose status and whether the OSM ontology layer answers WMS."""
+    """Show the Compose status and whether both OSM layers answer WMS."""
     paths = runtime_paths()
     _compose(paths, "ps", check=False)
     url = f"{GEOSERVER_URL}/wms?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1"
     try:
         with urllib.request.urlopen(url, timeout=5) as response:
             body = response.read(5_000_000)
-        available = f"{WORKSPACE}:{LAYER}".encode("ascii") in body
+        available_layers = {
+            layer_name: f"{WORKSPACE}:{layer_name}".encode("ascii") in body
+            for layer_name in (OVERVIEW_LAYER, LAYER)
+        }
+        available = all(available_layers.values())
     except (TimeoutError, urllib.error.URLError, OSError):
         available = False
-    print(json.dumps({"available": available, "layer": f"{WORKSPACE}:{LAYER}"}, indent=2))
+        available_layers = {OVERVIEW_LAYER: False, LAYER: False}
+    print(
+        json.dumps(
+            {
+                "available": available,
+                "layers": {name: f"{WORKSPACE}:{name}" for name in available_layers},
+                "published": available_layers,
+            },
+            indent=2,
+        )
+    )
 
 
 def main() -> int:

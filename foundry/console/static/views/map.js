@@ -6,6 +6,11 @@ let currentFeatures = [];
 let activeFeatures = [];
 let latestObservedAt = null;
 const layers = { positions: null, ontologyOsm: null };
+const OSM_OVERVIEW_LAYER = "foundry_osm:ontology_overview";
+const OSM_DETAIL_LAYER = "foundry_osm:ontology_features";
+const OSM_OVERVIEW_STYLE = "ontology_overview";
+const OSM_DETAIL_STYLE = "ontology_osm";
+const OSM_DETAIL_MIN_ZOOM = 12;
 const POSITION_CLUSTER_MAX_ZOOM = 8;
 const POSITION_CLUSTER_CELL_SIZE = 56;
 
@@ -30,7 +35,7 @@ export async function renderMap(view) {
           <input id="map-search" type="search" placeholder="Search entity, identifier, or source…" class="map-search-input">
           <div class="map-layer-toggles">
             <label><input type="checkbox" id="toggle-positions" checked> Source positions (<span id="count-positions">0</span>)</label>
-            <label><input type="checkbox" id="toggle-ontology-osm" checked> OSM ontology <span id="geoserver-status">(zoom 6+)</span></label>
+            <label><input type="checkbox" id="toggle-ontology-osm" checked> OSM ontology <span id="geoserver-status">(overview z6–11 · full detail z12+)</span></label>
           </div>
           <button id="map-reset-view" class="btn-subtle" title="Reset map view">Reset View</button>
         </div>
@@ -74,7 +79,7 @@ export async function renderMap(view) {
   mapInstance = L.map(mapEl, {
     center: [14.0, 111.0],
     zoom: 6,
-    minZoom: 4,
+    minZoom: 6,
     maxZoom: 18,
     zoomControl: false,
   });
@@ -82,8 +87,8 @@ export async function renderMap(view) {
 
   layers.positions = L.layerGroup().addTo(mapInstance);
   layers.ontologyOsm = L.tileLayer.wms("/api/geoserver/wms", {
-    layers: "foundry_osm:ontology_features",
-    styles: "ontology_osm",
+    layers: `${OSM_OVERVIEW_LAYER},${OSM_DETAIL_LAYER}`,
+    styles: `${OSM_OVERVIEW_STYLE},${OSM_DETAIL_STYLE}`,
     format: "image/png",
     transparent: true,
     version: "1.1.1",
@@ -95,10 +100,7 @@ export async function renderMap(view) {
     updateWhenIdle: true,
     keepBuffer: 1,
   });
-  if (localSessionReady && view.querySelector("#toggle-ontology-osm")?.checked) {
-    layers.ontologyOsm.addTo(mapInstance);
-  }
-  updateGeoServerStatus(localSessionReady);
+  const geoserverStatus = updateGeoServerStatus(localSessionReady);
 
   try {
     const geoData = await get("/api/admin/geospatial/features?limit=5000");
@@ -111,9 +113,13 @@ export async function renderMap(view) {
     if (status) status.textContent = `Could not load source-backed positions: ${error.message}`;
   }
 
+  const geoserverAvailable = await geoserverStatus;
+  if (geoserverAvailable && view.querySelector("#toggle-ontology-osm")?.checked) {
+    layers.ontologyOsm.addTo(mapInstance);
+  }
   const ontologyToggle = view.querySelector("#toggle-ontology-osm");
-  if (ontologyToggle) ontologyToggle.disabled = !localSessionReady;
-  setupEventListeners(view, localSessionReady);
+  if (ontologyToggle) ontologyToggle.disabled = !geoserverAvailable;
+  setupEventListeners(view, geoserverAvailable);
 }
 
 function sourceColor(props) {
@@ -321,17 +327,21 @@ function setupEventListeners(view, localSessionReady) {
 
 async function updateGeoServerStatus(sessionReady) {
   const status = document.getElementById("geoserver-status");
-  if (!status) return;
+  if (!status) return false;
   if (!sessionReady) {
-    status.textContent = "(local session unavailable)";
-    return;
+    status.textContent = "(local GeoServer session unavailable)";
+    return false;
   }
-  status.textContent = "(checking GeoServer…)";
+  status.textContent = "(checking local OSM data…)";
   try {
     const result = await get("/api/geoserver/status");
-    status.textContent = result.available ? "(GeoServer online · zoom 6+)" : "(layer not published)";
+    status.textContent = result.available
+      ? `(local OSM · overview z${result.overview_zoom} · full detail z${result.detail_zoom}+)`
+      : "(OSM layers not published)";
+    return result.available;
   } catch {
-    status.textContent = "(GeoServer offline · zoom 6+)";
+    status.textContent = "(local GeoServer offline)";
+    return false;
   }
 }
 
@@ -340,10 +350,14 @@ async function identifyOntologyFeature(event) {
   if (event.originalEvent?.target?.closest?.(".leaflet-interactive, .leaflet-marker-icon, .leaflet-popup")) {
     return;
   }
+  const detailZoom = mapInstance.getZoom() >= OSM_DETAIL_MIN_ZOOM;
   if (mapInstance.getZoom() < 6) {
     showToast("Zoom to level 6 or closer to inspect OSM ontology features.");
     return;
   }
+
+  const layerName = detailZoom ? OSM_DETAIL_LAYER : OSM_OVERVIEW_LAYER;
+  const styleName = detailZoom ? OSM_DETAIL_STYLE : OSM_OVERVIEW_STYLE;
 
   const point = mapInstance.options.crs.project(event.latlng);
   const tileSpan = 40_075_016.68557849 / 2 ** mapInstance.getZoom();
@@ -352,9 +366,9 @@ async function identifyOntologyFeature(event) {
     service: "WMS",
     request: "GetFeatureInfo",
     version: "1.1.1",
-    layers: "foundry_osm:ontology_features",
-    query_layers: "foundry_osm:ontology_features",
-    styles: "ontology_osm",
+    layers: layerName,
+    query_layers: layerName,
+    styles: styleName,
     format: "image/png",
     info_format: "application/json",
     srs: "EPSG:3857",

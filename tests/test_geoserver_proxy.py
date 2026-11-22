@@ -9,6 +9,9 @@ from foundry.console.app import create_app
 
 TOKEN = "test-geoserver-token"
 LAYER = "foundry_osm:ontology_features"
+OVERVIEW_LAYER = "foundry_osm:ontology_overview"
+COMBINED_LAYERS = f"{OVERVIEW_LAYER},{LAYER}"
+COMBINED_STYLES = "ontology_overview,ontology_osm"
 
 
 class FakeResponse:
@@ -85,6 +88,37 @@ def test_proxy_forwards_permitted_tile_with_bearer_token(monkeypatch) -> None:
     assert "LAYERS=foundry_osm%3Aontology_features" in received[0][0]
 
 
+def test_proxy_forwards_overview_and_detail_layers_as_one_map(monkeypatch) -> None:
+    app_client = client(monkeypatch)
+    received = []
+
+    def fake_urlopen(request, timeout):
+        received.append(request.full_url)
+        return FakeResponse(b"png-bytes")
+
+    monkeypatch.setattr(geoserver, "urlopen", fake_urlopen)
+    response = app_client.get(
+        "/api/geoserver/wms",
+        params=tile_params(layers=COMBINED_LAYERS, styles=COMBINED_STYLES),
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+
+    assert response.status_code == 200
+    assert "LAYERS=foundry_osm%3Aontology_overview%2Cfoundry_osm%3Aontology_features" in received[0]
+    assert "STYLES=ontology_overview%2Contology_osm" in received[0]
+
+
+def test_proxy_allows_a_bounded_zoom_six_tile(monkeypatch) -> None:
+    app_client = client(monkeypatch)
+    monkeypatch.setattr(geoserver, "urlopen", lambda _request, timeout: FakeResponse(b"png"))
+    response = app_client.get(
+        "/api/geoserver/wms",
+        params=tile_params(bbox="11897270.5785,1252344.2714,12523442.7142,1878516.4071"),
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    assert response.status_code == 200
+
+
 def test_proxy_rejects_large_bbox_before_upstream(monkeypatch) -> None:
     app_client = client(monkeypatch)
     called = False
@@ -144,10 +178,14 @@ def test_status_reports_published_layer(monkeypatch) -> None:
         geoserver,
         "urlopen",
         lambda _request, timeout: FakeResponse(
-            f"<Layer>{LAYER}</Layer>".encode("ascii"), "application/xml"
+            f"<Layer>{LAYER}</Layer><Layer>{OVERVIEW_LAYER}</Layer>".encode("ascii"),
+            "application/xml",
         ),
     )
     response = app_client.get("/api/geoserver/status", headers={"Authorization": f"Bearer {TOKEN}"})
     assert response.status_code == 200
     assert response.json()["available"] is True
     assert response.json()["layer"] == LAYER
+    assert response.json()["overview_layer"] == OVERVIEW_LAYER
+    assert response.json()["overview_zoom"] == "6-11"
+    assert response.json()["detail_zoom"] == "12"
