@@ -35,11 +35,13 @@ PostgreSQL applies a 30-second statement timeout and an 8-connection limit.
 
 ## Map behavior
 
-Open the console map and enable **Full OSM ontology**. GeoServer draws the
-features at zoom level 9 and closer. Click the map to inspect a feature. The
-layer uses the existing Leaflet map with GeoServer WMS, so no Mapbox token or
-client-side transfer of the full dataset is needed. Mapbox GL or deck.gl can be
-evaluated later if vector-tile interaction becomes necessary.
+Open the console map and enable **OSM ontology**. GeoServer draws the local
+features from zoom level 6 and closer, matching the style's regional scale and
+the proxy's bounded tile requests. At zoom levels 4–8, nearby source-backed
+positions are grouped into numbered clusters; clicking a cluster zooms into its
+records. From zoom 9, individual position markers are shown. Click an OSM
+feature to inspect it. The layer uses Leaflet with GeoServer WMS, so no Mapbox
+token or client-side transfer of the full dataset is needed.
 
 The local API proxy allows only the `foundry_osm:ontology_features` layer, the
 `ontology_osm` style, PNG map output, Web Mercator requests with bounded image
@@ -53,6 +55,6 @@ SQL, SLD, and other WMS parameters.
 - Review container output with `docker compose --project-name ontology-geoserver --file deploy/geoserver/compose.yaml logs --tail=100`.
 - Confirm `FOUNDRY_DATABASE_URL` points to the database containing
   `osm.ontology_features` and the PostGIS extension.
-- Large features are rendered per tile. The console limits the layer to zoom 9+
-  to keep each spatial query bounded while covering ports, facilities, roads,
-  and other detailed map features.
+- Large features are rendered per tile. WMS tiles are available from zoom 6,
+  where their projected BBOX remains inside the proxy's spatial bound. The
+  style suppresses details as the map zooms out.

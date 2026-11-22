@@ -3,11 +3,15 @@ import { esc, get, post, badge, formatCoords, showToast } from "../api.js";
 
 let mapInstance = null;
 let currentFeatures = [];
+let activeFeatures = [];
 let latestObservedAt = null;
 const layers = { positions: null, ontologyOsm: null };
+const POSITION_CLUSTER_MAX_ZOOM = 8;
+const POSITION_CLUSTER_CELL_SIZE = 56;
 
 export async function renderMap(view) {
   currentFeatures = [];
+  activeFeatures = [];
   latestObservedAt = null;
   if (mapInstance) {
     mapInstance.remove();
@@ -26,7 +30,7 @@ export async function renderMap(view) {
           <input id="map-search" type="search" placeholder="Search entity, identifier, or source…" class="map-search-input">
           <div class="map-layer-toggles">
             <label><input type="checkbox" id="toggle-positions" checked> Source positions (<span id="count-positions">0</span>)</label>
-            <label><input type="checkbox" id="toggle-ontology-osm" checked> OSM ontology <span id="geoserver-status">(zoom 9+)</span></label>
+            <label><input type="checkbox" id="toggle-ontology-osm" checked> OSM ontology <span id="geoserver-status">(zoom 6+)</span></label>
           </div>
           <button id="map-reset-view" class="btn-subtle" title="Reset map view">Reset View</button>
         </div>
@@ -84,7 +88,7 @@ export async function renderMap(view) {
     transparent: true,
     version: "1.1.1",
     srs: "EPSG:3857",
-    minZoom: 9,
+    minZoom: 6,
     maxZoom: 19,
     tileSize: 256,
     opacity: 0.82,
@@ -99,6 +103,7 @@ export async function renderMap(view) {
   try {
     const geoData = await get("/api/admin/geospatial/features?limit=5000");
     currentFeatures = geoData.features || [];
+    activeFeatures = currentFeatures;
     latestObservedAt = geoData.latest_observed_at;
     renderFeaturesOnMap(currentFeatures, latestObservedAt);
   } catch (error) {
@@ -124,34 +129,11 @@ function renderFeaturesOnMap(features, latestObservedAt = null) {
     feature.properties.source_ids.length > 0
   );
 
-  positioned.forEach((feature) => {
-    const props = feature.properties;
-    const [longitude, latitude] = feature.geometry.coordinates;
-    const marker = L.circleMarker([latitude, longitude], {
-      radius: 6,
-      color: sourceColor(props),
-      weight: 2,
-      fillColor: sourceColor(props),
-      fillOpacity: 0.75,
-    });
-    marker.bindPopup(`
-      <div class="map-popup">
-        <div class="map-popup-header"><strong>${esc(props.name)}</strong>${badge(props.location_conflict ? "warn" : "info", props.location_conflict ? "Conflicting reports" : "Source report")}</div>
-        <div class="map-popup-meta">
-          <div>Type: <strong>${esc(props.entity_type)}</strong></div>
-          <div>Observed: <code>${esc(props.observed_at)}</code></div>
-          <div>Recorded: <code>${esc(props.recorded_at || "—")}</code></div>
-          <div>Coordinates: <span class="mono">${formatCoords(latitude, longitude)}</span></div>
-          <div>Sources: <code>${esc(props.source_ids.join(", "))}</code></div>
-          ${props.location_conflict ? "<div>Other coordinates were reported at the same observation time; see the linked assertions.</div>" : ""}
-        </div>
-        <div class="map-popup-actions">
-          <a href="#/intelligence?q=${encodeURIComponent(props.name)}" class="popup-btn">Open Entity 360°</a>
-        </div>
-      </div>`);
-    marker.on("click", () => openDrawer(feature));
-    layers.positions.addLayer(marker);
-  });
+  if (mapInstance.getZoom() <= POSITION_CLUSTER_MAX_ZOOM) {
+    renderPositionClusters(positioned);
+  } else {
+    positioned.forEach(addPositionMarker);
+  }
 
   const count = document.getElementById("count-positions");
   if (count) count.textContent = String(positioned.length);
@@ -164,11 +146,106 @@ function renderFeaturesOnMap(features, latestObservedAt = null) {
   const status = document.getElementById("map-data-status");
   if (status) {
     status.textContent = positioned.length
-      ? `Showing ${positioned.length} source-backed positions. These are last reported observations, not live telemetry.`
+      ? `Showing ${positioned.length} source-backed positions. Nearby positions are grouped when zoomed out; these are last reported observations, not live telemetry.`
       : currentFeatures.length
         ? "No source observations match this search."
         : "No source-backed coordinate assertions are available; no sample positions are shown.";
   }
+}
+
+function renderPositionClusters(features) {
+  const zoom = mapInstance.getZoom();
+  const cells = new Map();
+
+  features.forEach((feature) => {
+    const [longitude, latitude] = feature.geometry.coordinates;
+    const point = mapInstance.project([latitude, longitude], zoom);
+    const cellX = Math.floor(point.x / POSITION_CLUSTER_CELL_SIZE);
+    const cellY = Math.floor(point.y / POSITION_CLUSTER_CELL_SIZE);
+    const key = `${cellX}:${cellY}`;
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = { features: [], x: 0, y: 0 };
+      cells.set(key, cell);
+    }
+    cell.features.push(feature);
+    cell.x += point.x;
+    cell.y += point.y;
+  });
+
+  cells.forEach((cell) => {
+    if (cell.features.length === 1) {
+      addPositionMarker(cell.features[0]);
+      return;
+    }
+
+    const count = cell.features.length;
+    const center = mapInstance.unproject(
+      L.point(cell.x / count, cell.y / count),
+      zoom,
+    );
+    const size = count >= 100 ? 50 : count >= 10 ? 44 : 38;
+    const cluster = L.marker(center, {
+      icon: L.divIcon({
+        className: "position-cluster-icon",
+        html: `<span class="position-cluster" style="--cluster-size:${size}px" aria-label="${count} source-backed positions">${count}</span>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+      }),
+      keyboard: true,
+      title: `${count} source-backed positions`,
+    });
+    cluster.bindTooltip(`${count} source-backed positions`, { direction: "top" });
+    cluster.on("click", () => zoomToCluster(cell.features, center));
+    layers.positions.addLayer(cluster);
+  });
+}
+
+function zoomToCluster(features, center) {
+  const locations = features.map((feature) => {
+    const [longitude, latitude] = feature.geometry.coordinates;
+    return L.latLng(latitude, longitude);
+  });
+  const uniqueLocations = new Set(
+    locations.map((location) => `${location.lat}:${location.lng}`),
+  );
+  if (uniqueLocations.size === 1) {
+    mapInstance.setView(center, Math.min(mapInstance.getZoom() + 2, 10));
+    return;
+  }
+  mapInstance.fitBounds(L.latLngBounds(locations).pad(0.3), {
+    maxZoom: 10,
+    padding: [24, 24],
+  });
+}
+
+function addPositionMarker(feature) {
+  const props = feature.properties;
+  const [longitude, latitude] = feature.geometry.coordinates;
+  const marker = L.circleMarker([latitude, longitude], {
+    radius: 6,
+    color: sourceColor(props),
+    weight: 2,
+    fillColor: sourceColor(props),
+    fillOpacity: 0.75,
+  });
+  marker.bindPopup(`
+    <div class="map-popup">
+      <div class="map-popup-header"><strong>${esc(props.name)}</strong>${badge(props.location_conflict ? "warn" : "info", props.location_conflict ? "Conflicting reports" : "Source report")}</div>
+      <div class="map-popup-meta">
+        <div>Type: <strong>${esc(props.entity_type)}</strong></div>
+        <div>Observed: <code>${esc(props.observed_at)}</code></div>
+        <div>Recorded: <code>${esc(props.recorded_at || "—")}</code></div>
+        <div>Coordinates: <span class="mono">${formatCoords(latitude, longitude)}</span></div>
+        <div>Sources: <code>${esc(props.source_ids.join(", "))}</code></div>
+        ${props.location_conflict ? "<div>Other coordinates were reported at the same observation time; see the linked assertions.</div>" : ""}
+      </div>
+      <div class="map-popup-actions">
+        <a href="#/intelligence?q=${encodeURIComponent(props.name)}" class="popup-btn">Open Entity 360°</a>
+      </div>
+    </div>`);
+  marker.on("click", () => openDrawer(feature));
+  layers.positions.addLayer(marker);
 }
 
 function openDrawer(feature) {
@@ -220,6 +297,7 @@ function setupEventListeners(view, localSessionReady) {
     else mapInstance.removeLayer(layers.ontologyOsm);
   });
   mapInstance.on("click", identifyOntologyFeature);
+  mapInstance.on("zoomend", () => renderFeaturesOnMap(activeFeatures, latestObservedAt));
   view.querySelector("#map-reset-view")?.addEventListener("click", () => {
     mapInstance.setView([14.0, 111.0], 6);
   });
@@ -232,6 +310,7 @@ function setupEventListeners(view, localSessionReady) {
       return [props.name, props.entity_id, ...(props.source_ids || [])]
         .some((value) => String(value || "").toLowerCase().includes(query));
     });
+    activeFeatures = filtered;
     renderFeaturesOnMap(filtered, latestObservedAt);
     if (filtered.length === 1 && filtered[0].geometry?.coordinates) {
       const [longitude, latitude] = filtered[0].geometry.coordinates;
@@ -250,9 +329,9 @@ async function updateGeoServerStatus(sessionReady) {
   status.textContent = "(checking GeoServer…)";
   try {
     const result = await get("/api/geoserver/status");
-    status.textContent = result.available ? "(GeoServer online · zoom 9+)" : "(layer not published)";
+    status.textContent = result.available ? "(GeoServer online · zoom 6+)" : "(layer not published)";
   } catch {
-    status.textContent = "(GeoServer offline · zoom 9+)";
+    status.textContent = "(GeoServer offline · zoom 6+)";
   }
 }
 
@@ -261,8 +340,8 @@ async function identifyOntologyFeature(event) {
   if (event.originalEvent?.target?.closest?.(".leaflet-interactive, .leaflet-marker-icon, .leaflet-popup")) {
     return;
   }
-  if (mapInstance.getZoom() < 9) {
-    showToast("Zoom to level 9 or closer to inspect OSM ontology features.");
+  if (mapInstance.getZoom() < 6) {
+    showToast("Zoom to level 6 or closer to inspect OSM ontology features.");
     return;
   }
 

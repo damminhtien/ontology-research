@@ -668,6 +668,9 @@ button.primary:hover, .btn-primary:hover {
   height: 100%;
   background: #080d14;
 }
+.leaflet-map-canvas.leaflet-container {
+  background: #080d14;
+}
 
 /* Map Drawer */
 .map-drawer {
@@ -776,6 +779,28 @@ button.primary:hover, .btn-primary:hover {
   justify-content: center;
   font-size: 14px;
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
+}
+.position-cluster-icon,
+.position-cluster-icon.leaflet-div-icon {
+  background: transparent !important;
+  border: 0 !important;
+}
+.position-cluster {
+  display: grid;
+  place-items: center;
+  width: var(--cluster-size);
+  height: var(--cluster-size);
+  box-sizing: border-box;
+  border: 2px solid #e0f2fe;
+  border-radius: 50%;
+  background: rgba(3, 105, 161, 0.92);
+  box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.2), 0 2px 12px rgba(0, 0, 0, 0.6);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  cursor: zoom-in;
 }
 .map-popup {
   font-family: inherit;
@@ -993,10 +1018,11 @@ button.primary:hover, .btn-primary:hover {
    RESPONSIVE DESIGN
    ========================================================================== */
 @media (max-width: 900px) {
-  #app { flex-direction: column; height: auto; }
+  body { overflow-x: hidden; overflow-y: auto; }
+  #app { flex-direction: column; height: auto; min-height: 100vh; }
   .sidebar { width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
-  #view { padding: 14px; }
+  #view { flex: 0 0 auto; overflow: visible; padding: 14px; }
   .grid-2 { grid-template-columns: 1fr; }
-  .map-view-container, .universe-container { height: 75vh; }
+  .map-view-container, .universe-container { height: 75vh; min-height: 480px; }
   .map-drawer { width: 90%; }
 }
