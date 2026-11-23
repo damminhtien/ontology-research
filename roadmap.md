@@ -116,6 +116,284 @@ mereology, temporal boundary) được giữ tới khi Phase 6/7 chốt thiết 
 cần MAJOR release. Chi tiết:
 `docs/guides/ontology-status.md` §2.
 
+### 3.5 Kế hoạch triển khai Global Vehicle Reference Knowledge Graph
+
+Đây là kế hoạch đề xuất, chưa phải phạm vi đã triển khai. Hướng thực hiện là
+**maritime-first, aviation-second, shared core**: xây kho tri thức tham chiếu
+cho loại, dòng, model, biến thể và đặc tính phương tiện, rồi liên kết từng
+phương tiện cụ thể từ dữ liệu OSINT. Không cần thu thập mọi tàu và máy bay trên
+thế giới trước khi phát hành sản phẩm đầu tiên.
+
+Kế hoạch dựa trên nền tảng đã có trong snapshot §1 ngày 2026-11-16: event
+schema v6, PostgreSQL identity/read-model adapters, transaction checkpoint,
+`QueryService`, identity policies, SHACL và reference lane. Snapshot đó ghi nhận
+564 test passed, 10 skipped. Không xây lại các thành phần nền này; mở rộng
+reference lane, ontology, nguồn dữ liệu và truy vấn theo domain phương tiện.
+
+#### Kiến trúc đích
+
+```text
+Global reference sources
+  Wikidata · AIS classification · ICAO · FAA · registries
+                         │
+                         ▼
+Reference data pipeline: Fetch → Raw snapshot → Normalize → Crosswalk → Validate
+                         │
+                         ▼
+Semantic Foundry shared contracts
+  Identity · Assertions · Provenance · Event log · SHACL
+             ┌───────────┴───────────┐
+             ▼                       ▼
+      Global Reference KG       OSINT Entity KG
+      type/model/family/         individual vehicle,
+      maker/specification       identity/operator/evidence
+             └───────────┬───────────┘
+                         ▼
+Entity intelligence and semantic query API
+  classification · enrichment · relation search · evidence
+```
+
+Reference KG và OSINT Entity KG dùng chung hợp đồng identity, assertion và
+provenance, nhưng có ingestion, versioning và read projection độc lập theo
+domain. Dùng chung cơ chế canonical identity không làm cho identity của model
+trở thành identity của một tàu hoặc airframe cụ thể.
+
+#### Roadmap tổng thể
+
+| Giai đoạn | Công việc | Deliverable |
+|---|---|---|
+| 0 | Baseline và scope | Reference KG specification |
+| 1 | Thiết kế ontology | Vehicle semantic model và SHACL |
+| 2 | Thiết kế reference schema | Versioned source records |
+| 3 | Nạp maritime taxonomy | Vessel types và design classes |
+| 4 | Nạp aviation taxonomy | Aircraft families và models |
+| 5 | Entity/model resolution | Crosswalk và identity linking |
+| 6 | Reference KG query engine | Graph và search API |
+| 7 | Liên kết dữ liệu OSINT | Entity enrichment |
+| 8 | Validation và benchmarking | Quality report và ablation |
+| 9 | Scale và production | Versioned update pipeline |
+
+Giai đoạn 0–6 tạo **Reference KG MVP**; giai đoạn 7–9 đưa reference data vào
+ứng dụng OSINT và vận hành production.
+
+#### Các bước triển khai
+
+##### Bước 0 — Xác định workload và đóng băng baseline
+
+Tạo `requirements/vehicle_reference_cqs.md` với 10 competency questions (CQ):
+
+| ID | Query cần hỗ trợ |
+|---|---|
+| VR-01 | Tìm loại phương tiện từ mã AIS hoặc ICAO |
+| VR-02 | Liệt kê các model thuộc một aircraft family |
+| VR-03 | Tìm manufacturer của một model |
+| VR-04 | Truy xuất thông số kỹ thuật kèm nguồn chứng minh |
+| VR-05 | Xác định vessel thuộc design class nào |
+| VR-06 | Mapping một model giữa hai nguồn |
+| VR-07 | Truy vấn lịch sử thay đổi classification |
+| VR-08 | Phân biệt model, type và individual vehicle |
+| VR-09 | Tìm các model chưa resolve được |
+| VR-10 | Liệt kê các nguồn mâu thuẫn về cùng một thông số |
+
+Mỗi CQ phải ghi input, expected results, provenance, SLO và negative cases.
+**Hoàn thành khi:** cả 10 CQ có fixture và gold results; cả 41 CQ hiện hữu vẫn
+pass sau khi workload mới được tích hợp.
+
+##### Bước 1 — Thiết kế semantic model
+
+Chỉ thêm các khái niệm ổn định, không tạo hàng trăm OWL class theo tên từng loại
+phương tiện. Mô hình cần phân biệt:
+
+```text
+core:Platform
+  └── vehicle:Vehicle
+        ├── maritime:Vessel
+        └── aviation:Aircraft
+
+vehicle:VehicleModel · vehicle:VehicleFamily · vehicle:DesignClass
+vehicle:TechnicalSpecification
+
+skos:Concept
+  ├── AIS ship-type concept
+  └── aircraft-classification concept
+```
+
+`Vessel` và `Aircraft` là OWL classes cho phương tiện vật lý. `VehicleModel`,
+`VehicleFamily` và `DesignClass` là reference entities; chúng không tự động là
+subclass của phương tiện vật lý. Mã phân loại bên ngoài được biểu diễn bằng SKOS
+concept schemes, phù hợp với việc mô hình hóa taxonomy và mappings giữa các
+hệ thống ([W3C SKOS Reference](https://www.w3.org/TR/skos-reference/)).
+
+Các quan hệ cần đánh giá gồm `hasModel`, `belongsToFamily`, `hasDesignClass`,
+`hasFunctionalType`, `hasSpecification` và `madeBy`, với domain/range và SHACL
+được khai báo rõ. Quan hệ `VesselInstance → hasModel → VesselModel` không phải
+là quan hệ phân lớp `Vessel ⊑ Vehicle`; không dùng `rdfs:subClassOf` cho cả
+hai ý nghĩa.
+
+Files dự kiến: `ontology/middle/vehicle.ttl`,
+`ontology/domain/maritime.ttl`, `ontology/domain/aviation.ttl`, SHACL shapes
+tương ứng và fixtures. **Hoàn thành khi:** consistency, domain/range, DAG,
+versioning và competency queries đều được kiểm tra.
+
+##### Bước 2 — Nâng cấp Reference Data Contract
+
+`foundry/reference.py` hiện có `ReferenceRecord` đủ cho một số entity Wikidata,
+nhưng chưa mô tả model, family, type code, thuộc tính kỹ thuật, đơn vị,
+qualifiers và provenance. Chuẩn hóa tối thiểu ba record contracts:
+
+| Contract | Nội dung tối thiểu |
+|---|---|
+| `ReferenceConcept` | `concept_id`, `scheme_id`, `code`, `labels`, `broader_ids`, `source_record_key`, `source_version` |
+| `ReferenceEntity` | `source_record_key`, `entity_kind`, `external_ids`, `names`, `relations`, `source_version` |
+| `ReferenceAssertion` | `subject`, `predicate`, `object`, `unit`, `valid_time`, `source`, `evidence`, `qualifiers` |
+
+Không gộp dữ liệu thành một JSON blob trong event log; từng loại cần schema
+được normalize và validate. Yêu cầu bắt buộc: versioned Parquet snapshots,
+stable source record keys, ingestion idempotent, metadata về license ở cấp
+source và khả năng replay. Nếu đổi contract `reference_lane`, bump version theo
+`VERSION` và ghi migration trong `CHANGELOG-DATA.md`.
+
+**Hoàn thành khi:** ingest lại hai snapshot giống nhau không tạo duplicate
+canonical knowledge; trường mới có migration và compatibility coverage.
+
+##### Bước 3 — Xây Maritime Reference KG
+
+Bắt đầu với Wikidata và AIS classification theo thứ tự:
+
+1. Nạp vocabulary loại tàu.
+2. Nạp design classes và quan hệ phân cấp.
+3. Nạp manufacturer/shipbuilder reference entities khi nguồn có dữ liệu.
+4. Nạp thuộc tính kỹ thuật có nguồn đáng tin cậy.
+5. Xây crosswalk giữa mã AIS, Wikidata type và design class.
+
+Wikidata có thể làm nguồn khởi đầu cho ship classes và ship types. Với AIS,
+lưu code, concept label, phiên bản tiêu chuẩn và source attribution ([ITU-R
+M.1371](https://www.itu.int/rec/R-REC-m.1371/en)). Không suy luận rằng `AIS type
+80` tương đương tanker subtype hoặc một vessel model cụ thể; code chỉ cung cấp
+classification ở mức mà nguồn hỗ trợ.
+
+Files dự kiến: `foundry/reference_sources/wikidata_vehicles.py`,
+`foundry/reference_sources/ais_types.py`,
+`foundry/reference_mappers/maritime.py` và
+`tools/build_maritime_reference.py`. **Hoàn thành khi:** tra cứu được vessel
+types và design classes, tách classification khỏi model, và mọi quan hệ có
+source attribution.
+
+##### Bước 4 — Xây Aviation Reference KG
+
+Nạp aircraft family, model và manufacturer từ Wikidata trước; bổ sung ICAO
+aircraft type designators khi đã xác nhận quyền sử dụng dữ liệu phù hợp. ICAO
+cung cấp DOC 8643 qua API Data Service và yêu cầu API key ([ICAO Data Service](https://www.icao.int/api-data-service-0), [DOC 8643](https://www.icao.int/operational-safety/doc-8643-aircraft-type-designators)). FAA registry có thể bổ sung crosswalk và individual aircraft tại Hoa Kỳ; đây không
+phải registry toàn cầu ([FAA aircraft database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm)).
+
+Giữ riêng các khái niệm sau:
+
+- Aircraft family, ví dụ A320 family.
+- Aircraft model/variant, ví dụ A320-214.
+- Aircraft type designator, mã nhận dạng loại theo quy ước ICAO.
+- Aircraft instance, airframe cụ thể có serial/registration theo thời gian.
+
+**Hoàn thành khi:** tra từ type designator hoặc model name trả về model
+candidates, family, manufacturer và độ chắc chắn của từng mapping.
+
+##### Bước 5 — Entity và Model Resolution
+
+Dùng `IdentityService` và `SourceRecordMatched` hiện có, bổ sung policies cho
+reference entities. Bất biến matching: hai entity cùng label không đồng nghĩa
+cùng model. Model code chỉ authoritative trong namespace tương ứng; chuỗi mã
+giống nhau từ hai registry khác nhau không tự động tương đương.
+
+Ví dụ: `wikidata:Q…` là external ID; `icao:aircraft-type:…` là designator;
+`ais:ship-type:80` là classification concept, không phải vessel identity;
+`faa:registration:…` là identifier có thể cần valid-time history. Đánh giá
+candidate matching bằng Splink trên domain gold data; chỉ đưa vào production
+khi vượt baseline mà vẫn tuân thủ identity safety policy. Ambiguous cases đi
+qua review queue, không tự merge model trùng tên.
+
+**Hoàn thành khi:** có crosswalk ít nhất hai nguồn, review queue xử lý
+ambiguity và không có false merge do trùng tên.
+
+##### Bước 6 — Xây Reference Query API
+
+Mở rộng `foundry/query_service.py`, không tạo query engine mới. Các endpoint
+dự kiến:
+
+```text
+GET /api/v1/reference/vehicle-types
+GET /api/v1/reference/models/{id}
+GET /api/v1/reference/models/{id}/variants
+GET /api/v1/reference/models/{id}/specifications
+GET /api/v1/reference/identifiers/{scheme}/{code}
+GET /api/v1/reference/models/{id}/evidence
+GET /api/v1/reference/crosswalks
+```
+
+Dùng PostgreSQL read model cho hot lookups; dùng RDF/SPARQL với Oxigraph
+snapshot hiện có để kiểm semantic queries và interoperability. Thêm index theo
+`scheme + code`, `model_id`, `family_id`, `manufacturer_id` và quan hệ phân cấp
+đã materialize.
+
+**Hoàn thành khi:** API trả type/model/specification kèm nguồn mà không cần chạy
+SPARQL trên mỗi request.
+
+##### Bước 7 — Liên kết individual vehicles với Reference KG
+
+Chỉ sau khi reference data sẵn sàng mới nạp các tàu/máy bay cụ thể từ registry
+hoặc feed. Ví dụ source record vessel gồm IMO, tên, AIS type, design class,
+operator và source. Quy trình:
+
+1. Resolve canonical vessel identity.
+2. Lưu `AIS type 80` như classification assertion.
+3. Chỉ gắn design class/model khi có bằng chứng phù hợp.
+4. Ghi relation operator kèm valid-time và nguồn.
+5. Khi có nguồn mới, append assertion thay vì ghi đè lịch sử.
+
+Với aircraft, áp dụng tương tự cho registration, serial number,
+manufacturer/model và ICAO24; không coi các identifier này là bất biến theo
+thời gian.
+
+**Hoàn thành khi:** Entity 360° truy vấn được individual vehicle, loại/model
+tham chiếu, lịch sử operator/owner và evidence.
+
+##### Bước 8 — Đánh giá giá trị của Reference KG
+
+So sánh ba cấu hình trên cùng gold set:
+
+| Cấu hình | Nội dung |
+|---|---|
+| Baseline A | Raw source records và exact ID lookup |
+| Baseline B | A + entity resolution |
+| Proposed C | B + Reference KG và ontology constraints |
+
+Đo precision/recall, classification accuracy, crosswalk coverage, evidence
+completeness, contradictions detected, unresolved rate và p95 latency. Các mục
+tiêu dưới đây là **design targets ban đầu**, không phải kết quả hiện có:
+
+| Metric | Mục tiêu ban đầu |
+|---|---|
+| Reference crosswalk precision | ≥ 99% trên gold set |
+| Type classification accuracy | ≥ 98% |
+| Provenance coverage | 100% assertions reference được chấp nhận |
+| Idempotent re-ingest | 0 duplicate logical records |
+| Exact reference lookup p95 | < 100 ms với 100K reference records |
+| Legacy competency queries | 41/41 pass |
+
+Khi thiếu bằng chứng, `unknown` là kết quả hợp lệ; không ép coverage lên 100%
+bằng suy đoán.
+
+##### Bước 9 — Scale và cập nhật tự động
+
+Sau khi chứng minh semantic correctness:
+
+- Thêm incremental refresh theo source version.
+- Tạo snapshot diff gồm assertion added, removed và changed.
+- Chạy SHACL, semantic consistency và CQ regression trước publication.
+- Atomic promotion của reference snapshot và rebuildable read projection.
+- Benchmark từ 10K lên 100K rồi 1M reference records; chỉ tăng tiếp khi có nhu cầu.
+- Theo dõi source freshness, ingest failures, crosswalk drift và ontology change impact.
+
+Chưa cần Kafka hoặc distributed graph cluster ở giai đoạn này.
+
 ---
 
 ## 4. KPI cấp architecture
