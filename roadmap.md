@@ -507,6 +507,23 @@ precision, để thấy tác động của việc từ chối match khi thiếu 
 Khi thiếu bằng chứng, `unknown` là kết quả hợp lệ; không ép coverage lên 100%
 bằng suy đoán.
 
+**Implementation update (2026-11-24):** `tools/evaluate_vehicle_reference.py`
+and `make vehicle-reference-eval` implement an offline A/B/C CQ-row ablation.
+The committed report records A=3/10, B=3/10 and C=10/10 exact CQ result sets;
+B adds one source-backed candidate row. C returns all 23 expected rows with
+row precision/recall 1.0 on the fixture. The exact scheme/code cases are 4/4;
+the fixture's two synthetic conflict pairs are both detected; 6/7 assertions
+marked `asserted` have evidence locators, with the incomplete synthetic case
+reported explicitly. Snapshot replay produced zero duplicate logical rows, and
+the report measured exact lookup p95 at 2.447 ms over 51 runs on 100K concepts
+in `MemoryReferenceReadModel` (local linear scan, not PostgreSQL/API). The
+report also records 41/41 legacy and 10/10 Vehicle Reference
+CQs on RDFLib. These are controlled fixture and local adapter results, not
+independent gold or production accuracy. Crosswalk precision, global type
+classification accuracy and production API latency remain unestimated because
+there is no independently adjudicated gold set or representative snapshots
+covering both domains. See `docs/evaluations/vehicle-reference-quality.md`.
+
 ##### Bước 9 — Scale và cập nhật tự động
 
 Sau khi chứng minh semantic correctness:

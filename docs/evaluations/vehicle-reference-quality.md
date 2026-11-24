@@ -1,0 +1,80 @@
+# Vehicle Reference quality evaluation
+
+## Scope
+
+The current report is a controlled offline pilot over the Phase 0 Vehicle
+Reference competency-query fixture. That fixture combines pinned source rows
+with clearly marked synthetic cases for ambiguity, history, evidence and
+conflicting specifications. It is useful for checking query behavior and
+pipeline invariants; it is not an independently adjudicated gold set and does
+not estimate global maritime or aviation accuracy.
+
+## Ablation
+
+| Configuration | Data included |
+| --- | --- |
+| A | Pinned source facts and exact scheme/code lookups; synthetic records and crosswalks removed |
+| B | A plus the source-backed model crosswalk candidate |
+| C | Complete CQ graph, including provenance, unresolved cases, valid-time history and synthetic mutations |
+
+The harness compares each returned row as a multiset against the CQ expected
+rows. The current measured report is
+`benchmarks/evaluations/reports/vehicle-reference-pilot-v1.json`.
+The report records fixture-level precision/recall, per-query exact matches,
+provenance completeness, contradiction detection, idempotent snapshot replay
+and exact lookup latency. It labels the lookup boundary as
+`MemoryReferenceReadModel`; it does not measure HTTP or PostgreSQL latency.
+
+In the committed pilot, A and B each match 3/10 complete CQ result sets; B
+adds one source-backed candidate row over A. C matches 10/10, with row
+precision and recall of 1.0 against this fixture. The exact scheme/code
+workload matches 4/4 positive and negative cases. The synthetic conflict query
+returns both expected pairs. Six of seven fixture assertions marked `asserted`
+have source and evidence locators; the remaining synthetic mutation is
+deliberately incomplete and is reported for review. The unresolved control rate
+is 1/2 synthetic records. None of those fixture rates estimates production
+quality.
+
+The pilot also records the full RDFLib CQ regression: 41 legacy and 10 Vehicle
+Reference CQs. Passing this suite establishes compatibility with its committed
+expected rows; it does not establish source factual accuracy.
+
+The 100K-record `MemoryReferenceReadModel` lookup returned p95 2.447 ms over
+51 local measurements, below the 100 ms design target at this adapter boundary.
+The adapter currently scans in memory; PostgreSQL and HTTP/API latency were not
+measured by this run.
+
+Crosswalk precision and global classification accuracy remain unestimated:
+the fixture has no independent human adjudication, and a `candidate` mapping is
+a review state rather than an accepted identity. The report also surfaces
+incomplete fixture assertions instead of treating missing evidence as a
+correctly sourced fact. The production reference root must contain suitable
+maritime and aviation snapshots before representative production metrics can
+be computed.
+
+## Design targets
+
+These are acceptance targets, not current results:
+
+| Metric | Initial target |
+| --- | ---: |
+| Adjudicated reference crosswalk precision | ≥ 99% |
+| Vehicle type classification accuracy | ≥ 98% |
+| Provenance coverage for accepted assertions | 100% |
+| Duplicate logical rows after replay | 0 |
+| Exact lookup p95 at 100K reference records | < 100 ms |
+| Legacy competency queries | 41/41 |
+| Vehicle Reference competency queries | 10/10 |
+
+## Reproduce
+
+Run the local pilot and write the report to the committed benchmark path:
+
+```sh
+make vehicle-reference-eval
+```
+
+The evaluator is offline. Its report includes checksums for the source fixture,
+queries, expected results, relevant ontology files and evaluator code. The
+lookup sample is synthetic and local; PostgreSQL/API scale remains a separate
+benchmark boundary.
