@@ -37,6 +37,7 @@ Toàn bộ lệnh CLI của repo. Chạy từ root repo với `.venv/` đã setu
 | `.venv/bin/python tools/benchmark_e2e.py --check` | Gate E2E: floor tuyệt đối theo stage + floor tỷ lệ 1/1.5 so với baseline (`benchmarks/baseline-e2e.json`) |
 | `.venv/bin/python tools/benchmark_e2e.py --generate-baseline` | Cập nhật baseline e2e (cùng `--entities` với gate) |
 | `make vehicle-reference-postgres-benchmark [REFERENCE_POSTGRES_BENCHMARK_ARGS="--scales 10000 100000"]` | Đo exact lookup của PostgreSQL vehicle-reference adapter trên dữ liệu synthetic trong schema tạm; xóa schema sau khi chạy và ghi JSON report |
+| `make vehicle-reference-enrichment-benchmark [REFERENCE_ENRICHMENT_BENCHMARK_ARGS="--runs 101"]` | Đo enrichment PostgreSQL read-only trên một record Open Waters archive, event log tạm; ghi snapshot và archive hashes cùng JSON report |
 
 ## Data plane
 

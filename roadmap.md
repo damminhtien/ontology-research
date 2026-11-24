@@ -182,8 +182,8 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | 500 families và 500 models đã được nạp; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | Hai taxonomy có 21 label-based candidate links đang chờ review; chưa có accepted mapping. ICAO-to-model review còn chờ DOC 8643 export |
 | 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Ba snapshot (2.511 records) đã chiếu, pending 0; API identifier lookup trả source concept và 7 candidate crosswalks cho AIS code 76 |
-| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code và fixture hoàn tất; local synthetic assertion resolve AIS 70; nối dữ liệu individual vehicle từ feed production còn chờ |
-| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ và synthetic PostgreSQL 100K adapter probe hoàn tất; gold set độc lập, dữ liệu nguồn đại diện và API latency còn chờ |
+| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code và fixture hoàn tất; một archive Open Waters record đã resolve qua API với provenance; tích hợp feed production và Entity 360 còn chờ |
+| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và local PostgreSQL enrichment probe trên archive đã đo; gold độc lập, benchmark HTTP/API đại diện còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
 
 Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,
@@ -643,13 +643,17 @@ Action API; its bounded live batch completed with zero retries. A previous
 bounded refresh was interrupted after 6m35s and remains in the append-only
 refresh history. The 21 AIS-to-Wikidata candidates were refreshed against the
 new Wikidata snapshot; none are stale or accepted mappings. ICAO designators,
-independent gold data and representative production/API benchmarks remain
-outstanding. A local synthetic
-PostgreSQL adapter probe measured p95 4.122 ms
+independent gold data and representative HTTP/API benchmarks remain
+outstanding. A local synthetic PostgreSQL adapter probe measured p95 4.122 ms
 at 100K rows (51 runs, 10 warm-ups); the separate 100K in-process lookup p95
-was 2.447 ms. Neither result measures HTTP/API latency or current source-row
-performance. No 1M scale result is claimed without representative data and
-demand.
+was 2.447 ms. The archive-backed PostgreSQL enrichment probe measured p95
+9.430 ms (101 runs, 10 warm-ups) for one Open Waters AIS assertion against the
+three projected reference snapshots; it returned one concept and one candidate
+crosswalk without assigning a model. This measures the enrichment service and
+database boundary, not HTTP transport, concurrent load or production-scale
+accuracy. See
+`benchmarks/evaluations/reports/vehicle-reference-enrichment-v1.json`. No 1M
+scale result is claimed without representative data and demand.
 
 ---
 

@@ -264,6 +264,20 @@ writes `benchmarks/evaluations/reports/vehicle-reference-postgres-v1.json`.
 This measures the local adapter boundary, not HTTP/API latency, source quality
 or performance on production reference records.
 
+To measure the enrichment service against one archived Open Waters AIS signal
+and the current PostgreSQL projection, run:
+
+```bash
+make vehicle-reference-enrichment-benchmark \
+  DATABASE_URL=postgresql:///ontology_research
+```
+
+This command forces PostgreSQL read-only mode, writes only a temporary event
+log, and records archive/reference snapshot hashes in
+`benchmarks/evaluations/reports/vehicle-reference-enrichment-v1.json`. It
+measures the enrichment and database boundary; HTTP transport, concurrency and
+classification accuracy require separate evaluations.
+
 ## Refresh, diff and publication checks
 
 Refresh one domain through the tracked wrapper. It forwards arguments to the
