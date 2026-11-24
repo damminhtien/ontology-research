@@ -44,6 +44,22 @@ The 100K-record `MemoryReferenceReadModel` lookup returned p95 2.447 ms over
 The adapter currently scans in memory; PostgreSQL and HTTP/API latency were not
 measured by this run.
 
+## PostgreSQL adapter scale probe
+
+`tools/benchmark_vehicle_reference_postgres.py` measures an exact
+scheme-and-code lookup through `PostgresVehicleReferenceReadModel` at 10K and
+100K synthetic concept rows. The 2026-11-24 local run used PostgreSQL 18.7,
+10 warm-up queries and 51 measured queries per scale. The 100K lookup returned
+p50 3.709 ms and p95 4.122 ms; at 10K, p50 was 3.779 ms and p95 was 4.167 ms.
+The committed measurement is
+`benchmarks/evaluations/reports/vehicle-reference-postgres-v1.json`.
+
+The script creates an isolated temporary schema, loads synthetic concepts,
+runs the adapter query, then drops that schema. The result includes per-call
+database connection overhead. It does not measure the HTTP/API path or lookup
+latency on the current Wikidata and ITU snapshot rows, and it says nothing
+about crosswalk precision or factual accuracy.
+
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces
@@ -68,7 +84,7 @@ These are acceptance targets, not current results:
 
 ## Reproduce
 
-Run the local pilot and write the report to the committed benchmark path:
+Run the offline pilot and write its report to the committed benchmark path:
 
 ```sh
 make vehicle-reference-eval
@@ -76,5 +92,5 @@ make vehicle-reference-eval
 
 The evaluator is offline. Its report includes checksums for the source fixture,
 queries, expected results, relevant ontology files and evaluator code. The
-lookup sample is synthetic and local; PostgreSQL/API scale remains a separate
-benchmark boundary.
+PostgreSQL scale probe is separate and synthetic; HTTP/API and production data
+remain unmeasured.

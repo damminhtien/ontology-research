@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-status postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-postgres-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-status postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -158,6 +158,10 @@ rdf-export-eval:
 vehicle-reference-eval:
 	$(PY) tools/evaluate_vehicle_reference.py \
 		--output benchmarks/evaluations/reports/vehicle-reference-pilot-v1.json
+
+vehicle-reference-postgres-benchmark:
+	$(PY) tools/benchmark_vehicle_reference_postgres.py \
+		--database-url $(DATABASE_URL) $(REFERENCE_POSTGRES_BENCHMARK_ARGS)
 
 vehicle-reference-diff:
 	$(PY) tools/diff_vehicle_reference.py $(REFERENCE_DIFF_ARGS)

@@ -193,6 +193,19 @@ provenance policy already used by the OSINT API. RDF/Oxigraph competency query
 checks remain the semantic interoperability gate; the reference API does not
 run SPARQL per request.
 
+Measure exact lookups at 10K and 100K rows with the local PostgreSQL adapter:
+
+```bash
+make vehicle-reference-postgres-benchmark \
+  DATABASE_URL=postgresql:///ontology_research
+```
+
+The benchmark creates a uniquely named temporary schema, loads synthetic
+scheme-scoped concepts, measures adapter lookups and drops that schema. It
+writes `benchmarks/evaluations/reports/vehicle-reference-postgres-v1.json`.
+This measures the local adapter boundary, not HTTP/API latency, source quality
+or performance on production reference records.
+
 ## Refresh, diff and publication checks
 
 Refresh one domain through the tracked wrapper. It forwards arguments to the

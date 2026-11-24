@@ -135,8 +135,9 @@ aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đ�
 được nạp từ ITU. Hai snapshot đã được chiếu vào PostgreSQL và API exact lookup
 đã smoke-test kèm provenance. Bước 5–6 có code và kiểm tra cục bộ; bước 7 có
 đường enrichment và fixture nhưng chưa xác minh trên feed OSINT production.
-Bước 8 có pilot A/B/C trên fixture, còn gold set độc lập và benchmark
-PostgreSQL/API chưa có. Bước 9 có refresh, diff, preflight và status tooling;
+Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
+10K/100K; gold set độc lập, truy vấn API production và benchmark bằng dữ liệu
+nguồn đại diện chưa có. Bước 9 có refresh, diff, preflight và status tooling;
 refresh vẫn chạy thủ công. ICAO DOC 8643 cần export được cấp quyền.
 
 #### Kiến trúc đích
@@ -179,8 +180,8 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | Pipeline và offline gates hoàn tất; status hiện có 0 candidate crosswalk nên chưa có mapping được resolve |
 | 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Hai snapshot (2.364 records) đã chiếu, pending 0; HTTP smoke tests cho AIS, ship type và aircraft model trả 200 kèm nguồn |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code và fixture hoàn tất; local synthetic assertion resolve AIS 70; nối dữ liệu individual vehicle từ feed production còn chờ |
-| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C và 51 CQ hoàn tất trên fixture; gold set độc lập và benchmark PostgreSQL/API chưa có |
-| 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion và status tooling đã có; refresh còn thủ công, benchmark DB/API còn chờ |
+| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ và synthetic PostgreSQL 100K adapter probe hoàn tất; gold set độc lập, dữ liệu nguồn đại diện và API latency còn chờ |
+| 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
 
 Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,
 chốt ontology và contract trước khi nạp dữ liệu. Chạy kiểm tra semantic và
@@ -579,10 +580,13 @@ An early WDQS query received HTTP 429 with a one-request-per-minute limit. The
 adapter now spaces live requests by at least one minute and honors
 `Retry-After`. Subsequent maritime and aviation refreshes each archived two
 pages and completed successfully. A previous bounded refresh was interrupted
-after 6m35s and remains in the append-only refresh history. ICAO designators
-and representative database/API benchmarks remain outstanding. The 100K
-in-process lookup benchmark is recorded in Phase 8; no 1M or production
-database/API scale result is claimed without representative data and demand.
+after 6m35s and remains in the append-only refresh history. ICAO designators,
+independent gold data and representative production/API benchmarks remain
+outstanding. A local synthetic PostgreSQL adapter probe measured p95 4.122 ms
+at 100K rows (51 runs, 10 warm-ups); the separate 100K in-process lookup p95
+was 2.447 ms. Neither result measures HTTP/API latency or current source-row
+performance. No 1M scale result is claimed without representative data and
+demand.
 
 ---
 
