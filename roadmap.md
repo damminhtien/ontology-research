@@ -607,6 +607,16 @@ crosswalks, pending projections and ontology changes since the latest receipt.
 Refresh remains operator-invoked; no source schedule is configured without an
 agreed cadence.
 
+**Status audit (2026-11-24):** `make vehicle-reference-check` passed with 51
+competency queries, SHACL and dependency DAG checks. The status report shows
+three current snapshots, zero pending projections and zero stale crosswalks.
+Across nine logged refresh attempts, the latest maritime and aviation attempts
+succeeded; two earlier attempts exited unsuccessfully and one was terminated by
+SIGTERM. The status monitor now classifies negative subprocess exit codes as
+interrupted. The append-only attempt log records exit codes but not the older
+builder error output, so causes for those earlier failures cannot be recovered
+from that log.
+
 The live default reference root contains an ITU M.1371-6 snapshot with 109
 concepts and a Wikidata snapshot with 500 ship-type concepts, 500 ship design
 classes, 500 aircraft families, 500 aircraft models and 255 manufacturers.

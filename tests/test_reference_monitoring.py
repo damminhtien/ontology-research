@@ -112,6 +112,33 @@ def test_refresh_failure_is_visible_and_source_changes_mark_candidate_drift(tmp_
     assert resolution.info.source_id == "urn:source:vehicle-reference-resolution"
 
 
+def test_signal_terminated_refresh_is_counted_as_interrupted(tmp_path):
+    append_refresh_event(
+        tmp_path,
+        {
+            "event": "started",
+            "attempt_id": "attempt-sigterm",
+            "builder": "maritime",
+            "recorded_at": AT,
+        },
+    )
+    append_refresh_event(
+        tmp_path,
+        {
+            "event": "finished",
+            "attempt_id": "attempt-sigterm",
+            "recorded_at": AT,
+            "exit_code": -15,
+        },
+    )
+
+    refresh_status = build_reference_status(tmp_path)["refresh_attempts"]
+
+    assert refresh_status["failed_count"] == 0
+    assert refresh_status["interrupted_count"] == 1
+    assert refresh_status["latest_by_builder"]["maritime"]["state"] == "interrupted"
+
+
 def test_projection_receipt_detects_ontology_change_after_projection(tmp_path, monkeypatch):
     resolution = _write_candidate_snapshots(tmp_path)
 

@@ -292,10 +292,17 @@ def _refresh_attempts(root: Path) -> dict:
                 state="interrupted",
             )
         elif event.get("event") == "finished":
+            exit_code = event.get("exit_code")
+            if isinstance(exit_code, int) and not isinstance(exit_code, bool):
+                state = (
+                    "succeeded" if exit_code == 0 else "interrupted" if exit_code < 0 else "failed"
+                )
+            else:
+                state = "failed"
             attempt.update(
                 finished_at=event.get("recorded_at"),
-                exit_code=event.get("exit_code"),
-                state="succeeded" if event.get("exit_code") == 0 else "failed",
+                exit_code=exit_code,
+                state=state,
             )
     ordered = sorted(attempts.values(), key=lambda item: item.get("started_at", ""), reverse=True)
     latest_by_builder = {}

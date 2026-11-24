@@ -319,6 +319,9 @@ Ontology fingerprints are compared with the latest projection receipt.
 Refresh commands are operator-invoked; no recurring schedule is configured
 until each source has an agreed update cadence.
 
+The status report marks an attempt with no finish event or a negative signal
+exit code as `interrupted`; a positive nonzero exit code is `failed`.
+
 Before a PostgreSQL write, run the standalone publication gate:
 
 ```bash
