@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import platform
 import statistics
 import subprocess
@@ -16,6 +17,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +28,8 @@ if (REPO_ROOT / "tools").as_posix() not in sys.path:
 
 from ingest_openwaters_vessels import _deduplicate_positions, _read_records  # noqa: E402
 
+from foundry.console.api import intelligence, projection  # noqa: E402
+from foundry.console.app import create_app  # noqa: E402
 from foundry.events import EventLog  # noqa: E402
 from foundry.identity import IdentityService  # noqa: E402
 from foundry.ingestion import IngestionPipeline  # noqa: E402
@@ -33,6 +37,7 @@ from foundry.osint_consolidation import ingest_position  # noqa: E402
 from foundry.paths import data_root  # noqa: E402
 from foundry.postgres import PostgresDatabase  # noqa: E402
 from foundry.postgres_reference import PostgresVehicleReferenceReadModel  # noqa: E402
+from foundry.provenance import normalize_source_id  # noqa: E402
 from foundry.reference_sources.ais_types import AIS_SCHEME_ID  # noqa: E402
 from foundry.vehicle_enrichment import vehicle_reference_enrichment  # noqa: E402
 
@@ -120,6 +125,100 @@ def _enrich_and_validate(
     return matches[0]
 
 
+def _measure_api_route(
+    *,
+    log: EventLog,
+    adapter: PostgresVehicleReferenceReadModel,
+    entity_id: str,
+    source_id: str,
+    code: str,
+    concept_id: str,
+    warmups: int,
+    runs: int,
+) -> dict[str, object]:
+    """Measure the FastAPI route in-process against the PostgreSQL adapter."""
+    env_keys = (
+        "FOUNDRY_EVENT_LOG",
+        "FOUNDRY_DATABASE_URL",
+        "FOUNDRY_PROVENANCE_TOKENS",
+    )
+    previous_env = {key: os.environ.get(key) for key in env_keys}
+    previous_projection_state = (projection._model_cache, projection._model_log_fingerprint)
+    previous_identity_state = (intelligence._identity_cache, intelligence._identity_cache_key)
+    previous_reference_service = intelligence.reference_query_service
+    os.environ["FOUNDRY_EVENT_LOG"] = log.path.as_posix()
+    os.environ.pop("FOUNDRY_DATABASE_URL", None)
+    os.environ["FOUNDRY_PROVENANCE_TOKENS"] = json.dumps(
+        {"vehicle-reference-benchmark": [source_id]}
+    )
+    projection._model_cache = None
+    projection._model_log_fingerprint = None
+    intelligence._identity_cache = None
+    intelligence._identity_cache_key = None
+    intelligence.reference_query_service = lambda: adapter
+    try:
+        with TestClient(create_app()) as client:
+            headers = {"Authorization": "Bearer vehicle-reference-benchmark"}
+
+            def request_and_validate() -> None:
+                response = client.get(
+                    f"/api/v1/entities/{entity_id}/vehicle-reference",
+                    headers=headers,
+                )
+                if response.status_code != 200:
+                    raise RuntimeError(
+                        f"vehicle reference API returned HTTP {response.status_code}"
+                    )
+                body = response.json()
+                matches = [
+                    item
+                    for item in body["classifications"]
+                    if item.get("scheme_id") == AIS_SCHEME_ID and item.get("code") == code
+                ]
+                if len(matches) != 1 or matches[0]["status"] != "resolved":
+                    raise RuntimeError("vehicle reference API did not resolve the archived signal")
+                if matches[0]["concepts"][0]["concept_id"] != concept_id:
+                    raise RuntimeError("vehicle reference API returned a different AIS concept")
+                if not matches[0].get("source_ids") or not matches[0].get("evidence"):
+                    raise RuntimeError("vehicle reference API response lost source provenance")
+                if any(
+                    candidate.get("assigned_to_vehicle") is True
+                    for candidate in matches[0].get("model_candidates") or []
+                ):
+                    raise RuntimeError("vehicle reference API assigned a model without evidence")
+
+            for _ in range(warmups):
+                request_and_validate()
+            samples_ms = []
+            for _ in range(runs):
+                started = time.perf_counter()
+                request_and_validate()
+                samples_ms.append((time.perf_counter() - started) * 1000)
+    finally:
+        intelligence.reference_query_service = previous_reference_service
+        projection._model_cache, projection._model_log_fingerprint = previous_projection_state
+        intelligence._identity_cache, intelligence._identity_cache_key = previous_identity_state
+        for key, value in previous_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    return {
+        "boundary": "FastAPI vehicle-reference route via in-process TestClient",
+        "reference_adapter": type(adapter).__name__,
+        "entity_read_model": "temporary event log and in-memory projection",
+        "tcp_or_concurrent_load_measured": False,
+        "http_status": 200,
+        "source_provenance_returned": True,
+        "model_assigned": False,
+        "warmups": warmups,
+        "runs": runs,
+        "p50_ms": round(statistics.median(samples_ms), 3),
+        "p95_ms": round(_nearest_rank(samples_ms, 0.95), 3),
+    }
+
+
 def benchmark(
     *,
     input_root: Path,
@@ -163,7 +262,7 @@ def benchmark(
             ontology_path=REPO_ROOT / "ontology" / "core" / "core.ttl",
             shapes_path=REPO_ROOT / "shapes" / "core_shapes.ttl",
         )
-        ingest_position(pipeline, position)
+        ingested = ingest_position(pipeline, position)
         assertions = [
             dict(event.payload) for event in log.iter_all() if event.event_type == "AssertionMade"
         ]
@@ -175,6 +274,16 @@ def benchmark(
             started = time.perf_counter()
             match = _enrich_and_validate(assertions, adapter, code=code)
             samples_ms.append((time.perf_counter() - started) * 1000)
+        api_route = _measure_api_route(
+            log=log,
+            adapter=adapter,
+            entity_id=ingested.entity.canonical_id,
+            source_id=normalize_source_id(position.source_id),
+            code=code,
+            concept_id=concept_id,
+            warmups=warmups,
+            runs=runs,
+        )
 
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -188,9 +297,8 @@ def benchmark(
         "git_revision": revision,
         "benchmark_script_sha256": _sha256(Path(__file__)),
         "boundary": "vehicle_reference_enrichment + PostgresVehicleReferenceReadModel",
-        "http_measured": False,
         "latency_includes": ["PostgreSQL connections and queries", "Python enrichment"],
-        "latency_excludes": ["HTTP transport", "concurrent request load"],
+        "latency_excludes": ["TCP transport", "concurrent request load"],
         "input": {
             "source_id": "urn:source:openwaters-vessels-vn-scs",
             "archive_files": [
@@ -222,10 +330,13 @@ def benchmark(
             ),
         },
         "measurements": {
-            "warmups": warmups,
-            "runs": runs,
-            "p50_ms": round(statistics.median(samples_ms), 3),
-            "p95_ms": round(_nearest_rank(samples_ms, 0.95), 3),
+            "postgres_enrichment": {
+                "warmups": warmups,
+                "runs": runs,
+                "p50_ms": round(statistics.median(samples_ms), 3),
+                "p95_ms": round(_nearest_rank(samples_ms, 0.95), 3),
+            },
+            "api_route_test_client": api_route,
         },
         "side_effects": {
             "postgresql_write": False,
