@@ -106,7 +106,7 @@ L2 chưa được chạy lại với code COPY mới. L3/L4 chưa chạy; cần 
 và đo L2 hiện tại trước khi thử quy mô lớn hơn. Chưa đủ bằng chứng để gọi bất
 kỳ level nào là production-qualified.
 Chi tiết và giới hạn đo nằm trong
-[`docs/evaluations/osint-scale-ladder.md`](../docs/evaluations/osint-scale-ladder.md);
+[báo cáo OSINT scale ladder](https://damminhtien.github.io/ontology-research/evaluations/osint-scale-ladder/);
 JSON, event log và profile được lưu ngoài Git trong `/Users/macbook/Data`.
 
 ## Quy tắc kiến trúc liên quan scale

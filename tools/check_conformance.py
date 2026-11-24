@@ -81,7 +81,7 @@ def _download(url: str, destination: Path, digest: str | None = None) -> None:
         raise RuntimeError(f"checksum mismatch for {url}: {hasher.hexdigest()}")
 
 
-def _run(command: list[str], *, env: dict[str, str] | None = None) -> str:
+def _run(command: list[str | Path], *, env: dict[str, str] | None = None) -> str:
     """Run a conformance command, preserving full output on failure."""
     result = subprocess.run(
         command,
@@ -93,7 +93,7 @@ def _run(command: list[str], *, env: dict[str, str] | None = None) -> str:
     )
     output = result.stdout + result.stderr
     if result.returncode:
-        rendered = " ".join(command)
+        rendered = " ".join(map(str, command))
         raise RuntimeError(f"command failed ({result.returncode}): {rendered}\n{output}")
     return output
 
@@ -184,10 +184,15 @@ def _base_commit() -> str:
 
 
 def _write_base_modules(directory: Path, base_sha: str) -> list[Path]:
-    """Materialize only the ontology modules from the selected base commit."""
+    """Materialize ontology modules from the selected base commit's tree."""
     paths: list[Path] = []
-    for current in find_module_files():
-        relative = current.relative_to(REPO_ROOT).as_posix()
+    base_files = _run(
+        ["git", "ls-tree", "-r", "--name-only", base_sha, "--", "ontology"]
+    ).splitlines()
+    module_files = sorted(path for path in base_files if path.endswith(".ttl"))
+    if not module_files:
+        raise RuntimeError(f"no ontology modules found in baseline commit {base_sha}")
+    for relative in module_files:
         text = _run(["git", "show", f"{base_sha}:{relative}"])
         path = directory / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -204,8 +209,17 @@ def _robot_checks(tmp: Path, robot_jar: Path, java: Path) -> None:
     base_dir.mkdir()
     current_paths = find_module_files()
     current_root, current_catalog = _write_ontology_root(current_dir, current_paths)
-    base_paths = _write_base_modules(base_dir, _base_commit())
+    base_sha = _base_commit()
+    base_paths = _write_base_modules(base_dir, base_sha)
     base_root, base_catalog = _write_ontology_root(base_dir, base_paths)
+    current_modules = {path.relative_to(REPO_ROOT).as_posix() for path in current_paths}
+    base_modules = {path.relative_to(base_dir).as_posix() for path in base_paths}
+    added_modules = sorted(current_modules - base_modules)
+    removed_modules = sorted(base_modules - current_modules)
+    if added_modules:
+        print(f"Ontology modules added since baseline: {', '.join(added_modules)}")
+    if removed_modules:
+        print(f"Ontology modules removed since baseline: {', '.join(removed_modules)}")
     profile_report = tmp / "owl2-dl-profile.txt"
     _run(
         [
@@ -260,7 +274,7 @@ def _robot_checks(tmp: Path, robot_jar: Path, java: Path) -> None:
             str(diff_report),
         ]
     )
-    print(f"ROBOT OWL 2 DL, HermiT and diff passed ({_base_commit()[:12]} baseline).")
+    print(f"ROBOT OWL 2 DL, HermiT and diff passed ({base_sha[:12]} baseline).")
 
 
 def _load_data_graph() -> Graph:

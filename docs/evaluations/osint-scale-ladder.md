@@ -99,7 +99,7 @@ still synthetic and cannot substitute for a domain gold set.
 
 The historical 1M location-observation probe is not counted as 1M assertions.
 The earlier in-memory benchmark is recorded separately in
-[`requirements/scale_targets.md`](../../requirements/scale_targets.md).
+[`requirements/scale_targets.md`](https://github.com/damminhtien/ontology-research/blob/main/requirements/scale_targets.md).
 
 ## Reproduction
 
@@ -191,7 +191,7 @@ were in the `poll` / libpq response-reading stack. The profile is consistent
 with the client waiting on PostgreSQL responses. Code inspection identifies a
 per-event transaction in `tools/project_events.py`; the event path takes the
 projector advisory lock and calls `is_applied`, which issues a `SELECT 1` for
-each event in [`foundry/postgres_readmodel.py`](../../foundry/postgres_readmodel.py).
+each event in [`foundry/postgres_readmodel.py`](https://github.com/damminhtien/ontology-research/blob/main/foundry/postgres_readmodel.py).
 This makes per-event database round trips a strong bottleneck candidate. The
 profile does not measure PostgreSQL server CPU, so it does not establish whether
 server-side query execution is also a limit.

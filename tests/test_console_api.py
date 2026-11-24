@@ -35,8 +35,17 @@ class TestShellAndOverview:
 class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
-        assert len(model["classes"]) == 36
-        assert len(model["properties"]) == 88
+        classes = model["classes"]
+        assert len(classes) == 38
+        assert {
+            "http://www.opengis.net/ont/geosparql#Feature",
+            "http://www.opengis.net/ont/geosparql#Geometry",
+        } <= classes.keys()
+        properties = model["properties"]
+        assert len(properties) == 89
+        assert "http://www.opengis.net/ont/geosparql#hasGeometry" in {
+            prop["iri"] for prop in properties
+        }
 
     def test_tree_roots_at_entity(self, client):
         tree = client.get("/api/ontology/tree").json()["tree"]

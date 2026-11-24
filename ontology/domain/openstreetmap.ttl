@@ -16,6 +16,13 @@
     vann:preferredNamespacePrefix "osm" ;
     vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#" .
 
+# Declare the external GeoSPARQL signature used by this module.
+geo:Feature a owl:Class .
+geo:Geometry a owl:Class .
+geo:hasGeometry a owl:ObjectProperty ;
+    rdfs:domain geo:Feature ;
+    rdfs:range geo:Geometry .
+
 osm:Feature a owl:Class ;
     rdfs:subClassOf core:InformationObject, geo:Feature ;
     rdfs:label "OpenStreetMap feature"@en ;
@@ -53,21 +60,22 @@ osm:osmTimestamp a owl:DatatypeProperty ;
     rdfs:label "OSM object timestamp"@en ;
     rdfs:comment "The source object version timestamp supplied in the public extract."@en .
 
+# OWL 2 DL has no built-in rdf:JSON datatype; SHACL below the TBox enforces it.
 osm:tagsJson a owl:DatatypeProperty ;
     rdfs:domain osm:Feature ;
-    rdfs:range rdf:JSON ;
+    rdfs:range rdfs:Literal ;
     rdfs:label "OSM tags"@en ;
     rdfs:comment "The complete source-reported key/value tag map, preserved as an RDF JSON literal rather than converted into ontology predicates."@en .
 
 osm:nodeRefsJson a owl:DatatypeProperty ;
     rdfs:domain osm:Way ;
-    rdfs:range rdf:JSON ;
+    rdfs:range rdfs:Literal ;
     rdfs:label "way node references"@en ;
     rdfs:comment "Ordered node identifiers defining the source way geometry."@en .
 
 osm:membersJson a owl:DatatypeProperty ;
     rdfs:domain osm:Relation ;
-    rdfs:range rdf:JSON ;
+    rdfs:range rdfs:Literal ;
     rdfs:label "relation members"@en ;
     rdfs:comment "Ordered member type, reference, and role records from the source relation."@en .
 

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+import check_conformance
+import pytest
 from check_conformance import (
     REPO_ROOT,
     _bad_fixture,
@@ -9,9 +14,40 @@ from check_conformance import (
     _interop_export_graph,
     _interop_negative_fixtures,
     _shacl_group_paths,
+    _write_base_modules,
 )
 from pyshacl import validate
 from rdflib import Graph
+
+
+def test_write_base_modules_materializes_the_base_tree_not_only_head_modules(tmp_path, monkeypatch):
+    repo_root = tmp_path / "repo"
+    monkeypatch.setattr(check_conformance, "REPO_ROOT", repo_root)
+    commands = []
+
+    def fake_run(command, *, env=None):
+        commands.append(command)
+        if command[1] == "ls-tree":
+            return "ontology/core/core.ttl\nontology/domain/removed.ttl\n"
+        return "@prefix : <urn:baseline:> . :old a :Term ."
+
+    monkeypatch.setattr(check_conformance, "_run", fake_run)
+    destination = tmp_path / "baseline"
+
+    paths = _write_base_modules(destination, "base-sha")
+
+    assert {path.relative_to(destination).as_posix() for path in paths} == {
+        "ontology/core/core.ttl",
+        "ontology/domain/removed.ttl",
+    }
+    assert len(commands) == 3
+
+
+def test_run_renders_pathlike_arguments_when_a_command_fails():
+    with pytest.raises(RuntimeError, match="command failed") as error:
+        check_conformance._run([Path(sys.executable), "-c", "raise SystemExit(2)"])
+
+    assert sys.executable in str(error.value)
 
 
 def test_conformance_matrix_covers_the_four_contract_groups_only():
