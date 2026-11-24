@@ -124,11 +124,15 @@ cho loại, dòng, model, biến thể và đặc tính phương tiện, rồi l
 phương tiện cụ thể từ dữ liệu OSINT. Không cần thu thập mọi tàu và máy bay trên
 thế giới trước khi phát hành sản phẩm đầu tiên.
 
-Kế hoạch dựa trên nền tảng đã có trong snapshot §1 ngày 2026-11-16: event
-schema v6, PostgreSQL identity/read-model adapters, transaction checkpoint,
-`QueryService`, identity policies, SHACL và reference lane. Snapshot đó ghi nhận
-564 test passed, 10 skipped. Không xây lại các thành phần nền này; mở rộng
-reference lane, ontology, nguồn dữ liệu và truy vấn theo domain phương tiện.
+Kế hoạch tái sử dụng event schema v6, PostgreSQL identity/read-model adapters,
+transaction checkpoint, `QueryService`, identity policies, SHACL và reference
+lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch sử danh tính
+tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
+các entity đó với Reference KG bằng assertion có bằng chứng.
+
+**Trạng thái rà soát ngày 2026-11-24:** repo có 41 CQ thực thi. Giai đoạn 0
+đã chốt workload và nguồn mẫu, còn đặc tả, fixture và 10 CQ mới đang chờ
+triển khai. Con số 51 là điều kiện nghiệm thu của Giai đoạn 0.
 
 #### Kiến trúc đích
 
@@ -162,7 +166,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 
 | Giai đoạn | Công việc | Deliverable |
 |---|---|---|
-| 0 | Baseline và scope | Reference KG specification |
+| 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL |
 | 2 | Thiết kế reference schema | Versioned source records |
 | 3 | Nạp maritime taxonomy | Vessel types và design classes |
@@ -173,8 +177,12 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 8 | Validation và benchmarking | Quality report và ablation |
 | 9 | Scale và production | Versioned update pipeline |
 
-Giai đoạn 0–6 tạo **Reference KG MVP**; giai đoạn 7–9 đưa reference data vào
-ứng dụng OSINT và vận hành production.
+Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,
+chốt ontology và contract trước khi nạp dữ liệu. Chạy kiểm tra semantic và
+provenance sau từng nguồn. Khi maritime qua các kiểm tra này, dùng lại cùng
+contract cho aviation. Giữ bộ gold của Bước 0 làm regression gate khi đưa API
+ra ở Bước 6. Giai đoạn 7–9 nối entity OSINT, đo hiệu quả trên tập đánh giá
+riêng và đưa pipeline vào vận hành production.
 
 #### Các bước triển khai
 
@@ -182,22 +190,65 @@ Giai đoạn 0–6 tạo **Reference KG MVP**; giai đoạn 7–9 đưa referenc
 
 Tạo `requirements/vehicle_reference_cqs.md` với 10 competency questions (CQ):
 
-| ID | Query cần hỗ trợ |
-|---|---|
-| VR-01 | Tìm loại phương tiện từ mã AIS hoặc ICAO |
-| VR-02 | Liệt kê các model thuộc một aircraft family |
-| VR-03 | Tìm manufacturer của một model |
-| VR-04 | Truy xuất thông số kỹ thuật kèm nguồn chứng minh |
-| VR-05 | Xác định vessel thuộc design class nào |
-| VR-06 | Mapping một model giữa hai nguồn |
-| VR-07 | Truy vấn lịch sử thay đổi classification |
-| VR-08 | Phân biệt model, type và individual vehicle |
-| VR-09 | Tìm các model chưa resolve được |
-| VR-10 | Liệt kê các nguồn mâu thuẫn về cùng một thông số |
+| ID | Query và nhóm | Kết quả cần khóa trong gold data |
+|---|---|---|
+| VR-01 | Tra mã theo scheme (Q1) | Mã AIS trả concept phân loại. Mã aircraft type designator trả candidate kèm nguồn OpenFlights. Sai scheme hoặc thiếu mã trả `unknown`. |
+| VR-02 | Liệt kê model của aircraft family (Q2) | Chỉ trả model có liên kết được ghi nhận với family đã hỏi. |
+| VR-03 | Tra manufacturer của model (Q2) | Trả manufacturer có assertion trực tiếp. Model thiếu bằng chứng cho kết quả rỗng. |
+| VR-04 | Tra thông số có bằng chứng (Q5) | Trả giá trị, đơn vị, nguồn và locator. Loại khỏi kết quả các giá trị thiếu bằng chứng. |
+| VR-05 | Tra design class của vessel (Q2) | Trả class khi có quan hệ tường minh. Vessel chỉ có mã AIS cho kết quả rỗng. |
+| VR-06 | Tra crosswalk giữa hai nguồn (Q2) | Trả cặp source record, mức tương ứng và căn cứ. Ca trùng nhãn thiếu bằng chứng chỉ là candidate. |
+| VR-07 | Đọc lịch sử classification (Q4) | Trả các khoảng hiệu lực `[from, to)` cùng nguồn. Tại `to`, khoảng đang xét đã hết hiệu lực. |
+| VR-08 | Phân biệt model, type và individual (Q1) | Ba loại record có ID và vai trò riêng, kể cả khi dùng chung nhãn. |
+| VR-09 | Tìm model chưa resolve (Q1) | Trả source record ở trạng thái unresolved. Loại các record đã resolve khỏi kết quả. |
+| VR-10 | Tìm nguồn mâu thuẫn về thông số (Q5) | Trả cả hai giá trị và nguồn cho cùng subject, thuộc tính, ngữ cảnh và thời gian giao nhau. Hai giá trị bằng nhau sau đổi đơn vị hoặc thuộc hai khoảng rời nhau không tạo mâu thuẫn. |
 
-Mỗi CQ phải ghi input, expected results, provenance, SLO và negative cases.
-**Hoàn thành khi:** cả 10 CQ có fixture và gold results; cả 41 CQ hiện hữu vẫn
-pass sau khi workload mới được tích hợp.
+Mỗi CQ ghi input, biến và hàng kết quả vàng, nguồn, SLO thiết kế theo nhóm
+và ca âm. Dùng snapshot hoặc record nguồn đã ghim để duyệt kết quả vàng trước
+khi chạy truy vấn. Khi một spec có nhiều input, gắn ID cho từng ca trong
+`VALUES` để xác định ca nào trả kết quả và ca nào trả rỗng. Giai đoạn 0
+nghiệm thu tính đúng đắn của câu trả lời. Đo SLO API trên read model ở Bước 6.
+
+**Nguồn fixture offline.** Mỗi mẫu lưu URL, phiên bản hoặc revision, locator
+tới record/statement, ngày thu thập và SHA-256 của trích đoạn đã lưu. Giữ
+statement reference gốc nếu có. Xuất xứ của record và bằng chứng cho claim
+là hai trường riêng.
+
+| Nguồn | Phần mẫu và quyền sử dụng |
+|---|---|
+| [Wikidata](https://www.wikidata.org/wiki/Wikidata:Licensing) | Trích dữ liệu cấu trúc CC0 theo QID và revision cho model, family, manufacturer, design class và thông số. |
+| [ITU-R M.1371-6 (02/2026)](https://www.itu.int/rec/R-REC-M.1371-6-202602-I/en) | Giữ một tập nhỏ các mã AIS và nhãn chuẩn hóa, dẫn chiếu bảng trong đúng phiên bản. Dùng tài liệu tải miễn phí để đối chiếu. Fixture chỉ chứa các mã và mô tả ngắn cần kiểm thử. |
+| [OpenFlights `planes.dat`](https://beta.openflights.org/data.php) | Ghim commit và dùng một trích đoạn nhỏ cho mã aircraft type designator. Ghi attribution và [ODbL/DBCL](https://github.com/jpatokal/openflights/blob/master/data/LICENSE) riêng cho trích đoạn. OpenFlights dẫn xuất dữ liệu máy bay từ Wikipedia và lưu ý GFDL có thể áp dụng. Trước khi đưa vào Git, ghi căn cứ phân phối cho các trường được chọn. Mọi mapping từ mẫu này mang nguồn OpenFlights và trạng thái candidate trừ khi có bằng chứng bổ sung. |
+
+Tạo ca biên về lịch sử, unresolved và mâu thuẫn từ dữ liệu nền đã ghim. Gắn
+nhãn `synthetic` và nguồn kiểm thử cho các bản ghi thêm hoặc sửa để có thể
+phân biệt với assertion có thật. Fixture dùng riêng trong benchmark. Luồng
+test chỉ đọc dữ liệu local. Dữ liệu từ API chính thức của ICAO thuộc phạm vi
+nguồn production ở Bước 4 sau khi quyền sử dụng được xác nhận.
+
+**Tích hợp bộ CQ.** Đăng ký `VR-01`–`VR-10` là `Required` trong
+`requirements/competency_questions.md`. Thêm mỗi CQ một SPARQL query và một
+expected-result spec trong cấu trúc benchmark hiện tại. Dùng danh sách ID
+`Required` làm nguồn chung để các cổng kiểm tra xác nhận thiếu, trùng, thừa
+ID và báo tổng số. Cập nhật tài liệu phân biệt 41 CQ hiện hữu và 51 CQ của
+bộ mở rộng.
+
+Giữ chung suite và chạy hai đồ thị đầu vào. CQ hiện hữu tiếp tục đọc ontology
+và seed datasets hiện tại. Các CQ `VR-*` đọc fixture ở thư mục con
+`benchmarks/datasets/vehicle_reference/` với namespace benchmark riêng. Dùng
+cùng quy tắc chọn đồ thị theo nhóm ID cho runner, pytest, `make quality`, Jena
+ARQ và Oxigraph. Console CQ monitor dùng runner mặc định nên cũng nhận đủ 51
+kết quả. Cách này giữ baseline của `CQ-012`, vốn đếm trên mọi lớp có nhãn trong
+đồ thị đầu vào. Ontology và SHACL cho domain phương tiện bắt đầu ở Bước 1.
+
+**Hoàn thành khi:** 10 VR CQ có gold results chạy offline, gồm cả ca âm, và
+41 CQ hiện hữu vẫn khớp expected rows đã commit. RDFLib, Jena ARQ và Oxigraph
+đều trả đúng biến và rows cho 51/51 CQ. Chạy `make check`, `make conformance`,
+`make oxigraph-eval` và `git diff --check`. Cung cấp đường chạy chỉ kiểm CQ
+trên ba engine với dependencies và công cụ đã ghim được chuẩn bị sẵn. Chạy
+đường này khi ngắt mạng để xác nhận fixture và runner hoạt động offline.
+Các target conformance và evaluation hiện có thể tải công cụ khi chuẩn bị.
+Ghi kết quả kiểm tra với commit của Giai đoạn 0.
 
 ##### Bước 1 — Thiết kế semantic model
 
@@ -283,8 +334,11 @@ source attribution.
 
 Nạp aircraft family, model và manufacturer từ Wikidata trước; bổ sung ICAO
 aircraft type designators khi đã xác nhận quyền sử dụng dữ liệu phù hợp. ICAO
-cung cấp DOC 8643 qua API Data Service và yêu cầu API key ([ICAO Data Service](https://www.icao.int/api-data-service-0), [DOC 8643](https://www.icao.int/operational-safety/doc-8643-aircraft-type-designators)). FAA registry có thể bổ sung crosswalk và individual aircraft tại Hoa Kỳ; đây không
-phải registry toàn cầu ([FAA aircraft database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm)).
+cung cấp DOC 8643 qua API Data Service và yêu cầu API key. Phát hành aviation
+theo phạm vi nguồn đã được duyệt. Mã chưa có mapping từ nguồn phù hợp giữ
+trạng thái `unknown`. Mẫu OpenFlights ở Bước 0 chỉ kiểm thử contract cho mã
+designator. FAA registry có thể bổ sung crosswalk và individual aircraft trong
+phạm vi Hoa Kỳ. ([ICAO Data Service](https://www.icao.int/api-data-service-2), [DOC 8643](https://www.icao.int/operational-safety/doc-8643-aircraft-type-designators), [FAA aircraft database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm))
 
 Giữ riêng các khái niệm sau:
 
@@ -338,9 +392,12 @@ SPARQL trên mỗi request.
 
 ##### Bước 7 — Liên kết individual vehicles với Reference KG
 
-Chỉ sau khi reference data sẵn sàng mới nạp các tàu/máy bay cụ thể từ registry
-hoặc feed. Ví dụ source record vessel gồm IMO, tên, AIS type, design class,
-operator và source. Quy trình:
+Khi reference data sẵn sàng, tái sử dụng ingestion và entity đã có từ AIS,
+ADS-B và tra cứu registry. Bắt đầu bằng replay trên một tập mẫu có QA trước
+khi bật enrichment ở production. Giữ riêng thông tin do feed báo, kết quả
+tra cứu registry hiện tại và assertion liên kết model/class có valid-time.
+Ví dụ source record vessel gồm IMO, tên, AIS type, design class, operator
+và source. Quy trình:
 
 1. Resolve canonical vessel identity.
 2. Lưu `AIS type 80` như classification assertion.
@@ -377,6 +434,12 @@ tiêu dưới đây là **design targets ban đầu**, không phải kết quả
 | Idempotent re-ingest | 0 duplicate logical records |
 | Exact reference lookup p95 | < 100 ms với 100K reference records |
 | Legacy competency queries | 41/41 pass |
+| Vehicle Reference competency queries | 10/10 pass, nâng bộ CQ chung lên 51/51 |
+
+Dùng tập gold độc lập với fixture kiểm thử và dữ liệu tinh chỉnh matcher.
+Báo số mẫu và cách lấy mẫu theo domain, nguồn và mức phân loại. Giữ cùng tập
+mẫu cho ba cấu hình. Báo riêng tỷ lệ unresolved và số false merge cùng số đo
+precision, để thấy tác động của việc từ chối match khi thiếu bằng chứng.
 
 Khi thiếu bằng chứng, `unknown` là kết quả hợp lệ; không ép coverage lên 100%
 bằng suy đoán.
