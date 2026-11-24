@@ -1,15 +1,14 @@
 {
-  "created_at_utc": "2026-11-24T14:52:24.585639+00:00",
-  "git_revision": "c662acb3df6d8e73d5a0e95449a165d8fec1e042",
-  "benchmark_script_sha256": "90f9192231d5f3bb46ad6ba87e0efb19755db2e35e12919d2515545849f9d20f",
+  "created_at_utc": "2026-11-24T15:04:20.923061+00:00",
+  "git_revision": "a33a08610b777c87a30d6a39eb37ecabe04816ae",
+  "benchmark_script_sha256": "73ae0d29f39fb95d687fa5f5bdae270bfb144fbe9adf973d1c67d78664993154",
   "boundary": "vehicle_reference_enrichment + PostgresVehicleReferenceReadModel",
-  "http_measured": false,
   "latency_includes": [
     "PostgreSQL connections and queries",
     "Python enrichment"
   ],
   "latency_excludes": [
-    "HTTP transport",
+    "TCP transport",
     "concurrent request load"
   ],
   "input": {
@@ -69,10 +68,25 @@
     "assigned_model": false
   },
   "measurements": {
-    "warmups": 10,
-    "runs": 101,
-    "p50_ms": 8.759,
-    "p95_ms": 9.43
+    "postgres_enrichment": {
+      "warmups": 10,
+      "runs": 101,
+      "p50_ms": 8.888,
+      "p95_ms": 9.37
+    },
+    "api_route_test_client": {
+      "boundary": "FastAPI vehicle-reference route via in-process TestClient",
+      "reference_adapter": "PostgresVehicleReferenceReadModel",
+      "entity_read_model": "temporary event log and in-memory projection",
+      "tcp_or_concurrent_load_measured": false,
+      "http_status": 200,
+      "source_provenance_returned": true,
+      "model_assigned": false,
+      "warmups": 10,
+      "runs": 101,
+      "p50_ms": 11.481,
+      "p95_ms": 14.35
+    }
   },
   "side_effects": {
     "postgresql_write": false,

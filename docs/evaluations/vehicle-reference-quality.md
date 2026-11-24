@@ -68,9 +68,13 @@ position into a temporary event log, then repeatedly calls the same
 with the read-only PostgreSQL adapter. The run on 2026-11-24 used PostgreSQL
 18.7, 10 warm-ups and 101 measurements. It resolved one AIS concept and
 returned one model crosswalk candidate without assigning a model. Enrichment
-latency was p50 8.759 ms and p95 9.430 ms, including PostgreSQL connections,
-queries and Python result assembly. HTTP transport and concurrent request load
-were not measured.
+latency was p50 8.888 ms and p95 9.370 ms, including PostgreSQL connections,
+queries and Python result assembly. The benchmark also called the complete
+FastAPI route with an in-process `TestClient` using the PostgreSQL reference
+adapter and a temporary in-memory entity projection; route latency was p50
+11.481 ms and p95 14.350 ms. Responses returned HTTP 200 with source provenance
+and left the model unassigned. TestClient includes ASGI routing and response
+serialization, but not TCP transport or concurrent request load.
 
 The archived input contained 18,707 JSONL rows, zero invalid JSON rows, 9,010
 unique mapped positions and 9,192 repeated mapped rows, with no conflicting
@@ -82,9 +86,9 @@ snapshot ID and hash plus the three archive hashes at
 benchmark forces PostgreSQL read-only mode and uses only a temporary event log;
 it does not ingest the archive into production storage.
 
-This is a source-backed integration and service-latency probe on one signal,
-not a representative distribution or a production API benchmark. Its p95 is
-not an accuracy estimate and does not replace the independent human gold set.
+This is a source-backed integration and single-signal latency probe, not a
+representative distribution or a production API benchmark. Its p95 is not an
+accuracy estimate and does not replace the independent human gold set.
 
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is

@@ -275,8 +275,9 @@ make vehicle-reference-enrichment-benchmark \
 This command forces PostgreSQL read-only mode, writes only a temporary event
 log, and records archive/reference snapshot hashes in
 `benchmarks/evaluations/reports/vehicle-reference-enrichment-v1.json`. It
-measures the enrichment and database boundary; HTTP transport, concurrency and
-classification accuracy require separate evaluations.
+measures both direct enrichment and the FastAPI route through an in-process
+TestClient using the PostgreSQL reference adapter. It does not measure TCP
+transport, concurrent load or classification accuracy.
 
 ## Refresh, diff and publication checks
 
