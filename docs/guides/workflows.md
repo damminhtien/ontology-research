@@ -72,6 +72,29 @@ của ITU; metadata không khẳng định quyền phân phối lại tài liệ
 Reference KG](vehicle-reference-kg.md) để biết cách giới hạn và kiểm tra dữ
 liệu.
 
+### Aviation Vehicle Reference
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source wikidata --page-size 500 --max-records 500
+```
+
+Lệnh lấy riêng aircraft family và model từ Wikidata, giữ `P279` và
+manufacturer `P176`, rồi archive từng trang raw để replay bằng `--from-raw`.
+Model/family không trở thành individual aircraft. Để nhập mã DOC 8643 từ một
+export ICAO được cấp quyền:
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source icao --icao-file data/doc8643.csv --icao-source-version 2026-11
+```
+
+Snapshot giữ designator thành concept và các trường nhà sản xuất/model/động cơ
+thành assertions có provenance. Tool không tự tải ICAO data và không tự nối
+designator với Wikidata model; metadata license để `NOASSERTION` cho đến khi
+điều khoản của export được xác định. `--source icao --icao-from-raw` replay
+export đã archive.
+
 ## 2. Nạp feed tracking (sensor → observation → track)
 
 Feed AIS JSONL (`mmsi`, `name`, `sensor_id`, `track_id`, `position_uri`,

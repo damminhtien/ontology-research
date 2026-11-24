@@ -1,4 +1,4 @@
-"""Bounded Wikidata extraction for maritime ship types and design classes."""
+"""Bounded Wikidata extraction for maritime and aviation reference records."""
 
 from __future__ import annotations
 
@@ -38,6 +38,8 @@ WIKIDATA_SOURCE_VERSION = "wikidata-sparql-live"
 WIKIDATA_CONTENT_TYPE = "application/json"
 SHIP_TYPE_QID = "Q2235308"
 SHIP_CLASS_QID = "Q559026"
+AIRCRAFT_FAMILY_QID = "Q15056993"
+AIRCRAFT_MODEL_QID = "Q15056995"
 WIKIDATA_ENTITY_SCHEME = "https://www.wikidata.org/"
 WIKIDATA_P279 = "http://www.wikidata.org/prop/direct/P279"
 WIKIDATA_P176 = "http://www.wikidata.org/prop/direct/P176"
@@ -154,13 +156,19 @@ def _get_with_retry(
 
 def build_vehicle_query(kind: str, *, cursor: str, limit: int) -> str:
     """Build one lexical keyset page over distinct vehicle taxonomy items."""
-    if kind not in {"ship_type", "ship_class"}:
-        raise ValueError("kind must be 'ship_type' or 'ship_class'")
+    class_qids = {
+        "ship_type": SHIP_TYPE_QID,
+        "ship_class": SHIP_CLASS_QID,
+        "aircraft_family": AIRCRAFT_FAMILY_QID,
+        "aircraft_model": AIRCRAFT_MODEL_QID,
+    }
+    if kind not in class_qids:
+        raise ValueError(f"unsupported vehicle taxonomy kind {kind!r}")
     if cursor and not _QID.fullmatch(cursor):
         raise ValueError("cursor must be a Wikidata QID or empty")
     if isinstance(limit, bool) or limit < 1:
         raise ValueError("limit must be a positive integer")
-    class_qid = SHIP_TYPE_QID if kind == "ship_type" else SHIP_CLASS_QID
+    class_qid = class_qids[kind]
     cursor_filter = f'FILTER(?qid > "{cursor}")' if cursor else ""
     return f"""
 SELECT ?item ?qid ?labelVi ?labelEn ?parent ?manufacturer
@@ -318,6 +326,72 @@ def collect_wikidata_maritime_records(
     return tuple(records), tuple(raw_infos)
 
 
+def collect_wikidata_aviation_records(
+    *,
+    root: Path,
+    page_size: int = 100,
+    max_records: int = 500,
+    timeout: float = 60.0,
+    retries: int = 2,
+    backoff: float = 5.0,
+    fetcher: Callable[[str, float], bytes] = _http_get_bytes,
+    retrieved_at: str | None = None,
+) -> tuple[tuple[ReferenceEntity, ...], tuple[RawSnapshotInfo, ...]]:
+    """Fetch bounded aircraft families/models and archive raw SPARQL pages."""
+    if isinstance(page_size, bool) or page_size < 1:
+        raise ValueError("page_size must be a positive integer")
+    if isinstance(max_records, bool) or max_records < 1:
+        raise ValueError("max_records must be a positive integer")
+    retrieval_time = retrieved_at or datetime.now(UTC).isoformat()
+    all_rows: dict[str, dict[str, _VehicleRow]] = {
+        "aircraft_family": {},
+        "aircraft_model": {},
+    }
+    raw_infos: list[RawSnapshotInfo] = []
+    pacer = _RequestPacer()
+
+    for kind in ("aircraft_family", "aircraft_model"):
+        cursor = ""
+        while len(all_rows[kind]) < max_records:
+            limit = min(page_size, max_records - len(all_rows[kind]))
+            url = _sparql_url(build_vehicle_query(kind, cursor=cursor, limit=limit))
+            content = _get_with_retry(
+                url,
+                timeout=timeout,
+                retries=retries,
+                backoff=backoff,
+                fetcher=fetcher,
+                pacer=pacer,
+            )
+            raw_infos.append(
+                write_raw_snapshot(
+                    content,
+                    root=root,
+                    source_id=WIKIDATA_SOURCE_ID,
+                    source_version=WIKIDATA_SOURCE_VERSION,
+                    source_url=url,
+                    license_id=WIKIDATA_LICENSE_ID,
+                    license_url=WIKIDATA_LICENSE_URL,
+                    content_type=WIKIDATA_CONTENT_TYPE,
+                    retrieved_at=retrieval_time,
+                )
+            )
+            page = parse_vehicle_page(content)
+            if not page:
+                break
+            if cursor and any(row.qid <= cursor for row in page):
+                raise WikidataVehicleError("Wikidata cursor page did not advance")
+            for row in page:
+                if len(all_rows[kind]) < max_records:
+                    all_rows[kind][row.qid] = row
+            cursor = page[-1].qid
+            if len(page) < limit:
+                break
+
+    records = _records_from_aviation_rows(all_rows, retrieved_at=retrieval_time)
+    return tuple(records), tuple(raw_infos)
+
+
 def _records_from_rows(
     all_rows: dict[str, dict[str, _VehicleRow]], *, retrieved_at: str
 ) -> list[ReferenceConcept | ReferenceEntity]:
@@ -379,6 +453,68 @@ def _records_from_rows(
     referenced_manufacturers = {
         qid for row in all_rows["ship_class"].values() for qid in row.manufacturers
     }
+    for qid in sorted(referenced_manufacturers):
+        records.append(
+            ReferenceEntity(
+                source_record_key=stable_source_record_key(
+                    WIKIDATA_SOURCE_ID, f"manufacturer:{qid}"
+                ),
+                source_id=WIKIDATA_SOURCE_ID,
+                source_version=WIKIDATA_SOURCE_VERSION,
+                license_id=WIKIDATA_LICENSE_ID,
+                license_url=WIKIDATA_LICENSE_URL,
+                retrieved_at=retrieved_at,
+                entity_kind="manufacturer",
+                external_ids=(ReferenceIdentifier(WIKIDATA_ENTITY_SCHEME, qid),),
+                names=tuple(
+                    ReferenceLabel(language=language, value=value)
+                    for language, value in sorted(manufacturer_labels.get(qid, set()))
+                ),
+            )
+        )
+    return records
+
+
+def _records_from_aviation_rows(
+    all_rows: dict[str, dict[str, _VehicleRow]], *, retrieved_at: str
+) -> list[ReferenceEntity]:
+    """Normalize aircraft family/model records without treating them as instances."""
+    records: list[ReferenceEntity] = []
+    manufacturer_labels: dict[str, set[tuple[str, str]]] = {}
+    referenced_manufacturers: set[str] = set()
+
+    for kind, entity_kind in (
+        ("aircraft_family", "vehicle_family"),
+        ("aircraft_model", "vehicle_model"),
+    ):
+        for row in all_rows[kind].values():
+            for qid, language, value in row.manufacturer_labels:
+                manufacturer_labels.setdefault(qid, set()).add((language, value))
+            referenced_manufacturers.update(row.manufacturers)
+            relations = [
+                *(ReferenceRelation(WIKIDATA_P279, qid) for qid in sorted(row.parents)),
+                *(ReferenceRelation(WIKIDATA_P176, qid) for qid in sorted(row.manufacturers)),
+            ]
+            records.append(
+                ReferenceEntity(
+                    source_record_key=stable_source_record_key(
+                        WIKIDATA_SOURCE_ID, f"{kind.replace('_', '-')}:{row.qid}"
+                    ),
+                    source_id=WIKIDATA_SOURCE_ID,
+                    source_version=WIKIDATA_SOURCE_VERSION,
+                    license_id=WIKIDATA_LICENSE_ID,
+                    license_url=WIKIDATA_LICENSE_URL,
+                    retrieved_at=retrieved_at,
+                    entity_kind=entity_kind,
+                    external_ids=(ReferenceIdentifier(WIKIDATA_ENTITY_SCHEME, row.qid),),
+                    names=tuple(
+                        ReferenceLabel(language=language, value=value)
+                        for language, value in sorted(row.labels)
+                    ),
+                    relations=tuple(relations),
+                )
+            )
+
     for qid in sorted(referenced_manufacturers):
         records.append(
             ReferenceEntity(
@@ -472,6 +608,79 @@ def load_wikidata_maritime_records_from_raw(
 
     retrieval_time = retrieved_at or latest_time
     return tuple(_records_from_rows(all_rows, retrieved_at=retrieval_time))
+
+
+def load_wikidata_aviation_records_from_raw(
+    *, root: Path, retrieved_at: str | None = None
+) -> tuple[ReferenceEntity, ...]:
+    """Replay the newest complete aircraft-family/model raw query batch."""
+    manifest_paths = sorted((root / "raw" / "sources").glob("*/manifest.json"))
+    batches: dict[str, dict[str, list[tuple[str, dict[str, object]]]]] = {
+        "aircraft_family": {},
+        "aircraft_model": {},
+    }
+    for manifest_path in manifest_paths:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise WikidataVehicleError(f"cannot read raw manifest {manifest_path}") from exc
+        if not isinstance(manifest, dict) or manifest.get("source_id") != WIKIDATA_SOURCE_ID:
+            continue
+        if manifest.get("schema_version") != RAW_REFERENCE_MANIFEST_VERSION:
+            raise WikidataVehicleError(f"unsupported raw manifest version at {manifest_path}")
+        entries = manifest.get("snapshots")
+        if not isinstance(entries, list):
+            raise WikidataVehicleError(f"malformed Wikidata raw manifest {manifest_path}")
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            source_url = entry.get("source_url")
+            retrieved = entry.get("retrieved_at")
+            snapshot_id = entry.get("id")
+            if not all(isinstance(value, str) for value in (source_url, retrieved, snapshot_id)):
+                continue
+            query = parse_qs(urlparse(source_url).query).get("query", [""])[0]
+            kind = None
+            if f"?item wdt:P31 wd:{AIRCRAFT_FAMILY_QID}" in query:
+                kind = "aircraft_family"
+            elif f"?item wdt:P31 wd:{AIRCRAFT_MODEL_QID}" in query:
+                kind = "aircraft_model"
+            if kind is not None:
+                batches[kind].setdefault(retrieved, []).append((snapshot_id, entry))
+
+    common_times = set(batches["aircraft_family"]) & set(batches["aircraft_model"])
+    if not common_times:
+        raise WikidataVehicleError(
+            "no complete archived aircraft-family and aircraft-model query batch"
+        )
+    latest_time = max(
+        common_times,
+        key=lambda value: datetime.fromisoformat(value.replace("Z", "+00:00")),
+    )
+    all_rows: dict[str, dict[str, _VehicleRow]] = {
+        "aircraft_family": {},
+        "aircraft_model": {},
+    }
+    for kind, runs in batches.items():
+        ordered_pages = sorted(runs[latest_time], key=lambda pair: _query_cursor(pair[1]))
+        previous_cursor = ""
+        for snapshot_id, entry in ordered_pages:
+            if _query_cursor(entry) != previous_cursor:
+                raise WikidataVehicleError(f"archived {kind} pages have a cursor gap")
+            if entry.get("source_version") != WIKIDATA_SOURCE_VERSION:
+                raise WikidataVehicleError("raw Wikidata source version is unsupported")
+            if entry.get("license_id") != WIKIDATA_LICENSE_ID:
+                raise WikidataVehicleError("raw Wikidata license metadata is unexpected")
+            content = read_raw_snapshot(root, WIKIDATA_SOURCE_ID, snapshot_id)
+            page = parse_vehicle_page(content)
+            if page and previous_cursor and any(row.qid <= previous_cursor for row in page):
+                raise WikidataVehicleError(f"archived {kind} pages overlap or regress by cursor")
+            for row in page:
+                all_rows[kind][row.qid] = row
+            if page:
+                previous_cursor = page[-1].qid
+
+    return tuple(_records_from_aviation_rows(all_rows, retrieved_at=retrieved_at or latest_time))
 
 
 def _query_cursor(entry: dict[str, object]) -> str:

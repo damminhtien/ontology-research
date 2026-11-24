@@ -41,6 +41,20 @@ Commit: `72415c7`
 
 ## aviation
 
+### 0.2.0 (2026-11-24T08:16:08Z) - MINOR
+
+Commit: `265a692`
+
+- + [MINOR] icaoAircraftDescription: data-property added
+- + [MINOR] icaoDescription: data-property added
+- + [MINOR] icaoEngineCount: data-property added
+- + [MINOR] icaoEngineType: data-property added
+- + [MINOR] icaoManufacturerCode: data-property added
+- + [MINOR] icaoModelName: data-property added
+- + [MINOR] icaoModelNumber: data-property added
+- + [MINOR] icaoModelVersion: data-property added
+- + [MINOR] icaoWakeTurbulenceCategory: data-property added
+
 ### 0.1.0 (2026-11-24T06:32:26Z) - NONE
 
 Commit: `cc24b54`

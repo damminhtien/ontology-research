@@ -52,14 +52,24 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft",
         } <= classes.keys()
         properties = model["properties"]
-        assert len(properties) == 105
-        assert "http://www.opengis.net/ont/geosparql#hasGeometry" in {
-            prop["iri"] for prop in properties
-        }
+        property_iris = {prop["iri"] for prop in properties}
+        assert len(properties) == 114
+        assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
-            in {prop["iri"] for prop in properties}
+            in property_iris
         )
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelNumber",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelName",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelVersion",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineCount",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineType",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory",
+        } <= property_iris
 
     def test_tree_roots_at_entity(self, client):
         tree = client.get("/api/ontology/tree").json()["tree"]

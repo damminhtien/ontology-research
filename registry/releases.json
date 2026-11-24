@@ -414,6 +414,73 @@
       "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
       "severity": "NONE",
       "version": "0.1.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineCount"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineType"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelName"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelNumber"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelVersion"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory"
+        }
+      ],
+      "commit": "265a692",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T08:16:08Z",
+      "file": "ontology/domain/aviation.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
+      "severity": "MINOR",
+      "version": "0.2.0"
     }
   ]
 }

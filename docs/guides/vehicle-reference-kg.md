@@ -1,8 +1,9 @@
-# Maritime Vehicle Reference KG
+# Vehicle Reference KG
 
-Phase 3 builds the first source-backed reference snapshots for maritime
-classification. It adds source adapters and Parquet snapshots on the Phase 1
-ontology and Phase 2 reference contracts.
+The Vehicle Reference KG stores source-backed vessel and aircraft taxonomies,
+models and specifications on the Phase 1 ontology and Phase 2 reference
+contracts. Maritime classification was added in Phase 3; bounded aviation
+family/model ingestion and ICAO designator import were added in Phase 4.
 
 ## Build a bounded snapshot
 
@@ -55,3 +56,51 @@ The initial implementation fetches a bounded reference slice. Completeness,
 cross-source mappings, specifications from additional trusted sources and
 individual vessel enrichment remain separate work items; unresolved mappings
 stay unresolved.
+
+## Aviation reference data
+
+Fetch bounded Wikidata aircraft families and models with their source-reported
+manufacturer and `P279` relations:
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source wikidata \
+  --page-size 500 \
+  --max-records 500
+```
+
+The record cap applies independently to aircraft families and models. Families
+are stored as `ReferenceEntity(entity_kind="vehicle_family")`, models as
+`ReferenceEntity(entity_kind="vehicle_model")`, and referenced manufacturers
+as `ReferenceEntity(entity_kind="manufacturer")`. The adapter preserves
+Wikidata identifiers, labels, `P279` parents and `P176` manufacturer relations;
+it does not create individual aircraft records. This follows the
+[Wikidata aviation property guidance](https://www.wikidata.org/wiki/Wikidata:WikiProject_Aviation/Properties)
+for the distinct aircraft-family, aircraft-model and individual-aircraft types.
+
+ICAO DOC 8643 designators can be imported from a CSV or JSON export obtained
+under the caller's authorized access:
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source icao \
+  --icao-file /path/to/doc8643.csv \
+  --icao-source-version 2026-11
+```
+
+The importer records each designator as a `ReferenceConcept` and source fields
+such as manufacturer code, model name, engine count and wake turbulence
+category as typed `ReferenceAssertion` records. Raw export bytes are archived
+for integrity checking and offline replay. ICAO states that DOC 8643 designates
+aircraft types commonly receiving air traffic services and that downloadable
+data is accessed through its [API Data Service](https://www.icao.int/api-data-service-2).
+No license is inferred, so snapshots use `NOASSERTION` until the source terms
+for a specific export are established. `--icao-from-raw` replays the latest
+archived export.
+
+An ICAO designator is a classification identifier, not an authoritative
+crosswalk to a specific Wikidata model or variant. The importer keeps the code
+and its ICAO properties source-scoped; Phase 5 owns any evidence-based model
+resolution. The [FAA aircraft registration download](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download)
+may later supply U.S. registrations and make/model records; it is a national
+registry rather than a global source.

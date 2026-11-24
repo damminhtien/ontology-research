@@ -105,6 +105,7 @@ def write_raw_snapshot(
     snapshot_id = f"raw-{digest[:24]}-{metadata_digest}"
     suffix = {
         "application/json": ".json",
+        "text/csv": ".csv",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
     }.get(content_type, ".bin")
     source_dir = _source_dir(root, normalized_source)
