@@ -513,9 +513,21 @@ strings remain unresolved; model crosswalks remain candidates. The offline API
 fixtures pass, and a local API smoke test joined a synthetic vehicle assertion
 to the default ITU snapshot (109 concepts), resolving code `70` to “Cargo
 ships, all ships of this type” with no model candidate. The default reference
-root now also has a bounded Wikidata snapshot, but no individual vehicle feed
-has been joined to an adjudicated model crosswalk. ICAO data and a populated
-Entity 360 profile from production OSINT remain unverified.
+root now also has bounded Wikidata snapshots. No model crosswalk has been
+adjudicated, and ICAO data and a populated Entity 360 profile from production
+OSINT remain unverified.
+
+**Archived feed replay (2026-11-24):** A read-only audit of the three archived
+Open Waters snapshots found 18,707 JSONL rows, 9,010 unique mapped positions
+after deduplicating 9,192 repeated mapped rows, zero conflicting position IDs,
+and 8,283 positions with scheme-declared AIS codes across 79 distinct codes.
+One archived record was ingested into a temporary event log and queried through
+the Entity Intelligence API (`TestClient`, HTTP 200). The exact AIS scheme/code
+resolved to one ITU concept and returned source provenance; it produced no model
+candidate and assigned no model to the individual vessel. The replay used the
+in-memory identity service and wrote no production event log, PostgreSQL rows,
+or lake data. This verifies the archived-source-to-API path only; it is not a
+production feed integration or evidence of production Entity 360 coverage.
 
 ##### Bước 8 — Đánh giá giá trị của Reference KG
 

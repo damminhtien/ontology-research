@@ -356,6 +356,12 @@ The default reference root contains an ITU AIS snapshot with 109 concepts and
 bounded Wikidata ship and aircraft taxonomy snapshots; it has no ICAO DOC 8643
 snapshot. A local API smoke test with a synthetic vehicle assertion resolved
 AIS code `70` to “Cargo ships, all ships of this type” and returned no model
-candidate. This verifies the scheme-scoped lookup path; it does not establish
-production vehicle coverage or a populated Entity 360 profile from live OSINT
-records.
+candidate. An isolated replay also mapped one archived Open Waters record into
+a temporary event log and queried the Entity Intelligence API: it returned
+HTTP 200, one exact-scheme AIS concept and source provenance, with no model
+candidate or individual model assignment. The three archives contain 18,707
+JSONL rows; 9,010 unique positions mapped, of which 8,283 carried typed AIS
+codes across 79 codes. Neither replay touched production storage. These checks
+verify scheme-scoped lookup and the archived-source-to-API path; they do not
+establish production vehicle coverage, an adjudicated model crosswalk or a
+populated Entity 360 profile from live OSINT records.
