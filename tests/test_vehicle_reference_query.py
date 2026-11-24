@@ -1,0 +1,145 @@
+"""Vehicle reference QueryService lookups over offline source snapshots."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from foundry.provenance import normalize_source_id, stable_source_record_key
+from foundry.query_service import QueryService
+from foundry.readmodel import ReadModel
+from foundry.reference import (
+    ReferenceAssertion,
+    ReferenceConcept,
+    ReferenceEntity,
+    ReferenceIdentifier,
+    ReferenceLabel,
+    ReferenceRelation,
+    read_reference_snapshot,
+    write_reference_snapshot,
+)
+from foundry.reference_query import MemoryReferenceReadModel
+from foundry.reference_resolution import propose_vehicle_model_crosswalks
+from foundry.reference_sources.icao_doc8643 import ICAO_SCHEME_ID
+
+WIKIDATA = normalize_source_id("wikidata")
+ICAO = normalize_source_id("icao-doc8643")
+ICAO_SCHEME = ICAO_SCHEME_ID
+WIKIDATA_SCHEME = "https://www.wikidata.org/"
+VEHICLE_NS = "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#"
+XSD_DECIMAL = "http://www.w3.org/2001/XMLSchema#decimal"
+AT = "2026-11-24T00:00:00Z"
+
+
+def _concept() -> ReferenceConcept:
+    return ReferenceConcept(
+        source_record_key=stable_source_record_key(ICAO, "designator:A320"),
+        source_id=ICAO,
+        source_version="icao-v1",
+        license_id="NOASSERTION",
+        license_url=None,
+        retrieved_at=AT,
+        concept_id="urn:icao:designator:A320",
+        scheme_id=ICAO_SCHEME,
+        code="A320",
+        labels=(ReferenceLabel("en", "Airbus A320"),),
+    )
+
+
+def _model(qid: str, name: str, relations: tuple[ReferenceRelation, ...] = ()) -> ReferenceEntity:
+    return ReferenceEntity(
+        source_record_key=stable_source_record_key(WIKIDATA, f"aircraft-model:{qid}"),
+        source_id=WIKIDATA,
+        source_version="wikidata-v1",
+        license_id="CC0-1.0",
+        license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+        retrieved_at=AT,
+        entity_kind="vehicle_model",
+        external_ids=(ReferenceIdentifier(WIKIDATA_SCHEME, qid),),
+        names=(ReferenceLabel("en", name),),
+        relations=relations,
+    )
+
+
+def _fixture_query_service(tmp_path: Path) -> QueryService:
+    concept = _concept()
+    model = _model("Q100", "Airbus A320")
+    variant = _model(
+        "Q101",
+        "Airbus A320-214",
+        (ReferenceRelation(f"{VEHICLE_NS}variantOf", "Q100"),),
+    )
+    specification_id = "urn:vehicle:specification:a320-length"
+    assertions = (
+        ReferenceAssertion(
+            source_record_key=stable_source_record_key(WIKIDATA, "spec-link:Q100:length"),
+            source_id=WIKIDATA,
+            source_version="wikidata-v1",
+            license_id="CC0-1.0",
+            license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+            retrieved_at=AT,
+            subject="https://www.wikidata.org/entity/Q100",
+            predicate=f"{VEHICLE_NS}hasSpecification",
+            object_kind="entity",
+            object_id=specification_id,
+        ),
+        ReferenceAssertion(
+            source_record_key=stable_source_record_key(WIKIDATA, "spec-value:Q100:length"),
+            source_id=WIKIDATA,
+            source_version="wikidata-v1",
+            license_id="CC0-1.0",
+            license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+            retrieved_at=AT,
+            subject=specification_id,
+            predicate=f"{VEHICLE_NS}specificationValue",
+            object_kind="literal",
+            literal_value="37.57",
+            datatype_iri=XSD_DECIMAL,
+            evidence_locator="Q100$statement-length",
+        ),
+    )
+    source_info = write_reference_snapshot([concept], root=tmp_path)
+    target_info = write_reference_snapshot([model, variant, *assertions], root=tmp_path)
+    crosswalks = propose_vehicle_model_crosswalks([concept], [model])
+    resolution_info = write_reference_snapshot(
+        [assertion for candidate in crosswalks for assertion in candidate.to_assertions()],
+        root=tmp_path,
+    )
+    snapshots = (
+        read_reference_snapshot(tmp_path, ICAO, source_info.id),
+        read_reference_snapshot(tmp_path, WIKIDATA, target_info.id),
+        read_reference_snapshot(tmp_path, "vehicle-reference-resolution", resolution_info.id),
+    )
+    return QueryService(ReadModel(), MemoryReferenceReadModel(snapshots))
+
+
+def test_reference_queries_preserve_scheme_model_variant_spec_and_crosswalk(tmp_path: Path):
+    query = _fixture_query_service(tmp_path)
+
+    types = query.vehicle_types(scheme_id=ICAO_SCHEME, code="A320")
+    model = query.vehicle_model("Q100")
+    variants = query.vehicle_model_variants("Q100")
+    specifications = query.vehicle_model_specifications("Q100")
+    identifier = query.vehicle_identifier(ICAO_SCHEME, "A320")
+    evidence = query.vehicle_model_evidence("Q100")
+    crosswalks = query.vehicle_crosswalks(status="candidate")
+
+    assert types.total == 1
+    assert types.items[0]["concept_id"] == "urn:icao:designator:A320"
+    assert model is not None and model["entity_id"] == "https://www.wikidata.org/entity/Q100"
+    assert [item["entity_id"] for item in variants.items] == [
+        "https://www.wikidata.org/entity/Q101"
+    ]
+    assert specifications.total == 1
+    assert specifications.items[0]["object"]["value"] == "37.57"
+    assert identifier["concepts"][0]["code"] == "A320"
+    assert identifier["crosswalks"][0]["match_status"] == "candidate"
+    assert any(item["record_type"] == "crosswalk" for item in evidence.items)
+    assert crosswalks.total == 1
+
+
+def test_reference_queries_validate_exact_scheme_and_bounded_pages(tmp_path: Path):
+    query = _fixture_query_service(tmp_path)
+
+    assert query.vehicle_types(scheme_id="urn:wrong:scheme", code="A320").total == 0
+    assert query.vehicle_identifier("urn:wrong:scheme", "A320")["concepts"] == []
+    assert query.vehicle_types(scheme_id=ICAO_SCHEME, code="A320", limit=1).has_more is False

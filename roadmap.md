@@ -174,7 +174,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | Adapter hoàn tất; snapshot chưa có trong local reference root |
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | Adapter hoàn tất; cần ICAO export được cấp quyền và Wikidata snapshot |
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | Code và offline gates hoàn tất; mappings chờ snapshots đầu vào |
-| 6 | Reference KG query engine | Graph và search API | Chờ triển khai |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Code hoàn tất; source snapshots chưa được project |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | Chờ triển khai |
 | 8 | Validation và benchmarking | Quality report và ablation | Chờ triển khai |
 | 9 | Scale và production | Versioned update pipeline | Chờ triển khai |
@@ -417,8 +417,28 @@ snapshot hiện có để kiểm semantic queries và interoperability. Thêm in
 `scheme + code`, `model_id`, `family_id`, `manufacturer_id` và quan hệ phân cấp
 đã materialize.
 
-**Hoàn thành khi:** API trả type/model/specification kèm nguồn mà không cần chạy
-SPARQL trên mỗi request.
+**Triển khai:** `QueryService` nhận thêm reference adapter và giữ chung giới hạn
+page/timeout. `MemoryReferenceReadModel` phục vụ snapshot local/offline;
+`PostgresVehicleReferenceReadModel` truy vấn index SQL cho production. Migration
+`004_vehicle_reference_read_model.sql` tạo typed projections và indexes theo
+scheme/code, model ID, source relation và assertion subject/predicate.
+`tools/project_vehicle_reference.py` promote từng snapshot trong một transaction
+và idempotent theo snapshot ID/hash. API ở `foundry/console/api/reference.py`
+phục vụ type, model, variants, specifications, exact scheme/code, evidence và
+crosswalks dưới `/api/v1/reference`. Provenance fields theo source scope hiện
+có; model variants chỉ trả khi có quan hệ `vehicle:variantOf` tường minh.
+
+Kiểm tra semantics tiếp tục qua bộ competency queries RDF/Oxigraph hiện có;
+API không chạy SPARQL trên từng request. Offline tests bao phủ query/service/API
+với source snapshots nhỏ; PostgreSQL integration test cũng xác nhận migration,
+promotion, idempotency và indexed lookups trên test database riêng. Default
+reference root chưa có source manifests để project, nên chưa có phép đo
+latency/volume trên dữ liệu tham chiếu thực; Phase 8 đo benchmark sau khi có
+snapshot đầu vào.
+
+**Hoàn tất implementation khi:** API trả type/model/specification kèm nguồn,
+phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Benchmark
+trên data thật là điều kiện nghiệm thu kế tiếp, không phải kết quả đã đo.
 
 ##### Bước 7 — Liên kết individual vehicles với Reference KG
 

@@ -77,7 +77,7 @@ class ReferenceCrosswalkCandidate:
         facts = (
             (RDF_TYPE, "entity", VEHICLE_CROSSWALK, ()),
             (VEHICLE_SOURCE_IDENTIFIER, "entity", source.concept_id, ()),
-            (VEHICLE_TARGET_ENTITY, "entity", _reference_entity_iri(target), ()),
+            (VEHICLE_TARGET_ENTITY, "entity", reference_entity_iri(target), ()),
             (VEHICLE_MATCH_STATUS, "literal", self.status, review_qualifiers),
             (VEHICLE_MAPPING_BASIS, "literal", self.mapping_basis, ()),
             (VEHICLE_FROM_SOURCE, "entity", source.source_id, ()),
@@ -244,7 +244,7 @@ def _crosswalk_id(concept: ReferenceConcept, entity: ReferenceEntity) -> str:
     return f"urn:vehicle:crosswalk:{digest}"
 
 
-def _reference_entity_iri(entity: ReferenceEntity) -> str:
+def reference_entity_iri(entity: ReferenceEntity) -> str:
     """Return a stable source entity IRI, preferring its Wikidata identifier."""
     for identifier in entity.external_ids:
         if identifier.scheme_id == WIKIDATA_ENTITY_SCHEME:

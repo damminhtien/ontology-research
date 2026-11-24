@@ -134,3 +134,43 @@ Repeated runs over unchanged snapshots are idempotent.
 The CLI requires both source manifests before it can publish mappings. Offline
 fixtures exercise candidate generation, ambiguity, unresolved records and
 snapshot replay without network access.
+
+## Query API and PostgreSQL projection
+
+When PostgreSQL is configured, project the latest normalized snapshots into its
+rebuildable reference read model:
+
+```bash
+.venv/bin/python tools/project_vehicle_reference.py
+```
+
+The command uses `FOUNDRY_DATABASE_URL` and discovers all source manifests.
+Use `--source-id wikidata --source-id icao-doc8643` to project only selected
+sources. Promotion replaces one source projection atomically and repeats are
+idempotent. The Parquet snapshots remain the versioned source of truth.
+
+The console exposes bounded reference lookups under `/api/v1/reference`:
+
+```text
+GET /api/v1/reference/vehicle-types?scheme_id=...&code=...
+GET /api/v1/reference/models/{QID}
+GET /api/v1/reference/models/{QID}/variants
+GET /api/v1/reference/models/{QID}/specifications
+GET /api/v1/reference/identifiers/icao/{code}
+GET /api/v1/reference/identifiers?scheme_id={IRI}&code={code}
+GET /api/v1/reference/models/{QID}/evidence
+GET /api/v1/reference/crosswalks?status=candidate
+```
+
+The identifier route accepts the `ais`, `ais-groups`, `icao` and `wikidata`
+scheme aliases; the query form accepts the full scheme IRI. Model IDs can be
+Wikidata QIDs or absolute entity IRIs. Variant results require an explicit
+`vehicle:variantOf` relation. Exact scheme and code lookups do not compare
+codes across registries. Local runs without PostgreSQL read the latest
+normalized snapshot manifests through the same `QueryService` contract.
+
+PostgreSQL indexes cover `(scheme_id, code)`, model IDs, relation targets, and
+assertion `(subject, predicate)` pairs. Read endpoints use the source-scoped
+provenance policy already used by the OSINT API. RDF/Oxigraph competency query
+checks remain the semantic interoperability gate; the reference API does not
+run SPARQL per request.

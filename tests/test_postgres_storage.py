@@ -43,6 +43,7 @@ def test_migrations_are_applied_once(postgres_database):
         ("001_operational_store.sql",),
         ("002_assertion_surface_lookup.sql",),
         ("003_projection_health_metrics.sql",),
+        ("004_vehicle_reference_read_model.sql",),
     ]
 
 

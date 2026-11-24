@@ -39,6 +39,7 @@ from foundry.console.api import (  # noqa: E402
     ontology,
     overview,
     projection,
+    reference,
     registry,
     semantic,
 )
@@ -88,6 +89,7 @@ def create_app(*, semantic_intent_selector: IntentSelector | None = None) -> Fas
         semantic.router,
         impact.router,
         projection.router,
+        reference.router,
         monitor.router,
         crawler.router,
         geoserver.router,

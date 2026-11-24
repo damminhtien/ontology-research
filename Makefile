@@ -96,7 +96,7 @@ project-events-verify:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/project_events.py --verify
 
 postgres-test:
-	FOUNDRY_TEST_DATABASE_URL=$${FOUNDRY_TEST_DATABASE_URL:-postgresql:///ontology_research_test} $(PY) -m pytest -q tests/test_postgres_storage.py
+	FOUNDRY_TEST_DATABASE_URL=$${FOUNDRY_TEST_DATABASE_URL:-postgresql:///ontology_research_test} $(PY) -m pytest -q tests/test_postgres_storage.py tests/test_postgres_reference.py
 
 oxigraph-test:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python -m pytest -q tests/test_oxigraph_snapshots.py tests/test_oxigraph_evaluation.py

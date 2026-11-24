@@ -120,6 +120,52 @@ class OperationalQueryAdapter(Protocol):
         ...
 
 
+class VehicleReferenceQueryAdapter(Protocol):
+    """Indexed read operations for source-scoped vehicle reference snapshots."""
+
+    def query_timeout(self, timeout_ms: int) -> AbstractContextManager[object]:
+        """Apply a transaction-local deadline to a reference lookup."""
+        ...
+
+    def vehicle_types_page(
+        self, *, scheme_id: str | None, code: str | None, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """List or look up controlled vehicle type concepts."""
+        ...
+
+    def vehicle_model(self, model_id: str) -> dict | None:
+        """Read one source-backed vehicle model and its direct relations."""
+        ...
+
+    def vehicle_model_variants_page(
+        self, model_id: str, *, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """List models with an explicit variant relation to this model."""
+        ...
+
+    def vehicle_model_specifications_page(
+        self, model_id: str, *, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """Read source assertions attached directly to one model."""
+        ...
+
+    def vehicle_identifier(self, scheme_id: str, code: str) -> dict:
+        """Look up exact source-scoped concept and entity identifiers."""
+        ...
+
+    def vehicle_model_evidence_page(
+        self, model_id: str, *, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """Read source records and assertions supporting one model."""
+        ...
+
+    def vehicle_crosswalks_page(
+        self, *, status: str | None, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """Read source-backed crosswalk candidates and their review status."""
+        ...
+
+
 @dataclass(frozen=True)
 class RelationshipPath:
     """One simple path through active entity-valued assertions."""
@@ -136,9 +182,14 @@ class RelationshipPath:
 class QueryService:
     """Validated operational query surface shared by API and read adapters."""
 
-    def __init__(self, adapter: OperationalQueryAdapter) -> None:
-        """Bind one operational read adapter to this query facade."""
+    def __init__(
+        self,
+        adapter: OperationalQueryAdapter,
+        reference_adapter: VehicleReferenceQueryAdapter | None = None,
+    ) -> None:
+        """Bind operational and optional reference read adapters to this facade."""
         self._adapter = adapter
+        self._reference_adapter = reference_adapter
 
     def entity_lookup(self, entity_id: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS):
         """Return one canonical entity by stable identifier."""
@@ -517,6 +568,133 @@ class QueryService:
         with self._adapter.query_timeout(timeout):
             return self._adapter.tracks_page(entity_id, limit=page_limit, offset=page_offset)
 
+    def vehicle_types(
+        self,
+        *,
+        scheme_id: str | None = None,
+        code: str | None = None,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> QueryPage[dict]:
+        """List vehicle type concepts or perform an exact scheme-scoped lookup."""
+        page_limit, page_offset = _validate_page(limit, offset)
+        scheme = _validate_optional_iri(scheme_id, "scheme_id")
+        normalized_code = _validate_optional_text(code, "code")
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_types_page(
+                scheme_id=scheme,
+                code=normalized_code,
+                limit=page_limit,
+                offset=page_offset,
+            )
+
+    def vehicle_model(self, model_id: str, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> dict | None:
+        """Read one model by Wikidata QID or absolute entity IRI."""
+        normalized_id = _vehicle_model_id(model_id)
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_model(normalized_id)
+
+    def vehicle_model_variants(
+        self,
+        model_id: str,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> QueryPage[dict]:
+        """List only models linked with an explicit variant-of relation."""
+        normalized_id = _vehicle_model_id(model_id)
+        page_limit, page_offset = _validate_page(limit, offset)
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_model_variants_page(
+                normalized_id, limit=page_limit, offset=page_offset
+            )
+
+    def vehicle_model_specifications(
+        self,
+        model_id: str,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> QueryPage[dict]:
+        """Read directly asserted specifications with source provenance."""
+        normalized_id = _vehicle_model_id(model_id)
+        page_limit, page_offset = _validate_page(limit, offset)
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_model_specifications_page(
+                normalized_id, limit=page_limit, offset=page_offset
+            )
+
+    def vehicle_identifier(
+        self,
+        scheme_id: str,
+        code: str,
+        *,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> dict:
+        """Look up an exact code without crossing identifier namespaces."""
+        scheme = require_absolute_iri(scheme_id, "scheme_id")
+        normalized_code = _validate_optional_text(code, "code")
+        if normalized_code is None:
+            raise ValueError("code must be a non-empty string")
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_identifier(scheme, normalized_code)
+
+    def vehicle_model_evidence(
+        self,
+        model_id: str,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> QueryPage[dict]:
+        """Read model source records, direct claims and candidate crosswalks."""
+        normalized_id = _vehicle_model_id(model_id)
+        page_limit, page_offset = _validate_page(limit, offset)
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_model_evidence_page(
+                normalized_id, limit=page_limit, offset=page_offset
+            )
+
+    def vehicle_crosswalks(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> QueryPage[dict]:
+        """List source-backed reference crosswalks, including review candidates."""
+        page_limit, page_offset = _validate_page(limit, offset)
+        normalized_status = _validate_optional_text(status, "status")
+        timeout = _validate_timeout(timeout_ms)
+        adapter = self._require_reference_adapter()
+        with adapter.query_timeout(timeout):
+            return adapter.vehicle_crosswalks_page(
+                status=normalized_status,
+                limit=page_limit,
+                offset=page_offset,
+            )
+
+    def _require_reference_adapter(self) -> VehicleReferenceQueryAdapter:
+        if self._reference_adapter is None:
+            raise RuntimeError("vehicle reference queries are not configured")
+        return self._reference_adapter
+
 
 def _validate_page(limit: int, offset: int) -> tuple[int, int]:
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_PAGE_SIZE:
@@ -548,6 +726,28 @@ def _validate_instant(instant: datetime) -> datetime:
 
 def _validate_predicate(predicate_iri: str | None) -> str | None:
     return require_absolute_iri(predicate_iri, "predicate_iri") if predicate_iri else None
+
+
+def _validate_optional_text(value: str | None, field: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _validate_optional_iri(value: str | None, field: str) -> str | None:
+    normalized = _validate_optional_text(value, field)
+    return require_absolute_iri(normalized, field) if normalized is not None else None
+
+
+def _vehicle_model_id(value: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("model_id must be a non-empty Wikidata QID or absolute IRI")
+    model_id = value.strip()
+    if model_id.startswith("Q") and model_id[1:].isdigit() and model_id[1] != "0":
+        return f"https://www.wikidata.org/entity/{model_id}"
+    return require_absolute_iri(model_id, "model_id")
 
 
 def _format_instant(instant: datetime) -> str:
