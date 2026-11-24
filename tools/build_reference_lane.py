@@ -50,7 +50,8 @@ def main() -> int:
     print(f"fetched {len(rows)} rows ({usable} usable)")
 
     info = write_snapshot(rows, root=root, class_qid=args.class_qid)
-    print(f"lane: published {info.id} ({info.rows} rows) at {root / info.path}")
+    action = "reused" if not info.created else "published"
+    print(f"lane: {action} {info.id} ({info.rows} rows) at {root / info.path}")
     return 0
 
 

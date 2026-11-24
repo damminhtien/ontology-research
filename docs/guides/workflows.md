@@ -34,9 +34,8 @@ Wikidata SPARQL ──► build_reference_lane.py ─► reference/ (typed Parqu
 Wikidata là **reference data**, không phải fact vận hành. Tách hai bước:
 
 ```bash
-# 1. fetch snapshot typed Parquet (cursor paging theo QID — không mất item
-#    qua trần LIMIT, snapshot versioned + manifest authoritative)
-.venv/bin/python tools/build_reference_lane.py --class Q3918 --pages 3
+# 1. fetch tối đa ba trang (cursor paging theo QID; snapshot Parquet có manifest)
+.venv/bin/python tools/build_reference_lane.py --class Q3918 --page-size 2000 --max-records 6000
 
 # 2. ingest TỪ lane (không mạng, vẫn qua identity + SHACL + review gate)
 .venv/bin/python tools/ingest_wikidata.py --from-lane --class Q3918
@@ -46,6 +45,12 @@ Chạy lại bước 2 an toàn. Nếu PostgreSQL chưa được cấu hình, in
 registry từ log. Khi dùng PostgreSQL, projector phải theo kịp event log trước
 khi ingest. Khóa ổn định của source record và external ID giúp nhận diện dữ
 liệu đã nạp.
+
+Reference lane contract v2 cũng cung cấp các record chuẩn hóa
+`ReferenceConcept`, `ReferenceEntity` và `ReferenceAssertion` trong ba bảng
+Parquet riêng, có source version, license, retrieval time, evidence và
+qualifiers. `build_reference_lane.py` tiếp tục ghi lane Wikidata tương thích;
+các snapshot schema v1 vẫn đọc được.
 
 ## 2. Nạp feed tracking (sensor → observation → track)
 

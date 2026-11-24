@@ -78,7 +78,7 @@ RDF canonicalization.
 
 ```bash
 # Reference (Wikidata): fetch snapshot Parquet rồi ingest từ lane (không mạng)
-.venv/bin/python tools/build_reference_lane.py --class Q3918 --pages 3
+.venv/bin/python tools/build_reference_lane.py --class Q3918 --page-size 2000 --max-records 6000
 .venv/bin/python tools/ingest_wikidata.py --from-lane --class Q3918
 
 # Tracking (AIS feed JSONL → sensor/observation/track qua domain SHACL)

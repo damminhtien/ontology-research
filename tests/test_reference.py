@@ -24,6 +24,7 @@ from foundry.identity import IdentityService
 from foundry.ingestion import IngestionPipeline
 from foundry.reference import (
     MANIFEST_NAME,
+    PART_NAME,
     ReferenceError,
     ReferenceRecord,
     latest_snapshot_id,
@@ -152,6 +153,10 @@ class TestSnapshotRoundTrip:
         with pytest.raises(ReferenceError, match="no reference manifest"):
             read_snapshot(tmp_path, CLASS)
 
+    def test_class_qid_cannot_escape_the_lane_root(self, tmp_path: Path):
+        with pytest.raises(ReferenceError, match="invalid Wikidata class QID"):
+            read_manifest(tmp_path, "../../outside")
+
     def test_corrupt_manifest_rejected(self, tmp_path: Path):
         class_dir = tmp_path / "wikidata" / CLASS
         class_dir.mkdir(parents=True)
@@ -169,7 +174,86 @@ class TestSnapshotRoundTrip:
         assert not (class_dir / (MANIFEST_NAME + ".tmp")).exists()
         payload = json.loads((class_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
         assert payload["latest"] == payload["snapshots"][-1]["id"]
-        assert payload["schema_version"] == 1
+        assert payload["schema_version"] == 2
+        assert payload["snapshots"][-1]["source_id"] == "urn:source:wikidata"
+        assert payload["snapshots"][-1]["license_id"] == "CC0-1.0"
+
+    def test_identical_snapshot_is_idempotent(self, tmp_path: Path):
+        row = _row("Q1", "Một")
+
+        first = write_snapshot([row], root=tmp_path, class_qid=CLASS)
+        repeated = write_snapshot([row], root=tmp_path, class_qid=CLASS)
+
+        assert repeated.id == first.id
+        assert not repeated.created
+        assert len(read_manifest(tmp_path, CLASS)["snapshots"]) == 1
+
+    def test_v1_parquet_snapshot_remains_readable(self, tmp_path: Path):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        snapshot_id = "snap-legacy"
+        relative_path = f"wikidata/{CLASS}/{snapshot_id}/{PART_NAME}"
+        path = tmp_path / relative_path
+        path.parent.mkdir(parents=True)
+        schema = pa.schema(
+            [
+                ("qid", pa.string()),
+                ("name_vi", pa.string()),
+                ("name_en", pa.string()),
+                ("type_qids", pa.list_(pa.string())),
+                ("class_qid", pa.string()),
+                ("fetched_at", pa.string()),
+            ]
+        )
+        pq.write_table(
+            pa.Table.from_pylist(
+                [
+                    {
+                        "qid": "Q1",
+                        "name_vi": "Tên một",
+                        "name_en": "Name one",
+                        "type_qids": [],
+                        "class_qid": CLASS,
+                        "fetched_at": "2026-09-11T00:00:00Z",
+                    }
+                ],
+                schema=schema,
+            ),
+            path,
+        )
+        manifest_path = tmp_path / "wikidata" / CLASS / MANIFEST_NAME
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "snapshots": [
+                        {
+                            "id": snapshot_id,
+                            "created_at": "2026-09-11T00:00:00Z",
+                            "path": relative_path,
+                            "rows": 1,
+                        }
+                    ],
+                    "latest": snapshot_id,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        rows = read_snapshot(tmp_path, CLASS)
+
+        assert rows[0].qid == "Q1"
+        assert rows[0].source_record_key
+        assert rows[0].source_version == "legacy-unversioned"
+        assert rows[0].license_id == "CC0-1.0"
+
+        current = write_snapshot([_row("Q2", "Tên hai")], root=tmp_path, class_qid=CLASS)
+
+        assert [row.qid for row in read_snapshot(tmp_path, CLASS, snapshot_id)] == ["Q1"]
+        assert [row.qid for row in read_snapshot(tmp_path, CLASS)] == ["Q2"]
+        assert read_manifest(tmp_path, CLASS)["schema_version"] == 2
+        assert current.id == latest_snapshot_id(tmp_path, CLASS)
 
 
 class TestLaneToPipeline:
@@ -203,3 +287,39 @@ class TestLaneToPipeline:
         assert stats.accepted == 1 and stats.new_entities == 1
         assert events and events[0].event_type == "EntityCreated"
         assert receipts[0].accepted
+
+    def test_replaying_changed_snapshot_does_not_duplicate_canonical_entity(self, tmp_path: Path):
+        log_path = tmp_path / "events.jsonl"
+        lane_root = tmp_path / "lane"
+        first = write_snapshot(
+            [_row("Q9", "Tên chín", "Name nine")], root=lane_root, class_qid=CLASS
+        )
+        later_row = ReferenceRecord(
+            qid="Q9",
+            name_vi="Tên chín",
+            name_en="Name nine",
+            type_qids=(),
+            class_qid=CLASS,
+            fetched_at="2026-09-12T00:00:00Z",
+        )
+        second = write_snapshot([later_row], root=lane_root, class_qid=CLASS)
+        pipeline = IngestionPipeline(
+            identity=IdentityService(),
+            log=EventLog(log_path),
+            ontology_path=CORE_ONTOLOGY,
+            shapes_path=SHAPES_FILE,
+        )
+
+        first_stats, _, _ = wd.ingest_records(
+            pipeline, wd.records_from_reference(read_snapshot(lane_root, CLASS, first.id))
+        )
+        second_stats, _, _ = wd.ingest_records(
+            pipeline, wd.records_from_reference(read_snapshot(lane_root, CLASS, second.id))
+        )
+
+        created = [
+            event for event in EventLog(log_path).read_all() if event.event_type == "EntityCreated"
+        ]
+        assert first_stats.new_entities == 1
+        assert second_stats.new_entities == 0
+        assert len(created) == 1

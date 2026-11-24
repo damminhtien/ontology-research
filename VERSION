@@ -3,4 +3,4 @@
 # never hardcode a version number in source files.
 event_schema = 6
 lake = 1
-reference_lane = 1
+reference_lane = 2

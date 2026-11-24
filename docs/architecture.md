@@ -244,14 +244,28 @@ phải fact vận hành:
 
 ```text
 reference/
-  wikidata/{class_qid}/part-*.parquet   # QID, labels vi/en, aliases, types,
-  wikipedia/…                           # timestamps — snapshot tĩnh, versioned
+  wikidata/{class_qid}/snap-*/part-*.parquet  # legacy typed entity lane
+  sources/{source-key}/snap-*/                  # schema v2 typed tables
+    concepts.parquet                            # scheme code, labels, broader links
+    entities.parquet                            # model/family/class/maker, IDs, relations
+    assertions.parquet                          # values, units, evidence, valid time
+  */manifest.json                               # registered snapshots + provenance
 ```
 
 - Fetch có **paging theo cursor** (QID tiếp theo thay vì LIMIT window).
+- Reference schema v2 lưu concept, entity và assertion thành các bảng riêng;
+  mỗi record mang source key/version, license và retrieval time. Snapshot được
+  hash để replay idempotent; key trùng nhưng payload khác bị từ chối.
+- Structured data trong Wikidata được phát hành theo CC0; lane lưu `CC0-1.0`
+  cùng license URL theo [chính sách cấp phép của Wikidata][wikidata-license].
+- Reader vẫn mở manifest và Parquet v1. Các lần fetch Wikidata hiện dùng
+  `source_version=wikidata-live-query`; thời điểm fetch và content hash định
+  danh snapshot vì endpoint không xuất bản revision cho SPARQL response.
 - Ingestion đọc reference lane như một nguồn; facts sinh ra vẫn đi qua identity +
   SHACL vào log như thường. Reference lane rebuild được độc lập, không bao giờ
   là nguồn sự thật.
+
+[wikidata-license]: https://www.wikidata.org/wiki/Wikidata:Licensing
 
 ### 4.7 SHACL hỗ trợ unresolved identity (sửa D12)
 

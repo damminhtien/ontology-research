@@ -130,11 +130,11 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-24:** Giai đoạn 0 và 1 của Global Vehicle Reference
+**Trạng thái ngày 2026-11-24:** Giai đoạn 0–2 của Global Vehicle Reference
 đã hoàn tất. Bộ workload gồm 41 CQ legacy và 10 Vehicle Reference CQ với
-fixture nguồn ghim offline. Ba module ontology shared/maritime/aviation, SHACL
-shapes, baseline SemVer và cross-engine gates đã được thêm. Giai đoạn 2–9 vẫn
-đang chờ triển khai.
+fixture nguồn ghim offline. Ontology/SHACL, ba record contracts chuẩn hóa,
+snapshot Parquet v2, kiểm tra idempotency và tương thích đọc v1 đã được thêm.
+Giai đoạn 3–9 vẫn đang chờ triển khai.
 
 #### Kiến trúc đích
 
@@ -170,7 +170,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 |---|---|---|---|
 | 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
-| 2 | Thiết kế reference schema | Versioned source records | Chờ triển khai |
+| 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
 | 3 | Nạp maritime taxonomy | Vessel types và design classes | Chờ triển khai |
 | 4 | Nạp aviation taxonomy | Aircraft families và models | Chờ triển khai |
 | 5 | Entity/model resolution | Crosswalk và identity linking | Chờ triển khai |
@@ -294,24 +294,27 @@ pySHACL/Jena, và 51 CQs trên RDFLib/Jena/Oxigraph.
 
 ##### Bước 2 — Nâng cấp Reference Data Contract
 
-`foundry/reference.py` hiện có `ReferenceRecord` đủ cho một số entity Wikidata,
-nhưng chưa mô tả model, family, type code, thuộc tính kỹ thuật, đơn vị,
-qualifiers và provenance. Chuẩn hóa tối thiểu ba record contracts:
+`foundry/reference.py` trước đây chỉ có `ReferenceRecord` cho một số entity
+Wikidata. Contract v2 đã bổ sung ba record contracts chuẩn hóa trong
+`foundry/reference_contracts.py`:
 
 | Contract | Nội dung tối thiểu |
 |---|---|
-| `ReferenceConcept` | `concept_id`, `scheme_id`, `code`, `labels`, `broader_ids`, `source_record_key`, `source_version` |
-| `ReferenceEntity` | `source_record_key`, `entity_kind`, `external_ids`, `names`, `relations`, `source_version` |
-| `ReferenceAssertion` | `subject`, `predicate`, `object`, `unit`, `valid_time`, `source`, `evidence`, `qualifiers` |
+| `ReferenceConcept` | `concept_id`, `scheme_id`, `code`, localized labels, `broader_ids`, source key/version/license |
+| `ReferenceEntity` | source key, `entity_kind`, scoped external IDs, localized names, typed relations, source version/license |
+| `ReferenceAssertion` | subject, predicate, typed object, unit, valid time, source key, evidence, qualifiers and license |
 
-Không gộp dữ liệu thành một JSON blob trong event log; từng loại cần schema
-được normalize và validate. Yêu cầu bắt buộc: versioned Parquet snapshots,
-stable source record keys, ingestion idempotent, metadata về license ở cấp
-source và khả năng replay. Nếu đổi contract `reference_lane`, bump version theo
-`VERSION` và ghi migration trong `CHANGELOG-DATA.md`.
+Các danh sách lồng nhau được lưu thành Parquet list/struct; không gộp contract
+thành JSON blob hoặc đưa reference records vào event log. Snapshot v2 có các
+bảng Parquet riêng cho concepts/entities/assertions, source-scoped manifest,
+stable source record keys, source version, retrieval time, license metadata,
+row counts và content SHA-256. Publication idempotent theo nội dung chuẩn hóa;
+trùng key nhưng khác nội dung bị từ chối. Đọc được manifest và file Parquet v1
+cũ; các snapshot Wikidata mới dùng schema v2. `VERSION` và
+`CHANGELOG-DATA.md` ghi nhận migration `reference_lane` 1 → 2.
 
-**Hoàn thành khi:** ingest lại hai snapshot giống nhau không tạo duplicate
-canonical knowledge; trường mới có migration và compatibility coverage.
+**Nghiệm thu:** round-trip ba contract, duplicate/conflict handling, metadata
+provenance, idempotent replay, đọc fixture v1, `make check` và `make docs-build`.
 
 ##### Bước 3 — Xây Maritime Reference KG
 

@@ -151,6 +151,23 @@ hành nằm trong file `VERSION` ở gốc repo; source code đọc qua
 
 ## reference_lane
 
+### 2 — 2026-11-24
+
+- Added normalized `ReferenceConcept`, `ReferenceEntity`, and
+  `ReferenceAssertion` records. Concept labels and broader links, entity IDs,
+  names and relations, and assertion objects, units, valid time, evidence and
+  qualifiers are stored as typed Parquet columns and nested structs, not JSON
+  blobs.
+- Records carry a stable `source_record_key`, normalized source ID, source
+  version, retrieval time and source license metadata. Snapshot manifests are
+  source-scoped and include row counts, content SHA-256, and table paths.
+- Publication remains manifest-authoritative and atomic. Exact duplicate
+  source records collapse; conflicting rows under one key are rejected.
+  Rewriting the same normalized snapshot returns the existing snapshot ID.
+- Existing v1 Wikidata manifests and six-column Parquet files remain readable.
+  New Wikidata snapshots write the v2 columns, while normalized snapshots use
+  separate `concepts`, `entities`, and `assertions` tables.
+
 ### 1 — 2026-09-11
 
 - Lane snapshot đầu tiên: typed Parquet theo `class_qid` (cột `qid`, `name_vi`,
