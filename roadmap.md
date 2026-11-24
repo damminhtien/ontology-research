@@ -299,6 +299,13 @@ Files: `ontology/middle/vehicle.ttl`, `ontology/domain/maritime.ttl`,
 **Nghiệm thu:** ROBOT OWL 2 DL/HermiT, design invariants, DAG, SemVer snapshots,
 pySHACL/Jena, và 51 CQs trên RDFLib/Jena/Oxigraph.
 
+**Kết quả kiểm chứng tại `dfee13f` (2026-11-24):**
+`make vehicle-reference-check` và `make check` đều pass; suite có 807 passed,
+18 skipped, và các SLO gates pass. `make conformance` xác nhận ROBOT OWL 2 DL,
+HermiT, pySHACL/Jena và 51 CQs đồng nhất giữa RDFLib với Jena ARQ. Kết quả này
+ghi nhận trạng thái local tại commit trên; `make conformance` không thay thế
+kiểm chứng ba engine vì Oxigraph được chạy qua target riêng.
+
 ##### Bước 2 — Nâng cấp Reference Data Contract
 
 `foundry/reference.py` trước đây chỉ có `ReferenceRecord` cho một số entity
