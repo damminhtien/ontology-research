@@ -130,11 +130,14 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-24:** Giai đoạn 0–2 của Global Vehicle Reference
-đã hoàn tất. Bộ workload gồm 41 CQ legacy và 10 Vehicle Reference CQ với
-fixture nguồn ghim offline. Ontology/SHACL, ba record contracts chuẩn hóa,
-snapshot Parquet v2, kiểm tra idempotency và tương thích đọc v1 đã được thêm.
-Giai đoạn 3–9 vẫn đang chờ triển khai.
+**Trạng thái ngày 2026-11-24:** Giai đoạn 0–2 đã hoàn tất. Maritime và
+aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đã
+được nạp từ ITU. Hai snapshot đã được chiếu vào PostgreSQL và API exact lookup
+đã smoke-test kèm provenance. Bước 5–6 có code và kiểm tra cục bộ; bước 7 có
+đường enrichment và fixture nhưng chưa xác minh trên feed OSINT production.
+Bước 8 có pilot A/B/C trên fixture, còn gold set độc lập và benchmark
+PostgreSQL/API chưa có. Bước 9 có refresh, diff, preflight và status tooling;
+refresh vẫn chạy thủ công. ICAO DOC 8643 cần export được cấp quyền.
 
 #### Kiến trúc đích
 
@@ -171,13 +174,13 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
-| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | Adapter hoàn tất; local ITU snapshot có 109 AIS concepts; Wikidata snapshot chưa có |
-| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | Adapter hoàn tất; cần ICAO export được cấp quyền và Wikidata snapshot |
-| 5 | Entity/model resolution | Candidate crosswalk và review queue | Code và offline gates hoàn tất; mappings chờ snapshots đầu vào |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Code hoàn tất; local ITU snapshot được memory query kiểm tra; PostgreSQL projection chưa xác minh |
-| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code đã có; smoke test API dùng assertion mẫu resolve AIS 70; dữ liệu OSINT production chưa xác minh |
-| 8 | Validation và benchmarking | Quality report và ablation | Chờ triển khai |
-| 9 | Scale và production | Versioned update pipeline | Chờ triển khai |
+| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts và 500 design classes đã được nạp; mỗi Wikidata taxonomy giới hạn 500 records |
+| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | 500 families và 500 models đã được nạp; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
+| 5 | Entity/model resolution | Candidate crosswalk và review queue | Pipeline và offline gates hoàn tất; status hiện có 0 candidate crosswalk nên chưa có mapping được resolve |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Hai snapshot (2.364 records) đã chiếu, pending 0; HTTP smoke tests cho AIS, ship type và aircraft model trả 200 kèm nguồn |
+| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code và fixture hoàn tất; local synthetic assertion resolve AIS 70; nối dữ liệu individual vehicle từ feed production còn chờ |
+| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C và 51 CQ hoàn tất trên fixture; gold set độc lập và benchmark PostgreSQL/API chưa có |
+| 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion và status tooling đã có; refresh còn thủ công, benchmark DB/API còn chờ |
 
 Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,
 chốt ontology và contract trước khi nạp dữ liệu. Chạy kiểm tra semantic và
@@ -431,10 +434,10 @@ có; model variants chỉ trả khi có quan hệ `vehicle:variantOf` tường m
 Kiểm tra semantics tiếp tục qua bộ competency queries RDF/Oxigraph hiện có;
 API không chạy SPARQL trên từng request. Offline tests bao phủ query/service/API
 với source snapshots nhỏ; PostgreSQL integration test cũng xác nhận migration,
-promotion, idempotency và indexed lookups trên test database riêng. Default
-reference root chưa có source manifests để project, nên chưa có phép đo
-latency/volume trên dữ liệu tham chiếu thực; Phase 8 đo benchmark sau khi có
-snapshot đầu vào.
+promotion, idempotency và indexed lookups trên test database riêng. Các snapshot
+thực hiện đã được project vào PostgreSQL. Cần đo latency/volume riêng trên
+PostgreSQL và HTTP API với bộ reference records đại diện trước khi xác nhận SLO
+production.
 
 **Hoàn tất implementation khi:** API trả type/model/specification kèm nguồn,
 phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Benchmark
@@ -472,7 +475,8 @@ strings remain unresolved; model crosswalks remain candidates. The offline API
 fixtures pass, and a local API smoke test joined a synthetic vehicle assertion
 to the default ITU snapshot (109 concepts), resolving code `70` to “Cargo
 ships, all ships of this type” with no model candidate. The default reference
-root has no Wikidata or ICAO manifests, so model enrichment and a populated
+root now also has a bounded Wikidata snapshot, but no individual vehicle feed
+has been joined to an adjudicated model crosswalk. ICAO data and a populated
 Entity 360 profile from production OSINT remain unverified.
 
 ##### Bước 8 — Đánh giá giá trị của Reference KG
