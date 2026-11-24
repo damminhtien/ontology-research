@@ -536,6 +536,18 @@ in-memory identity service and wrote no production event log, PostgreSQL rows,
 or lake data. This verifies the archived-source-to-API path only; it is not a
 production feed integration or evidence of production Entity 360 coverage.
 
+**Multi-record history replay (2026-11-24):** A second temporary replay selected
+one source-local vessel identity with two unique observations five minutes apart.
+The archive reported AIS code `70` at `2026-11-18T12:18:00Z` and `79` at
+`2026-11-18T12:23:05Z`. The timeline API returned both classification
+assertions with their valid-time intervals, Open Waters source ID, and one
+evidence locator each. The vehicle-reference API resolved each code to one AIS
+concept. The isolated log contained five events; the replay used in-memory
+identity and projection and no PostgreSQL adapter. Production logs, database,
+and lake were not touched. This verifies timeline plus current reference
+enrichment for one archived source identity; operator/owner history and
+production OSINT integration remain unverified.
+
 ##### Bước 8 — Đánh giá giá trị của Reference KG
 
 So sánh ba cấu hình trên cùng gold set:
