@@ -104,3 +104,33 @@ and its ICAO properties source-scoped; Phase 5 owns any evidence-based model
 resolution. The [FAA aircraft registration download](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download)
 may later supply U.S. registrations and make/model records; it is a national
 registry rather than a global source.
+
+## Candidate model crosswalks
+
+After both a source taxonomy snapshot and a Wikidata model snapshot are
+available, build a review queue:
+
+```bash
+.venv/bin/python tools/build_reference_crosswalks.py \
+  --source-id icao-doc8643 \
+  --target-id wikidata
+```
+
+The command reads the latest snapshots by default. Use `--source-snapshot` or
+`--target-snapshot` to pin specific versions, and `--scheme-id` to limit the
+source concepts. The resolver compares each concept code and its labels with
+Wikidata `vehicle_model` aliases and identifiers. Every identifier scheme is
+candidate-only for this operation, including schemes that have authoritative
+identity policies elsewhere.
+
+The output source `vehicle-reference-resolution` stores seven typed assertions
+per candidate: its source concept, target model, `candidate` status, mapping
+basis and both source IDs. The status assertion carries a resolver ranking
+score, method and `reviewRequired=true`; the score is not a match probability.
+Ambiguous labels produce all matching models, and unmatched concepts do not
+produce a crosswalk. The tool does not append identity events or merge entities.
+Repeated runs over unchanged snapshots are idempotent.
+
+The CLI requires both source manifests before it can publish mappings. Offline
+fixtures exercise candidate generation, ambiguity, unresolved records and
+snapshot replay without network access.

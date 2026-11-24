@@ -171,9 +171,9 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
-| 3 | Nạp maritime taxonomy | Vessel types và design classes | Chờ triển khai |
-| 4 | Nạp aviation taxonomy | Aircraft families và models | Chờ triển khai |
-| 5 | Entity/model resolution | Crosswalk và identity linking | Chờ triển khai |
+| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | Adapter hoàn tất; snapshot chưa có trong local reference root |
+| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | Adapter hoàn tất; cần ICAO export được cấp quyền và Wikidata snapshot |
+| 5 | Entity/model resolution | Candidate crosswalk và review queue | Code và offline gates hoàn tất; mappings chờ snapshots đầu vào |
 | 6 | Reference KG query engine | Graph và search API | Chờ triển khai |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | Chờ triển khai |
 | 8 | Validation và benchmarking | Quality report và ablation | Chờ triển khai |
@@ -373,8 +373,29 @@ candidate matching bằng Splink trên domain gold data; chỉ đưa vào produc
 khi vượt baseline mà vẫn tuân thủ identity safety policy. Ambiguous cases đi
 qua review queue, không tự merge model trùng tên.
 
-**Hoàn thành khi:** có crosswalk ít nhất hai nguồn, review queue xử lý
-ambiguity và không có false merge do trùng tên.
+**Triển khai:** `foundry/reference_resolution.py` dùng `IdentityService` ở chế
+độ chỉ gợi ý, nạp `vehicle_model` làm index đích và tìm theo source code cùng
+labels. Mỗi identifier scheme của concept bị đặt policy candidate-only trong
+luồng này, kể cả namespace vốn authoritative ở identity lane. Candidate được
+lưu thành các `ReferenceAssertion` có source-record keys của cả hai phía,
+mapping basis, candidate method, ranking score và cờ `reviewRequired`. Score là
+thứ hạng của resolver, không phải xác suất đúng. Trùng tên giữ tất cả candidates;
+không có match thì không tạo mapping và record tiếp tục unresolved. Luồng này
+không phát `SourceRecordMatched` hay sửa canonical identity.
+
+Tạo review queue từ snapshot ICAO và Wikidata bằng
+`.venv/bin/python tools/build_reference_crosswalks.py --source-id icao-doc8643 --target-id wikidata`.
+Có thể chọn snapshot cụ thể bằng `--source-snapshot`/`--target-snapshot` hoặc
+lọc scheme với `--scheme-id`. Snapshot kết quả nằm dưới source
+`vehicle-reference-resolution` và idempotent theo nội dung, phiên bản nguồn
+và thời điểm retrieval của các input snapshot.
+
+**Hoàn tất implementation khi:** test offline chứng minh crosswalk candidate
+giữa hai source, giữ ambiguity trong review queue, không tự resolve bằng nhãn
+hay mã và ghi provenance đầy đủ. Đo coverage trên source snapshots thực tế sẽ
+hoàn tất khi có các snapshot production phù hợp; tại lần kiểm tra ngày
+2026-11-24, default reference root chưa có manifest cho `icao-doc8643` hoặc
+`wikidata`.
 
 ##### Bước 6 — Xây Reference Query API
 
