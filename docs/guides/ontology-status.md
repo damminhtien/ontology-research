@@ -5,18 +5,21 @@ Báo cáo này tổng hợp kết quả từ `tools/manage_ontology.py stats`, `
 `benchmarks/queries`. Chạy `make quality` để tạo lại các phép đo schema, focus
 node của SHACL và kết quả CQ; xem [phương pháp đánh giá](ontology-quality.md).
 
-## 1. Inventory: 8 module, 36 lớp, 88 thuộc tính
+## 1. Inventory: 11 module, 48 class declarations, 105 thuộc tính
 
 | Module | Version | Classes | Object properties | Datatype properties | Dùng bởi production code |
 |--------|-----|--------:|----------:|-----------:|--------------------------|
-| core | 0 | 19 | 24 | 10 | mọi module (kernel) |
-| middle/assertion | 1 | 3 | 7 | 15 | `foundry/assertions.py`, `ingestion.py` |
-| middle/identity | 1 | 2 | 1 | 3 | `foundry/identity_rdf.py` (Identifier, unresolved references) |
-| middle/location | 1 | 2 | 0 | 0 | Country, AdministrativeRegion |
-| middle/organization | 1 | 0 | 2 | 0 | `foundry/public_sources.py` (`subsidiaryOf`) |
-| domain/sensor | 2 | 1 | 2 | 0 | `foundry/tracking.py` |
-| domain/tracking | 2 | 4 | 7 | 8 | `foundry/tracking.py`, `readmodel.py` |
-| domain/openstreetmap | 0.1.0 | 5 | 3 | 6 | Geofabrik PostGIS/RDF projection |
+| core | 2.1.0 | 19 | 24 | 10 | mọi module (kernel) |
+| middle/assertion | 2.0.0 | 3 | 7 | 15 | `foundry/assertions.py`, `ingestion.py` |
+| middle/identity | 1.0.0 | 2 | 1 | 3 | `foundry/identity_rdf.py` (Identifier, unresolved references) |
+| middle/location | 0.1.0 | 2 | 0 | 0 | Country, AdministrativeRegion |
+| middle/organization | 0.2.0 | 0 | 2 | 0 | `foundry/public_sources.py` (`subsidiaryOf`) |
+| middle/vehicle | 0.1.0 | 8 | 12 | 4 | Vehicle Reference ontology, SHACL and CQ fixture |
+| domain/aviation | 0.1.0 | 1 | 0 | 0 | Aircraft semantic model |
+| domain/maritime | 0.1.0 | 1 | 0 | 0 | Vessel and AIS scheme model |
+| domain/openstreetmap | 0.1.0 | 7 | 4 | 6 | Geofabrik PostGIS/RDF projection |
+| domain/sensor | 0.1.0 | 1 | 2 | 0 | `foundry/tracking.py` |
+| domain/tracking | 1.0.0 | 4 | 7 | 8 | `foundry/tracking.py`, `readmodel.py` |
 
 `middle/assertion` tách `Assertion` khỏi `core:Event`: `Assertion` là một
 `core:InformationObject`, còn `AssertionMade` là event tạo assertion. Module
@@ -24,7 +27,14 @@ này khai báo `assertion:predicate`, `assertion:literalValue`, correction links
 và evidence. Location facts dùng cùng lớp assertion. Module tracking có
 `ObservationResult` cho vị trí sensor và measurement có kiểu; identity có
 `Identifier` để nối scheme, value và entity. Inventory được kiểm tra bằng
-`tools/manage_ontology.py stats` ngày 2026-11-16.
+`tools/manage_ontology.py stats` ngày 2026-11-24. Class declarations include
+the external GeoSPARQL and SKOS signatures required by the OWL 2 DL profile.
+
+Vehicle Reference keeps physical `Vehicle` resources under `core:Platform`;
+models, families and design classes are reference entities, while
+specifications and crosswalks are information objects. AIS and aircraft type
+codes remain scheme-scoped SKOS concepts. Each new module has an initial
+`0.1.0` registry baseline.
 
 Namespace frozen (ADR-0008), freeze guards trong CI; SemVer registry +
 `check-versions` xanh. `tools/manage_ontology.py stability` hiện báo:
@@ -32,12 +42,15 @@ Namespace frozen (ADR-0008), freeze guards trong CI; SemVer registry +
 | Module | Stability | Breaking / releases | Trạng thái |
 |---|---:|---:|---|
 | core | 0.3333 | 2 / 3 | dưới ngưỡng 0.99 |
+| aviation | 1.0 | 0 / 1 | đạt ngưỡng |
+| maritime | 1.0 | 0 / 1 | đạt ngưỡng |
 | assertion | 0.6667 | 1 / 3 | dưới ngưỡng 0.95 |
 | sensor | 1.0 | 0 / 1 | đạt ngưỡng |
 | tracking | 1.0 | 0 / 2 | đạt ngưỡng |
 | identity | 0.5 | 1 / 2 | dưới ngưỡng 0.95 |
 | location | 1.0 | 0 / 1 | đạt ngưỡng |
 | organization | 1.0 | 0 / 1 | đạt ngưỡng |
+| vehicle | 1.0 | 0 / 1 | đạt ngưỡng |
 
 Ba module dưới ngưỡng là cảnh báo governance được báo bởi công cụ; chạy lại
 `stability` sau mỗi release để cập nhật trạng thái.
@@ -81,14 +94,15 @@ Các phụ thuộc trong audit đi theo chiều core → middle → domain → a
 | assertion_shapes.ttl | AssertionShape, DocumentShape | pipeline gate (assertion lane) + `make validate` |
 | identity_shapes.ttl | UnresolvedReferenceShape, IdentifierShape | pipeline gate (pending/identity) + `make validate` |
 | osm_shapes.ttl | FeatureShape, WayShape, RelationShape | `make validate` |
+| vehicle_reference_shapes.ttl | Vehicle, named reference entities, specifications and crosswalks | `make validate`, `make conformance` (pySHACL + Jena) |
 | interop_shapes.ttl | PROV-O, SOSA, GeoSPARQL export constraints | `make conformance` trên export hợp lệ và fixture lỗi |
 | profiles/vietnam/affiliation_shapes.ttl | Membership, role assignment, event participation | `make profile-check` với assertion SHACL và fixture có nguồn/evidence |
 
-`make check` tạo quality report và kiểm tra canonical data contracts. Snapshot
-ngày 2026-11-16 có 9 trong 15 shape target theo class với focus node; combined
-corpus conform. `make conformance` kiểm tra export canonical và interop bằng
-pySHACL và Jena, gồm fixture hợp lệ và lỗi. Unit regressions bao phủ assertion,
-document, unresolved reference, identifier và observation result. CQ contract
+`make check` tạo quality report và kiểm tra canonical data contracts. Số liệu
+focus node ngày 2026-11-16 là snapshot lịch sử. `make conformance` kiểm tra
+export canonical, interop và Vehicle Reference bằng pySHACL và Jena, gồm
+fixture hợp lệ và lỗi. Unit regressions bao phủ assertion, document, unresolved
+reference, identifier, observation result và Vehicle Reference shapes. CQ contract
 có 51 câu bắt buộc (41 legacy và 10 Vehicle Reference) trên workload cố định; xem
 [Competency Questions](../generated/competency_questions.md).
 

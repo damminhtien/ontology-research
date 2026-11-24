@@ -23,7 +23,10 @@ CORE_ONTOLOGY_NS = f"{ONTOLOGY_BASE}/core#"
 LOCATION_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/location#"
 ORGANIZATION_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/organization#"
 ASSERTION_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/assertion#"
+VEHICLE_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/vehicle#"
 TRACKING_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/tracking#"
+MARITIME_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/maritime#"
+AVIATION_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/aviation#"
 IDENTITY_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/identity#"
 
 # ---------------------------------------------------------------------------

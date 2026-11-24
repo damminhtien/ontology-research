@@ -12,7 +12,7 @@ vụ truy vấn theo nhu cầu.
 
 | Lớp | Thành phần | Điểm vào |
 |-----|------------|----------|
-| **Ontology kernel** | 8 module; bốn nhóm SHACL canonical, OSM profile, và interop profile | `ontology/` · [Trạng thái ontology](guides/ontology-status.md) |
+| **Ontology kernel** | 11 module; SHACL core, OSM, Vehicle Reference và interop | `ontology/` · [Trạng thái ontology](guides/ontology-status.md) |
 | **Ingestion** | Event log chỉ ghi nối tiếp; identity resolution và SHACL gate | `foundry/` |
 | **Read model** | PostgreSQL indexes cho identity, assertion và relation; replay có checkpoint | `foundry/projector.py` · `foundry/postgres_readmodel.py` |
 | **Query service** | Truy vấn vận hành có phân trang, timeout và giới hạn traversal | `foundry/query_service.py` · [OSINT query contract](https://github.com/damminhtien/ontology-research/blob/main/requirements/osint_queries.md) |

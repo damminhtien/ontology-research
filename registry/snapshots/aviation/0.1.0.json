@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-24T06:32:26Z",
+  "file": "ontology/domain/aviation.ttl",
+  "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
+  "snapshot_version": 1,
+  "terms": {
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft": {
+      "comment": "A physical aviation vehicle.",
+      "kind": "class",
+      "label": "Aircraft",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle"
+      ]
+    }
+  },
+  "version": "0.1.0"
+}

@@ -1,0 +1,24 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#> .
+@prefix aviation: <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#> .
+
+<https://damminhtien.github.io/ontology-research/ontology/domain/aviation> a owl:Ontology ;
+    dcterms:title "Domain Layer: Aviation vehicles"@en ;
+    dcterms:description "Aviation vehicle classes and scheme identifiers built on the shared vehicle model."@en ;
+    dcterms:version "0.1.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> ;
+    vann:preferredNamespacePrefix "aviation" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#" .
+
+aviation:Aircraft a owl:Class ;
+    rdfs:subClassOf vehicle:Vehicle ;
+    rdfs:label "Aircraft"@en ;
+    rdfs:comment "A physical aviation vehicle."@en .
+
+aviation:aircraftTypeDesignators a skos:ConceptScheme ;
+    skos:prefLabel "Aircraft type designators"@en ;
+    skos:definition "Scheme-scoped aircraft classification identifiers with source-specific provenance."@en .

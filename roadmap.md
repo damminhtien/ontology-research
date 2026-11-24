@@ -118,8 +118,8 @@ cần MAJOR release. Chi tiết:
 
 ### 3.5 Kế hoạch triển khai Global Vehicle Reference Knowledge Graph
 
-Đây là kế hoạch đề xuất, chưa phải phạm vi đã triển khai. Hướng thực hiện là
-**maritime-first, aviation-second, shared core**: xây kho tri thức tham chiếu
+Đây là lộ trình triển khai theo hướng **maritime-first, aviation-second,
+shared core**: xây kho tri thức tham chiếu
 cho loại, dòng, model, biến thể và đặc tính phương tiện, rồi liên kết từng
 phương tiện cụ thể từ dữ liệu OSINT. Không cần thu thập mọi tàu và máy bay trên
 thế giới trước khi phát hành sản phẩm đầu tiên.
@@ -130,9 +130,11 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái rà soát ngày 2026-11-24:** repo có 41 CQ thực thi. Giai đoạn 0
-đã chốt workload và nguồn mẫu, còn đặc tả, fixture và 10 CQ mới đang chờ
-triển khai. Con số 51 là điều kiện nghiệm thu của Giai đoạn 0.
+**Trạng thái ngày 2026-11-24:** Giai đoạn 0 và 1 của Global Vehicle Reference
+đã hoàn tất. Bộ workload gồm 41 CQ legacy và 10 Vehicle Reference CQ với
+fixture nguồn ghim offline. Ba module ontology shared/maritime/aviation, SHACL
+shapes, baseline SemVer và cross-engine gates đã được thêm. Giai đoạn 2–9 vẫn
+đang chờ triển khai.
 
 #### Kiến trúc đích
 
@@ -164,18 +166,18 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 
 #### Roadmap tổng thể
 
-| Giai đoạn | Công việc | Deliverable |
-|---|---|---|
-| 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung |
-| 1 | Thiết kế ontology | Vehicle semantic model và SHACL |
-| 2 | Thiết kế reference schema | Versioned source records |
-| 3 | Nạp maritime taxonomy | Vessel types và design classes |
-| 4 | Nạp aviation taxonomy | Aircraft families và models |
-| 5 | Entity/model resolution | Crosswalk và identity linking |
-| 6 | Reference KG query engine | Graph và search API |
-| 7 | Liên kết dữ liệu OSINT | Entity enrichment |
-| 8 | Validation và benchmarking | Quality report và ablation |
-| 9 | Scale và production | Versioned update pipeline |
+| Giai đoạn | Công việc | Deliverable | Trạng thái |
+|---|---|---|---|
+| 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
+| 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
+| 2 | Thiết kế reference schema | Versioned source records | Chờ triển khai |
+| 3 | Nạp maritime taxonomy | Vessel types và design classes | Chờ triển khai |
+| 4 | Nạp aviation taxonomy | Aircraft families và models | Chờ triển khai |
+| 5 | Entity/model resolution | Crosswalk và identity linking | Chờ triển khai |
+| 6 | Reference KG query engine | Graph và search API | Chờ triển khai |
+| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Chờ triển khai |
+| 8 | Validation và benchmarking | Quality report và ablation | Chờ triển khai |
+| 9 | Scale và production | Versioned update pipeline | Chờ triển khai |
 
 Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,
 chốt ontology và contract trước khi nạp dữ liệu. Chạy kiểm tra semantic và
@@ -253,7 +255,7 @@ Ghi kết quả kiểm tra với commit của Giai đoạn 0.
 ##### Bước 1 — Thiết kế semantic model
 
 Chỉ thêm các khái niệm ổn định, không tạo hàng trăm OWL class theo tên từng loại
-phương tiện. Mô hình cần phân biệt:
+phương tiện. Semantic model đã triển khai và phân biệt:
 
 ```text
 core:Platform
@@ -269,22 +271,26 @@ skos:Concept
   └── aircraft-classification concept
 ```
 
-`Vessel` và `Aircraft` là OWL classes cho phương tiện vật lý. `VehicleModel`,
-`VehicleFamily` và `DesignClass` là reference entities; chúng không tự động là
-subclass của phương tiện vật lý. Mã phân loại bên ngoài được biểu diễn bằng SKOS
-concept schemes, phù hợp với việc mô hình hóa taxonomy và mappings giữa các
-hệ thống ([W3C SKOS Reference](https://www.w3.org/TR/skos-reference/)).
+`Vehicle` kế thừa `core:Platform`; `Vessel` và `Aircraft` là các lớp vật lý
+chuyên biệt. `VehicleModel`, `VehicleFamily` và `DesignClass` là
+`core:Entity`; `TechnicalSpecification` và `Crosswalk` là
+`core:InformationObject`. Các lớp reference được khai báo rời nhau với
+`Vehicle`. Mã phân loại bên ngoài là SKOS concepts trong AIS và aircraft
+designator schemes, không phải OWL classes theo từng mã
+([W3C SKOS Reference](https://www.w3.org/TR/skos-reference/)).
 
-Các quan hệ cần đánh giá gồm `hasModel`, `belongsToFamily`, `hasDesignClass`,
-`hasFunctionalType`, `hasSpecification` và `madeBy`, với domain/range và SHACL
-được khai báo rõ. Quan hệ `VesselInstance → hasModel → VesselModel` không phải
-là quan hệ phân lớp `Vessel ⊑ Vehicle`; không dùng `rdfs:subClassOf` cho cả
-hai ý nghĩa.
+Các quan hệ đã khai báo domain/range gồm `hasModel`, `belongsToFamily`,
+`variantOf`, `hasDesignClass`, `hasFunctionalType`, `hasSpecification` và
+`madeBy`; specification giữ raw decimal và unit IRI, còn assertion giữ nguồn,
+evidence và valid-time. Crosswalk giữ identifier concept, target, trạng thái,
+căn cứ mapping và nguồn hai phía. SHACL bắt buộc cấu trúc tối thiểu nhưng cho
+phép thiếu model/classification khi chưa có bằng chứng. `hasModel` vẫn là quan
+hệ giữa cá thể vật lý và model; nó không biểu diễn quan hệ phân lớp.
 
-Files dự kiến: `ontology/middle/vehicle.ttl`,
-`ontology/domain/maritime.ttl`, `ontology/domain/aviation.ttl`, SHACL shapes
-tương ứng và fixtures. **Hoàn thành khi:** consistency, domain/range, DAG,
-versioning và competency queries đều được kiểm tra.
+Files: `ontology/middle/vehicle.ttl`, `ontology/domain/maritime.ttl`,
+`ontology/domain/aviation.ttl` và `shapes/vehicle_reference_shapes.ttl`.
+**Nghiệm thu:** ROBOT OWL 2 DL/HermiT, design invariants, DAG, SemVer snapshots,
+pySHACL/Jena, và 51 CQs trên RDFLib/Jena/Oxigraph.
 
 ##### Bước 2 — Nâng cấp Reference Data Contract
 

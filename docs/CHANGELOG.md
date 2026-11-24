@@ -39,6 +39,22 @@ Commit: `72415c7`
 
 - Initial baseline release.
 
+## aviation
+
+### 0.1.0 (2026-11-24T06:32:26Z) - NONE
+
+Commit: `cc24b54`
+
+- Initial baseline release.
+
+## maritime
+
+### 0.1.0 (2026-11-24T06:32:26Z) - NONE
+
+Commit: `cc24b54`
+
+- Initial baseline release.
+
 ## sensor
 
 ### 0.1.0 (2026-08-27T14:02:27Z) - NONE
@@ -142,6 +158,14 @@ Commit: `4cbf25d`
 ### 0.1.0 (2026-08-27T14:02:26Z) - NONE
 
 Commit: `4cbf25d`
+
+- Initial baseline release.
+
+## vehicle
+
+### 0.1.0 (2026-11-24T06:32:26Z) - NONE
+
+Commit: `cc24b54`
 
 - Initial baseline release.
 

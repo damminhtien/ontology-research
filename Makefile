@@ -28,6 +28,9 @@ validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/osm_shapes.ttl \
 		--data benchmarks/datasets/osm_sample.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/vehicle_reference/reference.ttl
 
 dag:
 	$(PY) tools/check_dependency_dag.py

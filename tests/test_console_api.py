@@ -36,16 +36,30 @@ class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
         classes = model["classes"]
-        assert len(classes) == 38
+        assert len(classes) == 48
         assert {
             "http://www.opengis.net/ont/geosparql#Feature",
             "http://www.opengis.net/ont/geosparql#Geometry",
+            "http://www.w3.org/2004/02/skos/core#Concept",
+            "http://www.w3.org/2004/02/skos/core#ConceptScheme",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleFamily",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#DesignClass",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#Vessel",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft",
         } <= classes.keys()
         properties = model["properties"]
-        assert len(properties) == 89
+        assert len(properties) == 105
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in {
             prop["iri"] for prop in properties
         }
+        assert (
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
+            in {prop["iri"] for prop in properties}
+        )
 
     def test_tree_roots_at_entity(self, client):
         tree = client.get("/api/ontology/tree").json()["tree"]

@@ -378,6 +378,42 @@
       "module_iri": "https://damminhtien.github.io/ontology-research/ontology/core",
       "severity": "MAJOR",
       "version": "2.0.0"
+    },
+    {
+      "changes": [],
+      "commit": "cc24b54",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T06:32:26Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "NONE",
+      "version": "0.1.0"
+    },
+    {
+      "changes": [],
+      "commit": "cc24b54",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T06:32:26Z",
+      "file": "ontology/domain/maritime.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/maritime",
+      "severity": "NONE",
+      "version": "0.1.0"
+    },
+    {
+      "changes": [],
+      "commit": "cc24b54",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T06:32:26Z",
+      "file": "ontology/domain/aviation.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
+      "severity": "NONE",
+      "version": "0.1.0"
     }
   ]
 }

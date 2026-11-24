@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-24T06:32:26Z",
+  "file": "ontology/domain/maritime.ttl",
+  "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/maritime",
+  "snapshot_version": 1,
+  "terms": {
+    "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#Vessel": {
+      "comment": "A physical maritime vehicle.",
+      "kind": "class",
+      "label": "Vessel",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle"
+      ]
+    }
+  },
+  "version": "0.1.0"
+}

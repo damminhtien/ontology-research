@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import check_conformance
+import cq_runner
 import pytest
 from check_conformance import (
     REPO_ROOT,
@@ -50,16 +51,30 @@ def test_run_renders_pathlike_arguments_when_a_command_fails():
     assert sys.executable in str(error.value)
 
 
-def test_conformance_matrix_covers_the_four_contract_groups_only():
+def test_conformance_matrix_covers_canonical_and_vehicle_reference_shapes():
     paths = _shacl_group_paths()
     assert {path.name for path in paths} == {
         "core_shapes.ttl",
         "identity_shapes.ttl",
         "domain_shapes.ttl",
         "assertion_shapes.ttl",
+        "vehicle_reference_shapes.ttl",
     }
     assert (REPO_ROOT / "shapes" / "interop_shapes.ttl").is_file()
     assert all(_bad_fixture(path.name) for path in paths)
+
+
+def test_vehicle_reference_cq_fixture_conforms_to_vehicle_shapes():
+    data = cq_runner.load_benchmark_graph(data=cq_runner.vehicle_fixture_paths(REPO_ROOT))
+    shapes = Graph().parse(REPO_ROOT / "shapes" / "vehicle_reference_shapes.ttl")
+
+    conforms, _, report = validate(
+        data_graph=data,
+        shacl_graph=shapes,
+        inference="none",
+        advanced=True,
+    )
+    assert conforms, report
 
 
 def test_interop_export_and_negative_fixtures_validate_with_pyshacl(tmp_path):

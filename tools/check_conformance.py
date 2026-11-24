@@ -60,12 +60,14 @@ CORE = Namespace("https://damminhtien.github.io/ontology-research/ontology/core#
 IDENTITY = Namespace("https://damminhtien.github.io/ontology-research/ontology/middle/identity#")
 ASSERTION = Namespace("https://damminhtien.github.io/ontology-research/ontology/middle/assertion#")
 TRACKING = Namespace("https://damminhtien.github.io/ontology-research/ontology/domain/tracking#")
+VEHICLE = Namespace("https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#")
 EX = Namespace("urn:ontology-research:conformance:")
 SHACL_GROUP_NAMES = (
     "core_shapes.ttl",
     "identity_shapes.ttl",
     "domain_shapes.ttl",
     "assertion_shapes.ttl",
+    "vehicle_reference_shapes.ttl",
 )
 
 
@@ -304,6 +306,8 @@ def _bad_fixture(shape_name: str) -> Graph:
         graph.add((bad, RDF.type, TRACKING.Track))
     elif shape_name == "assertion_shapes.ttl":
         graph.add((bad, RDF.type, ASSERTION.Assertion))
+    elif shape_name == "vehicle_reference_shapes.ttl":
+        graph.add((bad, RDF.type, VEHICLE.TechnicalSpecification))
     else:
         raise ValueError(f"unknown SHACL shape group {shape_name}")
     materialize_type_closure(graph)
@@ -311,7 +315,7 @@ def _bad_fixture(shape_name: str) -> Graph:
 
 
 def _shacl_group_paths() -> tuple[Path, ...]:
-    """Return the four canonical SHACL contract groups used by conformance."""
+    """Return canonical and Vehicle Reference SHACL contracts used by conformance."""
     return tuple(REPO_ROOT / "shapes" / name for name in SHACL_GROUP_NAMES)
 
 
@@ -343,7 +347,14 @@ def _shacl_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
     canonical_fixture_dir = tmp / "canonical-export-fixture"
     canonical_fixture_dir.mkdir()
     positive = _canonical_export_data(canonical_fixture_dir)
-    cases: list[tuple[str, Graph, bool]] = [("seed", positive, True)]
+    vehicle_reference = cq_runner.load_benchmark_graph(
+        data=cq_runner.vehicle_fixture_paths(REPO_ROOT)
+    )
+    materialize_type_closure(vehicle_reference)
+    cases: list[tuple[str, Graph, bool]] = [
+        ("seed", positive, True),
+        ("vehicle_reference_shapes.ttl", vehicle_reference, True),
+    ]
     for shape_path in shape_paths:
         cases.append((shape_path.name, _bad_fixture(shape_path.name), False))
     for index, (case_name, graph, expected) in enumerate(cases):
@@ -364,7 +375,7 @@ def _shacl_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
                     f"SHACL conformance mismatch for {case_name} vs {shape_path.name}: "
                     f"pySHACL={conforms}, Jena={jena_value}, expected={expected}"
                 )
-    print("pySHACL and Jena agree on canonical-v1 export and four invalid fixtures.")
+    print("pySHACL and Jena agree on canonical-v1 and Vehicle Reference SHACL fixtures.")
 
 
 def _interop_export_graph(tmp: Path) -> Graph:
