@@ -105,7 +105,7 @@ def _http_get_bytes(url: str, timeout: float) -> bytes:
         url,
         headers={
             "User-Agent": "ontology-research/0.1 (vehicle reference adapter)",
-            "Accept": "application/sparql-results+json",
+            "Accept": "application/sparql-results+json, application/json;q=0.9",
         },
     )
     try:
@@ -128,13 +128,13 @@ def _http_get_bytes(url: str, timeout: float) -> bytes:
         if exc.code == 429 and retry_after is None:
             retry_after = 60.0
         raise WikidataVehicleError(
-            f"SPARQL endpoint returned HTTP {exc.code}: {exc.reason}",
+            f"Wikidata endpoint returned HTTP {exc.code}: {exc.reason}",
             retry_after_seconds=retry_after,
         ) from exc
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise WikidataVehicleError(f"Wikidata SPARQL endpoint is unreachable: {exc}") from exc
+        raise WikidataVehicleError(f"Wikidata endpoint is unreachable: {exc}") from exc
     if not content:
-        raise WikidataVehicleError("Wikidata SPARQL endpoint returned an empty payload")
+        raise WikidataVehicleError("Wikidata endpoint returned an empty payload")
     return content
 
 

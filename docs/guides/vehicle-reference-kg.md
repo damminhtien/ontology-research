@@ -172,6 +172,42 @@ The CLI requires both source manifests before it can publish mappings. Offline
 fixtures exercise candidate generation, ambiguity, unresolved records and
 snapshot replay without network access.
 
+## Technical specifications
+
+Add source-reported quantities for a bounded set of Wikidata vehicle models:
+
+```bash
+make vehicle-reference-specs \
+  REFERENCE_SPEC_ARGS='--max-models 25'
+```
+
+Select an explicit sample with repeated `--model-qid QID` arguments. The command
+queries only models already present in the latest Wikidata snapshot, archives
+the raw [Wikidata Action API response](https://www.mediawiki.org/wiki/API:Presenting_Wikidata_knowledge),
+then merges typed assertion records into that source-scoped snapshot.
+`--from-raw` replays the latest archived specification response without network
+access. The default batch is 25 models; the hard cap is 50 per request. When
+passing explicit QIDs, set `--max-models` to at least the selected count.
+
+The initial property set is intentionally small:
+
+| Kind | Wikidata property |
+| --- | --- |
+| Length | [P2043](https://www.wikidata.org/wiki/Property:P2043) |
+| Height | [P2048](https://www.wikidata.org/wiki/Property:P2048) |
+| Width | [P2049](https://www.wikidata.org/wiki/Property:P2049) |
+| Wingspan | [P2050](https://www.wikidata.org/wiki/Property:P2050) |
+| Speed | [P2052](https://www.wikidata.org/wiki/Property:P2052) |
+| Mass | [P2067](https://www.wikidata.org/wiki/Property:P2067) |
+
+Each statement becomes a model-to-specification link plus kind and quantity
+assertions, with a unit assertion when Wikidata reports a unit. The source
+amount and unit are kept as reported; statement IRI, rank, quantity bounds and
+statement qualifiers remain available as provenance. Values with different
+units or qualifiers are not collapsed into a single normalized number. The
+adapter reports source claims; it does not establish that Wikidata claims are
+authoritative measurements.
+
 ## Query API and PostgreSQL projection
 
 When PostgreSQL is configured, project the latest normalized snapshots into its

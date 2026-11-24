@@ -132,7 +132,10 @@ các entity đó với Reference KG bằng assertion có bằng chứng.
 
 **Trạng thái ngày 2026-11-24:** Giai đoạn 0–2 đã hoàn tất. Maritime và
 aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đã
-được nạp từ ITU. Ba snapshot đã được chiếu vào PostgreSQL; API exact lookup
+được nạp từ ITU. Wikidata còn có 18 quantity statements thuộc 6 aircraft
+models, đã được normalize cùng unit, statement locator và qualifiers. Ba source
+snapshots đã chiếu vào PostgreSQL tổng cộng 2.583 records; status hiện báo
+projection pending 0 và crosswalk stale 0. API exact lookup và specifications
 đã smoke-test kèm provenance. Bước 5–6 có code và kiểm tra cục bộ; bước 7 có
 đường enrichment và fixture nhưng chưa xác minh trên feed OSINT production.
 Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
@@ -343,6 +346,12 @@ Files dự kiến: `foundry/reference_sources/wikidata_vehicles.py`,
 types và design classes, tách classification khỏi model, và mọi quan hệ có
 source attribution.
 
+**Implementation update (2026-11-24):** reference root hiện có 500 Wikidata
+ship-type concepts và 500 ship design classes, cùng 109 ITU AIS concepts.
+Crosswalk AIS-to-Wikidata tạo 21 candidate có provenance và tất cả vẫn chờ
+human review. Bộ specification vừa nạp ở Bước 4 chỉ có aircraft models;
+maritime technical specifications vẫn cần nguồn và dữ liệu riêng.
+
 ##### Bước 4 — Xây Aviation Reference KG
 
 Nạp aircraft family, model và manufacturer từ Wikidata trước; bổ sung ICAO
@@ -362,6 +371,16 @@ Giữ riêng các khái niệm sau:
 
 **Hoàn thành khi:** tra từ type designator hoặc model name trả về model
 candidates, family, manufacturer và độ chắc chắn của từng mapping.
+
+**Implementation update (2026-11-24):** `foundry/reference_sources/wikidata_vehicle_specs.py`
+và `tools/build_vehicle_specifications.py` dùng Wikidata Action API để fetch
+bounded claims; mặc định tối đa 25, giới hạn 50 model mỗi request. Sáu property
+quantity về length, height, width, wingspan, speed và mass được giữ dưới dạng
+assertions có amount, unit, statement ID, rank, bounds, qualifiers và raw
+response replay. Lần ingest live đầu tiên lấy 50 model từ snapshot hiện tại,
+nhận 18 statements thuộc 6 model. Đây là claims do Wikidata báo cáo, chưa phải
+engineering measurements đã được xác minh độc lập. ICAO DOC 8643 vẫn chờ export
+được cấp quyền.
 
 ##### Bước 5 — Entity và Model Resolution
 
@@ -444,6 +463,11 @@ và idempotent theo snapshot ID/hash. API ở `foundry/console/api/reference.py`
 phục vụ type, model, variants, specifications, exact scheme/code, evidence và
 crosswalks dưới `/api/v1/reference`. Provenance fields theo source scope hiện
 có; model variants chỉ trả khi có quan hệ `vehicle:variantOf` tường minh.
+
+Smoke test mới dùng HTTP `TestClient` với PostgreSQL adapter đã project:
+`GET /api/v1/reference/models/Q1034995/specifications` trả HTTP 200 và 9
+assertion rows; ba value assertions có amount, unit IRI, Wikidata source và
+statement evidence locator.
 
 Kiểm tra semantics tiếp tục qua bộ competency queries RDF/Oxigraph hiện có;
 API không chạy SPARQL trên từng request. Offline tests bao phủ query/service/API
@@ -574,17 +598,23 @@ agreed cadence.
 The live default reference root contains an ITU M.1371-6 snapshot with 109
 concepts and a Wikidata snapshot with 500 ship-type concepts, 500 ship design
 classes, 500 aircraft families, 500 aircraft models and 255 manufacturers.
-The Wikidata snapshot contains 2,255 records (500 concepts and 1,755 entities)
-from archived raw pages at their recorded retrieval times. Ship-class and
-aircraft-model records are now present, within the bounded 500-record cap for
-each taxonomy. The `--allow-partial-raw` path remains available for recovery;
-Wikidata refreshes merge by stable source key so refreshing one builder does
-not erase another taxonomy.
+The Wikidata snapshot contains 2,327 records (500 concepts, 1,755 entities and
+72 assertions) from archived raw pages and a bounded claims response at their
+recorded retrieval times. Ship-class and aircraft-model records are present,
+within the bounded 500-record cap for each taxonomy. The `--allow-partial-raw`
+path remains available for recovery; Wikidata refreshes merge by stable source
+key so refreshing one builder does not erase another taxonomy.
+
+The first bounded Wikidata Action API specification batch covered 50 models
+already in the snapshot. It normalized 18 quantity statements across 6 models
+into 72 assertions and archived the response for offline replay. Values retain
+their source units and statement locators; they are source claims, not
+independently verified specifications.
 
 The check-only gate passed. PostgreSQL migration 004 and projection were
 applied to the local `ontology_research` database: ITU, Wikidata and the
-resolution snapshot now project 2,511 records (609 concepts, 1,755 entities
-and 147 crosswalk assertions), with no pending projection. HTTP smoke tests
+resolution snapshot now project 2,583 records (609 concepts, 1,755 entities
+and 219 assertions), with no pending projection. HTTP smoke tests
 returned status 200 for a Wikidata ship-type code, an aircraft-model QID and
 AIS code 80, with source attribution. A further exact lookup for AIS code 76
 returned seven candidate links to Wikidata ship-type concepts. The console
@@ -594,11 +624,15 @@ PostgreSQL adapter; without it, the API selects the in-memory adapter.
 An early WDQS query received HTTP 429 with a one-request-per-minute limit. The
 adapter now spaces live requests by at least one minute and honors
 `Retry-After`. Subsequent maritime and aviation refreshes each archived two
-pages and completed successfully. A previous bounded refresh was interrupted
-after 6m35s and remains in the append-only refresh history. ICAO designators,
+pages and completed successfully. A specifications request to WDQS also
+received HTTP 429 and was stopped during its server-directed retry wait without
+publishing a snapshot. The specifications adapter now uses the Wikidata
+Action API; its bounded live batch completed with zero retries. A previous
+bounded refresh was interrupted after 6m35s and remains in the append-only
+refresh history. The 21 AIS-to-Wikidata candidates were refreshed against the
+new Wikidata snapshot; none are stale or accepted mappings. ICAO designators,
 independent gold data and representative production/API benchmarks remain
-outstanding. The current AIS-to-Wikidata review queue contains 21 candidates;
-all require human review and none are accepted mappings. A local synthetic
+outstanding. A local synthetic
 PostgreSQL adapter probe measured p95 4.122 ms
 at 100K rows (51 runs, 10 warm-ups); the separate 100K in-process lookup p95
 was 2.447 ms. Neither result measures HTTP/API latency or current source-row
