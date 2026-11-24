@@ -537,6 +537,34 @@ Sau khi chứng minh semantic correctness:
 
 Chưa cần Kafka hoặc distributed graph cluster ở giai đoạn này.
 
+**Implementation update (2026-11-24):** normalized snapshots remain immutable and
+idempotent by source version and content hash. `tools/refresh_vehicle_reference.py`
+wraps the existing maritime/aviation builders and records start, success,
+failure or interrupted attempts under the external reference root without
+logging source payloads or arguments. `tools/diff_vehicle_reference.py` reports
+added, removed and changed stable record keys with hashes. The project command
+now validates snapshot provenance and candidate source/target links, runs all
+51 RDFLib CQs, SHACL fixtures and the dependency DAG before migration or
+projection. `--check-only` performs this preflight without connecting to
+PostgreSQL. Each source projection still promotes in its own idempotent
+transaction and writes an ontology-hash receipt. The status CLI reports source
+freshness against a caller-provided threshold, refresh failures, stale
+crosswalks, pending projections and ontology changes since the latest receipt.
+Refresh remains operator-invoked; no source schedule is configured without an
+agreed cadence.
+
+The live default reference root currently contains one ITU M.1371-6 snapshot
+with 109 concepts. The check-only gate passed, and the first-snapshot diff
+reports 109 concepts added. Status correctly reports the source projection as
+pending because this turn did not write to PostgreSQL. A bounded Wikidata
+maritime refresh was interrupted after 6m35s without returning a response; the
+wrapper recorded the failure and no new raw page or normalized snapshot was
+published. Offline replay found no complete archived ship-type/ship-class
+batch. Aviation ingestion and PostgreSQL promotion therefore remain
+unverified. The 100K local lookup benchmark is recorded in Phase 8; no 1M or
+production database/API scale result is claimed without representative data
+and demand.
+
 ---
 
 ## 4. KPI cấp architecture

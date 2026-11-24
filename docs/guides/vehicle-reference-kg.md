@@ -175,6 +175,61 @@ provenance policy already used by the OSINT API. RDF/Oxigraph competency query
 checks remain the semantic interoperability gate; the reference API does not
 run SPARQL per request.
 
+## Refresh, diff and publication checks
+
+Refresh one domain through the tracked wrapper. It forwards arguments to the
+existing source builder and records start/finish status under
+`<reference-root>/refresh/attempts.jsonl`; source payloads and arguments are not
+copied to the log.
+
+```bash
+make vehicle-reference-refresh \
+  REFERENCE_REFRESH_ARGS='--builder maritime -- --source all --max-records 500'
+make vehicle-reference-refresh \
+  REFERENCE_REFRESH_ARGS='--builder aviation -- --source wikidata --max-records 500'
+```
+
+The builders keep raw bytes and normalized, source-scoped snapshots with
+source versions and hashes. Repeating identical normalized input reuses its
+snapshot. To inspect added, removed and changed stable record keys between the
+previous and current snapshot:
+
+```bash
+make vehicle-reference-diff REFERENCE_DIFF_ARGS='--source-id wikidata'
+```
+
+The JSON diff reports record keys and hashes, without copying source values.
+For freshness, refresh outcomes, crosswalk input drift and ontology fingerprints:
+
+```bash
+make vehicle-reference-status REFERENCE_STATUS_ARGS='--max-age-hours 720'
+```
+
+No universal refresh cadence is assumed; pass a threshold that matches the
+source's update schedule. Failure counts cover refreshes run through the
+wrapper. Crosswalk drift compares source and model records with the previous
+normalized snapshots and reports if any taxonomy/model input was refreshed
+after the crosswalk snapshot. The status report also compares each latest
+normalized snapshot with the projection receipt to surface a pending or stale
+read model.
+Ontology fingerprints are compared with the latest projection receipt.
+Refresh commands are operator-invoked; no recurring schedule is configured
+until each source has an agreed update cadence.
+
+Before a PostgreSQL write, run the standalone publication gate:
+
+```bash
+make vehicle-reference-check
+```
+
+It verifies normalized record metadata and evidence locators, crosswalk source
+and target links, all 51 RDFLib CQs, SHACL fixtures and the dependency DAG. The
+project command runs the same gate before migrating or writing to PostgreSQL;
+each source snapshot replacement remains atomic and idempotent in its own
+transaction. Projection receipts record the ontology module hashes used for
+the gate. A multi-source run promotes sources sequentially, each in its own
+transaction.
+
 ## Individual-vehicle enrichment
 
 `openwaters-vessels-vn-scs` maps `properties.type` from `kind=vessel` records

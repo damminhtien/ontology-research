@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -14,7 +16,19 @@ if REPO_ROOT.as_posix() not in sys.path:
 
 from foundry.postgres import PostgresDatabase
 from foundry.postgres_reference import PostgresVehicleReferenceReadModel
-from foundry.reference import default_reference_root, read_reference_snapshot
+from foundry.reference import ReferenceSnapshot, default_reference_root, read_reference_snapshot
+from foundry.reference_monitoring import append_projection_receipt
+from foundry.reference_validation import validate_reference_snapshot_batch
+from tools.cq_runner import run_competency_queries
+
+
+def _publication_preflight(snapshots: Sequence[ReferenceSnapshot]) -> None:
+    """Validate the loaded batch and repository semantics before database writes."""
+    validate_reference_snapshot_batch(snapshots)
+    failed = [result["id"] for result in run_competency_queries() if not result["passed"]]
+    if failed:
+        raise ValueError(f"competency-query regression failed: {', '.join(failed)}")
+    subprocess.run(["make", "validate", "dag"], cwd=REPO_ROOT, check=True)
 
 
 def _available_sources(root: Path) -> tuple[str, ...]:
@@ -42,12 +56,17 @@ def main() -> int:
         help="project one source (repeatable); default discovers all reference manifests",
     )
     parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="run snapshot, CQ, SHACL and DAG preflight without connecting to PostgreSQL",
+    )
+    parser.add_argument(
         "--database-url",
         default=os.environ.get("FOUNDRY_DATABASE_URL"),
         help="PostgreSQL DSN; defaults to FOUNDRY_DATABASE_URL",
     )
     args = parser.parse_args()
-    if not args.database_url:
+    if not args.check_only and not args.database_url:
         parser.error("--database-url or FOUNDRY_DATABASE_URL is required")
 
     root = args.root.expanduser().resolve()
@@ -60,6 +79,17 @@ def main() -> int:
         print(f"No normalized reference snapshots found under {root}; nothing promoted")
         return 0
 
+    try:
+        _publication_preflight(snapshots)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(f"publication preflight failed: {exc}")
+    print(
+        "Preflight passed: normalized provenance, candidate crosswalks, "
+        "51 competency queries, SHACL and dependency DAG."
+    )
+    if args.check_only:
+        return 0
+
     database = PostgresDatabase(args.database_url)
     database.migrate()
     read_model = PostgresVehicleReferenceReadModel(database)
@@ -68,6 +98,10 @@ def main() -> int:
         promoted = read_model.replace_snapshot(snapshot)
         changed += int(promoted)
         state = "promoted" if promoted else "already current"
+        try:
+            append_projection_receipt(root, snapshot, state)
+        except OSError as exc:
+            print(f"warning: projection receipt could not be recorded: {exc}", file=sys.stderr)
         print(
             f"{state}: {snapshot.info.source_id} snapshot={snapshot.info.id} "
             f"records={sum(snapshot.info.rows.values())}"
