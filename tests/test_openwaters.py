@@ -12,6 +12,7 @@ from foundry.ingestion import IngestionPipeline
 from foundry.openwaters import map_openwaters_vessel_record
 from foundry.osint_consolidation import ingest_position
 from foundry.projector import replay_log
+from foundry.reference_sources.ais_types import AIS_SCHEME_ID
 
 
 def _row(**property_overrides):
@@ -54,6 +55,11 @@ def test_openwaters_mapper_keeps_per_position_vessel_name_and_flag():
     assert measurements["reported_name"] == "NAM THINH 26"
     assert measurements["country_code"] == "VN"
     assert measurements["imo"] == "9876543"
+    assert len(position.reported_classifications) == 1
+    signal = position.reported_classifications[0]
+    assert signal.field == "ship_type"
+    assert signal.scheme_id == AIS_SCHEME_ID
+    assert signal.code == "70"
 
 
 def test_openwaters_mapper_skips_non_vessels_invalid_ids_and_outside_points():
@@ -65,6 +71,14 @@ def test_openwaters_mapper_skips_non_vessels_invalid_ids_and_outside_points():
     outside = _row()
     outside["raw_record"]["geometry"]["coordinates"] = [130.0, 10.8]
     assert map_openwaters_vessel_record(outside) is None
+
+
+def test_openwaters_type_codes_use_the_itu_code_form_without_guessing():
+    for raw_type, expected in ((1, "01"), (0, "0"), ("tanker", None), (100, None)):
+        position = map_openwaters_vessel_record(_row(type=raw_type))
+        assert position is not None
+        codes = [signal.code for signal in position.reported_classifications]
+        assert codes == ([expected] if expected is not None else [])
 
 
 def test_ingested_vessel_point_retains_time_specific_identity_evidence(tmp_path):
@@ -79,14 +93,33 @@ def test_ingested_vessel_point_retains_time_specific_identity_evidence(tmp_path)
     position = map_openwaters_vessel_record(_row())
     assert position is not None
 
-    entity, assertion = ingest_position(pipeline, position)
+    result = ingest_position(pipeline, position)
 
-    assert entity.accepted and assertion.accepted
-    assert identity.identity(entity.canonical_id)[2]["openwaters-vessel-key"] == {
+    assert result.entity.accepted and result.location_assertion.accepted
+    assert len(result.classification_assertions) == 1
+    classification = result.classification_assertions[0]
+    assert classification.accepted
+    assert identity.identity(result.entity.canonical_id)[2]["openwaters-vessel-key"] == {
         position.external_id
     }
-    evidence = log.read_all()[-1].payload["evidence"][0]
-    assert evidence["reported_identity"] == {
+    classification_event = log.read_all()[-1]
+    assert classification_event.payload["predicate_iri"].endswith("reportedClassificationCode")
+    assert classification_event.payload["object"]["kind"] == "literal"
+    assert classification_event.payload["object"]["value"] == "70"
+    assert classification_event.payload["valid_from"] == position.observed_at
+    evidence = classification_event.payload["evidence"][0]
+    assert evidence["reported_classifications"] == [
+        {"field": "ship_type", "scheme_id": AIS_SCHEME_ID, "code": "70"}
+    ]
+    location_evidence = log.read_all()[-2].payload["evidence"][0]
+    assert "reported_classifications" not in location_evidence
+    assert location_evidence["reported_identity"]["ship_type"] == "70"
+
+    replayed = ingest_position(pipeline, position)
+    assert replayed.location_assertion.replayed
+    assert replayed.classification_assertions[0].replayed
+
+    assert location_evidence["reported_identity"] == {
         "reported_name": "NAM THINH 26",
         "country_code": "VN",
         "callsign": "XVAB2",
@@ -107,6 +140,29 @@ def test_ingested_vessel_point_retains_time_specific_identity_evidence(tmp_path)
             "source_id": "urn:source:openwaters-vessels-vn-scs",
         }
     ]
+
+
+def test_position_ingest_does_not_invent_missing_ship_type_scheme(tmp_path):
+    log = EventLog(tmp_path / "missing-classification.jsonl")
+    pipeline = IngestionPipeline(
+        identity=IdentityService(),
+        log=log,
+        ontology_path=CORE_ONTOLOGY,
+        shapes_path=SHAPES_FILE,
+    )
+    position = map_openwaters_vessel_record(_row(type=None))
+    assert position is not None
+    assert position.reported_classifications == ()
+
+    result = ingest_position(pipeline, position)
+
+    assert result.location_assertion.accepted
+    assert result.classification_assertions == ()
+    assert all(
+        not event.payload.get("predicate_iri", "").endswith("reportedClassificationCode")
+        for event in log.read_all()
+        if event.event_type == "AssertionMade"
+    )
 
 
 def test_composite_vessel_key_resolves_even_when_names_are_ambiguous(tmp_path):

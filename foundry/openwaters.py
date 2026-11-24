@@ -7,7 +7,12 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from foundry.osint_sources import VIETNAM_SCS, PositionRecord
+from foundry.osint_sources import (
+    VIETNAM_SCS,
+    PositionRecord,
+    VehicleClassificationSignal,
+)
+from foundry.reference_sources.ais_types import AIS_SCHEME_ID
 from foundry.source_adapters import source_record_hash
 
 OPENWATERS_VESSEL_SOURCE = "openwaters-vessels-vn-scs"
@@ -49,6 +54,8 @@ def map_openwaters_vessel_record(record: dict[str, Any]) -> PositionRecord | Non
     country_code = _text(properties.get("flag"))
     imo = _seven_digit_identifier(properties.get("imo"))
     callsign = _text(properties.get("callsign"))
+    ship_type = _text(properties.get("type"))
+    ais_type_code = _ais_ship_type_code(properties.get("type"))
     identity_seed = f"imo:{imo}" if imo else f"name:{(reported_name or '').casefold()}"
     identity_suffix = hashlib.sha256(identity_seed.encode("utf-8")).hexdigest()[:12]
     identity_key = f"{mmsi}:{identity_suffix}"
@@ -65,7 +72,7 @@ def map_openwaters_vessel_record(record: dict[str, Any]) -> PositionRecord | Non
         ("country_code", country_code),
         ("imo", imo),
         ("callsign", callsign),
-        ("ship_type", _text(properties.get("type"))),
+        ("ship_type", ship_type),
     ):
         if value:
             measurements.append({"name": name, "value": value})
@@ -101,6 +108,11 @@ def map_openwaters_vessel_record(record: dict[str, Any]) -> PositionRecord | Non
             }
         ),
         measurements=tuple(measurements),
+        reported_classifications=(
+            (VehicleClassificationSignal("ship_type", AIS_SCHEME_ID, ais_type_code),)
+            if ais_type_code is not None
+            else ()
+        ),
     )
 
 
@@ -130,6 +142,17 @@ def _text(value: object) -> str | None:
         return None
     text = str(value).strip()
     return text[:200] if text else None
+
+
+def _ais_ship_type_code(value: object) -> str | None:
+    """Canonicalize a numeric ITU ship-type code without guessing invalid input."""
+    text = _text(value)
+    if text is None or not text.isascii() or not text.isdigit():
+        return None
+    number = int(text)
+    if number > 99:
+        return None
+    return "0" if number == 0 else f"{number:02d}"
 
 
 def _parse_instant(value: object) -> datetime | None:

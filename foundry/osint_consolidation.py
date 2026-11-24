@@ -38,6 +38,10 @@ from foundry.source_adapters import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+VEHICLE_REPORTED_CLASSIFICATION_CODE = (
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#"
+    "reportedClassificationCode"
+)
 AIRCRAFT_SOURCE_IDS = frozenset({"opensky", "adsb-lol", "adsb-fi"})
 LEGACY_NAMESPACE_BY_AIRCRAFT_SOURCE = {
     "opensky": "opensky-icao24",
@@ -95,9 +99,21 @@ class ConsolidationResult:
         }
 
 
-def ingest_position(
-    pipeline: IngestionPipeline, position: PositionRecord
-) -> tuple[IngestResult, IngestResult]:
+@dataclass(frozen=True)
+class PositionIngestResult:
+    """Receipts for one vehicle position and its optional type assertions."""
+
+    entity: IngestResult
+    location_assertion: IngestResult
+    classification_assertions: tuple[IngestResult, ...] = ()
+
+    def __iter__(self) -> Iterator[IngestResult]:
+        """Retain two-value unpacking for existing position ingestion callers."""
+        yield self.entity
+        yield self.location_assertion
+
+
+def ingest_position(pipeline: IngestionPipeline, position: PositionRecord) -> PositionIngestResult:
     """Resolve one source position and append it against its canonical entity."""
     entity = pipeline.ingest_entity(
         name=position.entity_name,
@@ -134,7 +150,43 @@ def ingest_position(
             f"{position.source_id} position {position.position_record_id} rejected: "
             f"{assertion.reason}"
         )
-    return entity, assertion
+
+    classification_assertions = []
+    for signal in position.reported_classifications:
+        classification = pipeline.ingest_assertion(
+            subject_id=entity.canonical_id,
+            predicate_iri=VEHICLE_REPORTED_CLASSIFICATION_CODE,
+            object_kind="literal",
+            object_value=signal.code,
+            valid_from=position.observed_at,
+            valid_until=position.valid_until,
+            source_ids=[position.source_id],
+            evidence=[
+                {
+                    "source_id": position.source_id,
+                    "locator": position.locator,
+                    "reported_classifications": [
+                        {
+                            "field": signal.field,
+                            "scheme_id": signal.scheme_id,
+                            "code": signal.code,
+                        }
+                    ],
+                }
+            ],
+            evidence_quality="unknown",
+            idempotency_key=(
+                f"osint-classification:{position.source_id}:{position.position_record_id}:"
+                f"{signal.field}:{signal.scheme_id}:{signal.code}"
+            ),
+        )
+        if not classification.accepted:
+            raise SourceAdapterError(
+                f"{position.source_id} classification {signal.field}={signal.code!r} rejected: "
+                f"{classification.reason}"
+            )
+        classification_assertions.append(classification)
+    return PositionIngestResult(entity, assertion, tuple(classification_assertions))
 
 
 def _reported_identity(measurements: tuple[dict[str, object], ...]) -> dict[str, str]:
@@ -233,12 +285,21 @@ def consolidate_crawl_data(
                 mapper = _aircraft_mapper(source_id)
                 for position in mapper.map(raw):
                     counters["mapped_positions"] += 1
-                    entity, assertion = ingest_position(pipeline, position)
+                    position_result = ingest_position(pipeline, position)
+                    entity = position_result.entity
                     counters["entity_records_linked"] += 1
                     counters["entities_created"] += int(entity.is_new)
                     counters["identities_reused"] += int(not entity.is_new)
-                    counters["assertions_written"] += int(not assertion.replayed)
-                    counters["deduplicated_records"] += int(assertion.replayed)
+                    all_assertions = (
+                        position_result.location_assertion,
+                        *position_result.classification_assertions,
+                    )
+                    counters["assertions_written"] += sum(
+                        not item.replayed for item in all_assertions
+                    )
+                    counters["deduplicated_records"] += sum(
+                        item.replayed for item in all_assertions
+                    )
                     mapped_positions += 1
 
     event_counts: Counter[str] = Counter()

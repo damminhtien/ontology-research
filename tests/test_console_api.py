@@ -53,10 +53,14 @@ class TestOntologyEndpoints:
         } <= classes.keys()
         properties = model["properties"]
         property_iris = {prop["iri"] for prop in properties}
-        assert len(properties) == 114
+        assert len(properties) == 115
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
+            in property_iris
+        )
+        assert (
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode"
             in property_iris
         )
         assert {

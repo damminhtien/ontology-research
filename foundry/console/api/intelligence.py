@@ -18,6 +18,10 @@ from foundry.console.api.projection import (
     _visible_assertion,
 )
 from foundry.console.api.provenance_access import ProvenanceScope, provenance_scope
+from foundry.console.api.reference import (
+    reference_query_service,
+    visible_reference_provenance,
+)
 from foundry.events import EventLog
 from foundry.identity import DEFAULT_IDENTIFIER_POLICIES, IdentityService, SourceRecordIdentity
 from foundry.merge import rebuild_identity
@@ -31,6 +35,7 @@ from foundry.query_service import (
 )
 from foundry.readmodel import ReadModelStore
 from foundry.storage import identity_service_for_log
+from foundry.vehicle_enrichment import vehicle_reference_enrichment
 
 router = APIRouter(prefix="/v1", tags=["OSINT intelligence"])
 
@@ -245,6 +250,42 @@ def get_entity(
         "entity": _entity_summary(
             _read_model(), _identity_service(), entity_id, timeout_ms=timeout_ms
         )
+    }
+
+
+@router.get("/entities/{entity_id}/vehicle-reference")
+def get_entity_vehicle_reference(
+    entity_id: str,
+    scope: Annotated[ProvenanceScope, Depends(provenance_scope)],
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    timeout_ms: Annotated[int, Query(ge=10, le=5_000)] = DEFAULT_TIMEOUT_MS,
+) -> dict:
+    """Join one vehicle's source-declared type signals to reference data."""
+    model = _read_model()
+    _ensure_entity(model, entity_id)
+    try:
+        page = _query_service().entity_timeline(
+            entity_id,
+            include_superseded=True,
+            limit=limit,
+            offset=offset,
+            timeout_ms=timeout_ms,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    assertions = [_visible_with_counts(item, scope) for item in page.items]
+    enrichment = vehicle_reference_enrichment(assertions, reference_query_service())
+    enrichment = visible_reference_provenance(enrichment, scope)
+    return {
+        "entity_id": entity_id,
+        **enrichment,
+        "total_assertions": page.total,
+        "limit": page.limit,
+        "offset": page.offset,
+        "has_more": page.has_more,
+        "truncated": page.truncated,
     }
 
 

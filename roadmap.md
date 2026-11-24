@@ -171,11 +171,11 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
-| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | Adapter hoàn tất; snapshot chưa có trong local reference root |
+| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | Adapter hoàn tất; local ITU snapshot có 109 AIS concepts; Wikidata snapshot chưa có |
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | Adapter hoàn tất; cần ICAO export được cấp quyền và Wikidata snapshot |
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | Code và offline gates hoàn tất; mappings chờ snapshots đầu vào |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Code hoàn tất; source snapshots chưa được project |
-| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Chờ triển khai |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Code hoàn tất; local ITU snapshot được memory query kiểm tra; PostgreSQL projection chưa xác minh |
+| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code đã có; smoke test API dùng assertion mẫu resolve AIS 70; dữ liệu OSINT production chưa xác minh |
 | 8 | Validation và benchmarking | Quality report và ablation | Chờ triển khai |
 | 9 | Scale và production | Versioned update pipeline | Chờ triển khai |
 
@@ -461,6 +461,19 @@ thời gian.
 
 **Hoàn thành khi:** Entity 360° truy vấn được individual vehicle, loại/model
 tham chiếu, lịch sử operator/owner và evidence.
+
+**Implementation update (2026-11-24):** `PositionRecord` accepts source-declared
+classification signals, ingestion writes each as a separate
+`vehicle:reportedClassificationCode` assertion with valid-time and provenance,
+and `GET /api/v1/entities/{id}/vehicle-reference` performs exact scheme/code
+lookups. The Open Waters mapper declares its documented vessel `type` field in
+the AIS M.1371 scheme and preserves the raw report separately. Unscoped type
+strings remain unresolved; model crosswalks remain candidates. The offline API
+fixtures pass, and a local API smoke test joined a synthetic vehicle assertion
+to the default ITU snapshot (109 concepts), resolving code `70` to “Cargo
+ships, all ships of this type” with no model candidate. The default reference
+root has no Wikidata or ICAO manifests, so model enrichment and a populated
+Entity 360 profile from production OSINT remain unverified.
 
 ##### Bước 8 — Đánh giá giá trị của Reference KG
 

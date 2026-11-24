@@ -61,7 +61,7 @@ def _memory_reference_model() -> MemoryReferenceReadModel:
         return _reference_cache
 
 
-def _reference_query_service() -> QueryService:
+def reference_query_service() -> QueryService:
     """Bind the reference index to the shared, validated QueryService facade."""
     dsn = os.environ.get("FOUNDRY_DATABASE_URL")
     adapter = (
@@ -72,12 +72,12 @@ def _reference_query_service() -> QueryService:
     return QueryService(ReadModel(), adapter)
 
 
-def _visible_provenance(value: object, scope: ProvenanceScope) -> object:
+def visible_reference_provenance(value: object, scope: ProvenanceScope) -> object:
     """Remove source and evidence metadata outside the caller's grant."""
     if isinstance(value, list):
-        return [_visible_provenance(item, scope) for item in value]
+        return [visible_reference_provenance(item, scope) for item in value]
     if isinstance(value, tuple):
-        return [_visible_provenance(item, scope) for item in value]
+        return [visible_reference_provenance(item, scope) for item in value]
     if not isinstance(value, dict):
         return value
     source_id = value.get("source_id")
@@ -92,7 +92,7 @@ def _visible_provenance(value: object, scope: ProvenanceScope) -> object:
         source = result.get(field)
         if isinstance(source, str) and not scope.allows(source):
             result.pop(field, None)
-    return {key: _visible_provenance(item, scope) for key, item in result.items()}
+    return {key: visible_reference_provenance(item, scope) for key, item in result.items()}
 
 
 _PROVENANCE_FIELDS = frozenset(
@@ -115,7 +115,7 @@ def _query_error(exc: ValueError) -> HTTPException:
 
 def _page_body(page, key: str, scope: ProvenanceScope) -> dict:
     return {
-        key: [_visible_provenance(item, scope) for item in page.items],
+        key: [visible_reference_provenance(item, scope) for item in page.items],
         "total": page.total,
         "limit": page.limit,
         "offset": page.offset,
@@ -135,7 +135,7 @@ def get_vehicle_types(
 ) -> dict:
     """List classification concepts or find an exact code in one scheme."""
     try:
-        page = _reference_query_service().vehicle_types(
+        page = reference_query_service().vehicle_types(
             scheme_id=scheme_id,
             code=code,
             limit=limit,
@@ -157,12 +157,12 @@ def get_vehicle_identifier(
     """Resolve one code without looking for equal strings in other schemes."""
     scheme_id = _SCHEME_ALIASES.get(scheme, scheme)
     try:
-        result = _reference_query_service().vehicle_identifier(
+        result = reference_query_service().vehicle_identifier(
             scheme_id, code, timeout_ms=timeout_ms
         )
     except ValueError as exc:
         raise _query_error(exc) from exc
-    return _visible_provenance(result, scope)
+    return visible_reference_provenance(result, scope)
 
 
 @router.get("/identifiers")
@@ -174,12 +174,12 @@ def get_vehicle_identifier_by_scheme_id(
 ) -> dict:
     """Look up a code when its full IRI scheme is not a path-safe slug."""
     try:
-        result = _reference_query_service().vehicle_identifier(
+        result = reference_query_service().vehicle_identifier(
             scheme_id, code, timeout_ms=timeout_ms
         )
     except ValueError as exc:
         raise _query_error(exc) from exc
-    return _visible_provenance(result, scope)
+    return visible_reference_provenance(result, scope)
 
 
 @router.get("/models/{model_id}")
@@ -190,12 +190,12 @@ def get_vehicle_model(
 ) -> dict:
     """Return one reference model, its source records, identifiers and relations."""
     try:
-        model = _reference_query_service().vehicle_model(model_id, timeout_ms=timeout_ms)
+        model = reference_query_service().vehicle_model(model_id, timeout_ms=timeout_ms)
     except ValueError as exc:
         raise _query_error(exc) from exc
     if model is None:
         raise HTTPException(status_code=404, detail=f"unknown vehicle model {model_id}")
-    return {"model": _visible_provenance(model, scope)}
+    return {"model": visible_reference_provenance(model, scope)}
 
 
 @router.get("/models/{model_id}/variants")
@@ -208,7 +208,7 @@ def get_vehicle_model_variants(
 ) -> dict:
     """List variants only where the source asserts a direct variant relation."""
     try:
-        page = _reference_query_service().vehicle_model_variants(
+        page = reference_query_service().vehicle_model_variants(
             model_id, limit=limit, offset=offset, timeout_ms=timeout_ms
         )
     except ValueError as exc:
@@ -226,7 +226,7 @@ def get_vehicle_model_specifications(
 ) -> dict:
     """List direct model and linked specification assertions with evidence."""
     try:
-        page = _reference_query_service().vehicle_model_specifications(
+        page = reference_query_service().vehicle_model_specifications(
             model_id, limit=limit, offset=offset, timeout_ms=timeout_ms
         )
     except ValueError as exc:
@@ -244,7 +244,7 @@ def get_vehicle_model_evidence(
 ) -> dict:
     """List source records, assertions and crosswalk candidates for a model."""
     try:
-        page = _reference_query_service().vehicle_model_evidence(
+        page = reference_query_service().vehicle_model_evidence(
             model_id, limit=limit, offset=offset, timeout_ms=timeout_ms
         )
     except ValueError as exc:
@@ -262,7 +262,7 @@ def get_vehicle_crosswalks(
 ) -> dict:
     """List reference mappings and their candidate or adjudicated status."""
     try:
-        page = _reference_query_service().vehicle_crosswalks(
+        page = reference_query_service().vehicle_crosswalks(
             status=status,
             limit=limit,
             offset=offset,

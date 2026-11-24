@@ -174,3 +174,43 @@ assertion `(subject, predicate)` pairs. Read endpoints use the source-scoped
 provenance policy already used by the OSINT API. RDF/Oxigraph competency query
 checks remain the semantic interoperability gate; the reference API does not
 run SPARQL per request.
+
+## Individual-vehicle enrichment
+
+`openwaters-vessels-vn-scs` maps `properties.type` from `kind=vessel` records
+to the versioned AIS M.1371 scheme. The [Open Waters API contract](https://openwaters.io/api/ais/)
+defines this property as an ITU ship/cargo type code; other feature kinds are
+filtered before mapping. Numeric codes 1–99 are canonicalized to two digits,
+and code `0` remains `0`. The original value remains in the raw reported
+identity evidence. Invalid values stay as reported metadata and do not create
+a typed classification assertion.
+
+`ingest_position()` stores the typed value as a separate
+`vehicle:reportedClassificationCode` assertion with the position valid-time,
+source and locator. Its evidence carries the field name, scheme IRI and exact
+code. The location assertion keeps the source-reported value independently.
+Other source adapters can supply `VehicleClassificationSignal` only when the
+source contract declares its scheme explicitly.
+
+The Entity Intelligence API joins these assertions to the latest local
+reference projection:
+
+```text
+GET /api/v1/entities/{entity_id}/vehicle-reference?limit=100&offset=0
+```
+
+The response contains `classifications`, directly asserted `hasModel` links in
+`asserted_models`, deduplicated `model_candidates`, `unresolved_count`, and the
+timeline page fields. A classification resolves only by exact scheme IRI and
+code. A crosswalk to a model remains a candidate with `assigned_to_vehicle: false`;
+the endpoint never turns a type code into an individual model assignment.
+Unscoped `ship_type` and `aircraft_type` reports remain unresolved. Provenance
+is filtered by the existing source grant, and owner/operator history remains
+available through `/api/v1/entities/{entity_id}/timeline`.
+
+The default reference root currently contains an ITU AIS snapshot with 109
+concepts, but no Wikidata or ICAO model/designator snapshots. A local API smoke
+test with a synthetic vehicle assertion resolved AIS code `70` to “Cargo ships,
+all ships of this type” and returned no model candidate. This verifies the
+scheme-scoped lookup path; it does not establish production vehicle coverage or
+a populated Entity 360 profile from live OSINT records.

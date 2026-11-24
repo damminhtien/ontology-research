@@ -8,6 +8,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
+from foundry.namespaces import require_absolute_iri
+
 SOURCE_URN_PREFIX = "urn:source:"
 SOURCE_RECORD_URN_PREFIX = "urn:source-record:"
 
@@ -164,6 +166,34 @@ def normalize_evidence(
                     normalized_identity[key] = text[:200]
             if normalized_identity:
                 entry["reported_identity"] = normalized_identity
+        raw_classifications = raw.get("reported_classifications")
+        if raw_classifications is not None:
+            if not isinstance(raw_classifications, (list, tuple)):
+                raise ValueError("reported_classifications must be a list")
+            normalized_classifications = []
+            seen_classifications: set[tuple[str, str, str]] = set()
+            for signal in raw_classifications:
+                if not isinstance(signal, Mapping):
+                    raise ValueError("each reported_classifications item must be an object")
+                field = signal.get("field")
+                scheme_id = signal.get("scheme_id")
+                code = signal.get("code")
+                if not isinstance(field, str) or not field.strip():
+                    raise ValueError("reported classification field must be non-empty")
+                if isinstance(code, bool) or not isinstance(code, (str, int)):
+                    raise ValueError("reported classification code must be a string or integer")
+                normalized_code = str(code).strip()
+                if not normalized_code:
+                    raise ValueError("reported classification code must be non-empty")
+                normalized_scheme = require_absolute_iri(scheme_id, "reported scheme_id")
+                key = (field.strip(), normalized_scheme, normalized_code)
+                if key not in seen_classifications:
+                    normalized_classifications.append(
+                        {"field": key[0], "scheme_id": key[1], "code": key[2]}
+                    )
+                    seen_classifications.add(key)
+            if normalized_classifications:
+                entry["reported_classifications"] = normalized_classifications
         if entry not in entries:
             entries.append(entry)
     if not entries:

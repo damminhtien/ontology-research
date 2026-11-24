@@ -217,7 +217,7 @@ def main() -> int:
     outcomes: Counter[str] = Counter()
     for position in positions:
         try:
-            entity_result, assertion_result = ingest_position(pipeline, position)
+            position_result = ingest_position(pipeline, position)
         except Exception as exc:  # pragma: no cover - command boundary with operator context
             outcomes["errors"] += 1
             print(
@@ -225,11 +225,23 @@ def main() -> int:
                 file=sys.stderr,
             )
             continue
-        outcomes["entities_created"] += int(entity_result.is_new)
+        outcomes["entities_created"] += int(position_result.entity.is_new)
         outcomes["entity_records_linked"] += 1
-        outcomes["assertions_written"] += int(not assertion_result.replayed)
-        outcomes["duplicates"] += int(assertion_result.replayed)
-        outcomes["rejected"] += int(not entity_result.accepted or not assertion_result.accepted)
+        assertions = (
+            position_result.location_assertion,
+            *position_result.classification_assertions,
+        )
+        outcomes["assertions_written"] += sum(not item.replayed for item in assertions)
+        outcomes["classification_assertions_written"] += sum(
+            not item.replayed for item in position_result.classification_assertions
+        )
+        outcomes["duplicates"] += int(position_result.location_assertion.replayed)
+        outcomes["classification_assertions_deduplicated"] += sum(
+            item.replayed for item in position_result.classification_assertions
+        )
+        outcomes["rejected"] += int(
+            not position_result.entity.accepted or any(not item.accepted for item in assertions)
+        )
 
     print("results: " + json.dumps(dict(sorted(outcomes.items())), sort_keys=True))
     dismissed_reviews = _dismiss_resolved_openwaters_reviews(

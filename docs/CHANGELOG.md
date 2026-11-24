@@ -177,6 +177,12 @@ Commit: `4cbf25d`
 
 ## vehicle
 
+### 0.2.0 (2026-11-24T10:22:16Z) - MINOR
+
+Commit: `e1c48e1`
+
+- + [MINOR] reportedClassificationCode: data-property added
+
 ### 0.1.0 (2026-11-24T06:32:26Z) - NONE
 
 Commit: `cc24b54`

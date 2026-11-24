@@ -481,6 +481,25 @@
       "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
       "severity": "MINOR",
       "version": "0.2.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode"
+        }
+      ],
+      "commit": "e1c48e1",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T10:22:16Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "MINOR",
+      "version": "0.2.0"
     }
   ]
 }
