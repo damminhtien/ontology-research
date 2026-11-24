@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 
 from foundry.reference import (
+    WIKIDATA_LICENSE_ID,
+    WIKIDATA_LICENSE_URL,
+    WIKIDATA_SOURCE_ID,
     ReferenceAssertion,
     ReferenceConcept,
     ReferenceEntity,
@@ -23,10 +26,11 @@ from foundry.reference_sources.icao_doc8643 import (
     load_latest_icao_doc8643_from_raw,
     parse_icao_doc8643_records,
 )
-from foundry.reference_sources.raw import read_raw_snapshot
+from foundry.reference_sources.raw import read_raw_snapshot, write_raw_snapshot
 from foundry.reference_sources.wikidata_vehicles import (
     WIKIDATA_P176,
     WIKIDATA_P279,
+    WIKIDATA_SOURCE_VERSION,
     WikidataVehicleError,
     build_vehicle_query,
     collect_wikidata_aviation_records,
@@ -139,6 +143,39 @@ def test_wikidata_aviation_raw_replay_requires_both_taxonomies(tmp_path: Path) -
         )
     with pytest.raises(WikidataVehicleError, match="no complete archived"):
         load_wikidata_aviation_records_from_raw(root=tmp_path)
+
+
+def test_wikidata_aviation_partial_replay_accepts_one_taxonomy(tmp_path: Path) -> None:
+    retrieved_at = "2026-11-24T00:00:00Z"
+    query = build_vehicle_query("aircraft_family", cursor="", limit=10)
+    source_url = "https://query.wikidata.org/sparql?" + urlencode(
+        {"query": query, "format": "json"}
+    )
+    write_raw_snapshot(
+        _sparql_json(
+            [
+                {
+                    "item": _binding("https://www.wikidata.org/entity/Q6475"),
+                    "labelEn": _binding("Airbus A320 family"),
+                }
+            ]
+        ),
+        root=tmp_path,
+        source_id=WIKIDATA_SOURCE_ID,
+        source_version=WIKIDATA_SOURCE_VERSION,
+        source_url=source_url,
+        license_id=WIKIDATA_LICENSE_ID,
+        license_url=WIKIDATA_LICENSE_URL,
+        content_type="application/json",
+        retrieved_at=retrieved_at,
+    )
+
+    with pytest.raises(WikidataVehicleError, match="no complete archived"):
+        load_wikidata_aviation_records_from_raw(root=tmp_path)
+    records = load_wikidata_aviation_records_from_raw(root=tmp_path, allow_partial=True)
+    assert len(records) == 1
+    assert records[0].entity_kind == "vehicle_family"
+    assert records[0].retrieved_at == retrieved_at
 
 
 def test_icao_doc8643_import_retains_concepts_assertions_and_raw_bytes(tmp_path: Path) -> None:

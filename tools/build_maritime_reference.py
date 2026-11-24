@@ -37,6 +37,7 @@ from foundry.reference_sources.raw import write_raw_snapshot
 from foundry.reference_sources.wikidata_vehicles import (
     collect_wikidata_maritime_records,
     load_wikidata_maritime_records_from_raw,
+    merge_wikidata_records_with_latest_snapshot,
 )
 
 
@@ -53,19 +54,41 @@ def main() -> int:
         help="maximum ship types and ship classes to fetch, per taxonomy kind",
     )
     parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--retries", type=int, default=2)
+    parser.add_argument("--backoff-seconds", type=float, default=5.0)
     parser.add_argument(
         "--from-raw",
         action="store_true",
         help="replay the newest complete archived Wikidata batch without network access",
     )
     parser.add_argument(
+        "--allow-partial-raw",
+        action="store_true",
+        help=(
+            "replay the newest archived page prefix per taxonomy and merge it into the "
+            "existing snapshot"
+        ),
+    )
+    parser.add_argument(
         "--ais-source-path", type=Path, help="use a previously downloaded official ITU DOCX"
     )
     args = parser.parse_args()
-    if args.page_size < 1 or args.max_records < 1 or args.timeout <= 0:
-        parser.error("page size, record limit, and timeout must be positive")
+    if (
+        args.page_size < 1
+        or args.max_records < 1
+        or args.timeout <= 0
+        or args.retries < 0
+        or args.backoff_seconds < 0
+    ):
+        parser.error(
+            "page size, record limit, and timeout must be positive; retry values nonnegative"
+        )
     if args.from_raw and args.source == "ais":
         parser.error("--from-raw requires --source wikidata or --source all")
+    if args.allow_partial_raw and not args.from_raw:
+        parser.error("--allow-partial-raw requires --from-raw")
+    if args.allow_partial_raw and args.source != "wikidata":
+        parser.error("--allow-partial-raw requires --source wikidata")
 
     root = args.root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -97,7 +120,10 @@ def main() -> int:
 
     if args.source in {"wikidata", "all"}:
         if args.from_raw:
-            records = load_wikidata_maritime_records_from_raw(root=root)
+            records = load_wikidata_maritime_records_from_raw(
+                root=root,
+                allow_partial=args.allow_partial_raw,
+            )
             raw_infos = ()
         else:
             records, raw_infos = collect_wikidata_maritime_records(
@@ -105,14 +131,23 @@ def main() -> int:
                 page_size=args.page_size,
                 max_records=args.max_records,
                 timeout=args.timeout,
+                retries=args.retries,
+                backoff=args.backoff_seconds,
                 retrieved_at=retrieved_at,
             )
         if records:
+            records = merge_wikidata_records_with_latest_snapshot(root=root, records=records)
             snapshot = write_reference_snapshot(records, root=root)
             concept_count = sum(isinstance(record, ReferenceConcept) for record in records)
             entity_count = len(records) - concept_count
             raw_status = (
-                "replayed archived pages" if args.from_raw else f"archived pages={len(raw_infos)}"
+                (
+                    "replayed partial archived pages and merged existing records"
+                    if args.allow_partial_raw
+                    else "replayed archived pages and merged existing records"
+                )
+                if args.from_raw
+                else f"archived pages={len(raw_infos)}; merged existing records"
             )
             print(
                 f"Wikidata: {concept_count} ship type concepts, {entity_count} entities; "

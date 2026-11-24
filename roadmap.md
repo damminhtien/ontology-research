@@ -553,17 +553,32 @@ crosswalks, pending projections and ontology changes since the latest receipt.
 Refresh remains operator-invoked; no source schedule is configured without an
 agreed cadence.
 
-The live default reference root currently contains one ITU M.1371-6 snapshot
-with 109 concepts. The check-only gate passed, and the first-snapshot diff
-reports 109 concepts added. Status correctly reports the source projection as
-pending because this turn did not write to PostgreSQL. A bounded Wikidata
-maritime refresh was interrupted after 6m35s without returning a response; the
-wrapper recorded the failure and no new raw page or normalized snapshot was
-published. Offline replay found no complete archived ship-type/ship-class
-batch. Aviation ingestion and PostgreSQL promotion therefore remain
-unverified. The 100K local lookup benchmark is recorded in Phase 8; no 1M or
-production database/API scale result is claimed without representative data
-and demand.
+The live default reference root contains an ITU M.1371-6 snapshot with 109
+concepts and a Wikidata snapshot with 500 ship-type concepts, 500 ship design
+classes, 500 aircraft families, 500 aircraft models and 255 manufacturers.
+The Wikidata snapshot contains 2,255 records (500 concepts and 1,755 entities)
+from archived raw pages at their recorded retrieval times. Ship-class and
+aircraft-model records are now present, within the bounded 500-record cap for
+each taxonomy. The `--allow-partial-raw` path remains available for recovery;
+Wikidata refreshes merge by stable source key so refreshing one builder does
+not erase another taxonomy.
+
+The check-only gate passed. PostgreSQL migration 004 and projection were
+applied to the local `ontology_research` database: both source snapshots now
+project 2,364 records (609 concepts and 1,755 entities), with no pending
+projection. HTTP smoke tests returned status 200 for a Wikidata ship-type code,
+an aircraft-model QID and AIS code 80, with source attribution. The console
+needs `FOUNDRY_DATABASE_URL=postgresql:///ontology_research` to use the
+PostgreSQL adapter; without it, the API selects the in-memory adapter.
+
+An early WDQS query received HTTP 429 with a one-request-per-minute limit. The
+adapter now spaces live requests by at least one minute and honors
+`Retry-After`. Subsequent maritime and aviation refreshes each archived two
+pages and completed successfully. A previous bounded refresh was interrupted
+after 6m35s and remains in the append-only refresh history. ICAO designators
+and representative database/API benchmarks remain outstanding. The 100K
+in-process lookup benchmark is recorded in Phase 8; no 1M or production
+database/API scale result is claimed without representative data and demand.
 
 ---
 

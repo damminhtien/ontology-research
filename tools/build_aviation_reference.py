@@ -11,7 +11,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if REPO_ROOT.as_posix() not in sys.path:
     sys.path.insert(0, REPO_ROOT.as_posix())
 
-from foundry.reference import ReferenceConcept, default_reference_root, write_reference_snapshot
+from foundry.reference import (
+    ReferenceConcept,
+    ReferenceEntity,
+    default_reference_root,
+    write_reference_snapshot,
+)
 from foundry.reference_sources.icao_doc8643 import (
     IcaoDoc8643Error,
     import_icao_doc8643_file,
@@ -21,6 +26,7 @@ from foundry.reference_sources.wikidata_vehicles import (
     WikidataVehicleError,
     collect_wikidata_aviation_records,
     load_wikidata_aviation_records_from_raw,
+    merge_wikidata_records_with_latest_snapshot,
 )
 
 
@@ -38,6 +44,14 @@ def main() -> int:
         "--from-raw",
         action="store_true",
         help="replay the newest complete Wikidata batch without network access",
+    )
+    parser.add_argument(
+        "--allow-partial-raw",
+        action="store_true",
+        help=(
+            "replay the newest archived page prefix per taxonomy and merge it into the "
+            "existing snapshot"
+        ),
     )
     parser.add_argument(
         "--icao-file",
@@ -64,6 +78,10 @@ def main() -> int:
         parser.error("page size and record limit must be positive; retry values cannot be negative")
     if args.from_raw and args.source == "icao":
         parser.error("--from-raw requires --source wikidata or --source all")
+    if args.allow_partial_raw and not args.from_raw:
+        parser.error("--allow-partial-raw requires --from-raw")
+    if args.allow_partial_raw and args.source != "wikidata":
+        parser.error("--allow-partial-raw requires --source wikidata")
     if args.icao_from_raw and args.source == "wikidata":
         parser.error("--icao-from-raw requires --source icao or --source all")
     if args.icao_file and args.icao_from_raw:
@@ -81,9 +99,16 @@ def main() -> int:
 
     if args.source in {"wikidata", "all"}:
         if args.from_raw:
-            records = load_wikidata_aviation_records_from_raw(root=root)
+            records = load_wikidata_aviation_records_from_raw(
+                root=root,
+                allow_partial=args.allow_partial_raw,
+            )
             raw_count = 0
-            raw_label = "replayed archived pages"
+            raw_label = (
+                "replayed partial archived pages and merged existing records"
+                if args.allow_partial_raw
+                else "replayed archived pages"
+            )
         else:
             records, raw_infos = collect_wikidata_aviation_records(
                 root=root,
@@ -97,9 +122,13 @@ def main() -> int:
             raw_count = len(raw_infos)
             raw_label = f"archived pages={raw_count}"
         if records:
+            records = merge_wikidata_records_with_latest_snapshot(root=root, records=records)
             snapshot = write_reference_snapshot(records, root=root)
             counts = {
-                kind: sum(record.entity_kind == kind for record in records)
+                kind: sum(
+                    isinstance(record, ReferenceEntity) and record.entity_kind == kind
+                    for record in records
+                )
                 for kind in ("vehicle_family", "vehicle_model", "manufacturer")
             }
             print(

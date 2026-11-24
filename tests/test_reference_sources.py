@@ -17,6 +17,8 @@ from foundry.reference import (
     WIKIDATA_SOURCE_ID,
     ReferenceConcept,
     ReferenceEntity,
+    read_reference_snapshot,
+    write_reference_snapshot,
 )
 from foundry.reference_sources.ais_types import (
     AIS_SCHEME_ID,
@@ -31,9 +33,11 @@ from foundry.reference_sources.raw import (
 from foundry.reference_sources.wikidata_vehicles import (
     WIKIDATA_SOURCE_VERSION,
     WikidataVehicleError,
+    _RequestPacer,
     build_vehicle_query,
     collect_wikidata_maritime_records,
     load_wikidata_maritime_records_from_raw,
+    merge_wikidata_records_with_latest_snapshot,
 )
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -246,6 +250,26 @@ def test_wikidata_query_uses_source_kind_and_validated_cursor() -> None:
         build_vehicle_query("ship_class", cursor='Q1") } UNION { ?s ?p ?o', limit=25)
 
 
+def test_wikidata_request_pacer_spaces_queries_by_a_minute(monkeypatch) -> None:
+    import foundry.reference_sources.wikidata_vehicles as wikidata
+
+    clock = {"now": 0.0}
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    monkeypatch.setattr(wikidata.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(wikidata.time, "sleep", sleep)
+    pacer = _RequestPacer()
+
+    pacer.request_succeeded()
+    pacer.before_request()
+
+    assert sleeps == [60.0]
+
+
 def test_wikidata_collector_advances_between_keyset_pages(tmp_path: Path) -> None:
     responses = [
         _sparql_json([{"item": _binding("https://www.wikidata.org/entity/Q100")}]),
@@ -296,6 +320,74 @@ def test_wikidata_replay_does_not_mix_incomplete_query_batches(tmp_path: Path) -
 
     with pytest.raises(WikidataVehicleError, match="no complete archived"):
         load_wikidata_maritime_records_from_raw(root=tmp_path)
+
+
+def test_wikidata_partial_replay_preserves_times_and_merges_taxonomies(
+    tmp_path: Path,
+) -> None:
+    batches = (
+        (
+            "ship_type",
+            "2026-11-24T00:00:00Z",
+            _sparql_json(
+                [
+                    {
+                        "item": _binding("https://www.wikidata.org/entity/Q100"),
+                        "labelEn": _binding("Example vessel type"),
+                    }
+                ]
+            ),
+        ),
+        (
+            "ship_class",
+            "2026-11-24T00:01:00Z",
+            _sparql_json(
+                [
+                    {
+                        "item": _binding("https://www.wikidata.org/entity/Q200"),
+                        "labelEn": _binding("Example design class"),
+                        "manufacturer": _binding("https://www.wikidata.org/entity/Q300"),
+                        "manufacturerLabelEn": _binding("Example shipbuilder"),
+                    }
+                ]
+            ),
+        ),
+    )
+    for kind, retrieved_at, payload in batches:
+        source_url = "https://query.wikidata.org/sparql?" + urlencode(
+            {"query": build_vehicle_query(kind, cursor="", limit=10), "format": "json"}
+        )
+        write_raw_snapshot(
+            payload,
+            root=tmp_path,
+            source_id=WIKIDATA_SOURCE_ID,
+            source_version=WIKIDATA_SOURCE_VERSION,
+            source_url=source_url,
+            license_id=WIKIDATA_LICENSE_ID,
+            license_url=WIKIDATA_LICENSE_URL,
+            content_type="application/json",
+            retrieved_at=retrieved_at,
+        )
+
+    with pytest.raises(WikidataVehicleError, match="no complete archived"):
+        load_wikidata_maritime_records_from_raw(root=tmp_path)
+
+    partial = load_wikidata_maritime_records_from_raw(root=tmp_path, allow_partial=True)
+    concept = next(record for record in partial if isinstance(record, ReferenceConcept))
+    design_class = next(record for record in partial if isinstance(record, ReferenceEntity))
+    assert concept.retrieved_at == batches[0][1]
+    assert design_class.retrieved_at == batches[1][1]
+
+    previous = write_reference_snapshot((concept,), root=tmp_path)
+    assert previous.rows["concepts"] == 1
+    merged = merge_wikidata_records_with_latest_snapshot(root=tmp_path, records=partial)
+    updated = write_reference_snapshot(merged, root=tmp_path)
+    restored = read_reference_snapshot(tmp_path, WIKIDATA_SOURCE_ID, updated.id)
+    assert len(restored.concepts) == 1
+    assert {record.entity_kind for record in restored.entities} == {
+        "design_class",
+        "manufacturer",
+    }
 
 
 def test_wikidata_page_rejects_invalid_json() -> None:

@@ -25,6 +25,19 @@ After fetching, rebuild the normalized snapshot from the newest complete raw
 Wikidata batch without network access with
 `.venv/bin/python tools/build_maritime_reference.py --source wikidata --from-raw`.
 
+If a refresh was interrupted after archiving only some taxonomy pages, recover
+the newest available page prefix for each taxonomy with
+`.venv/bin/python tools/build_maritime_reference.py --source wikidata --from-raw --allow-partial-raw`.
+This merges by stable source record key, retains each page's retrieval time, and
+does not claim that the taxonomy is complete. It also retains older records
+from other or earlier taxonomy pages. The current merge path is additive; it
+does not infer deletions from an incomplete page prefix. Review snapshot diffs
+before removing previously accepted records.
+
+The maritime and aviation builders share the Wikidata source manifest and merge
+by stable source record key so updating one domain cannot erase records from the
+other. Explicit source removals still require review.
+
 ## Source mappings
 
 | Source record | Reference contract | Meaning retained |
@@ -48,6 +61,8 @@ Exact ITU DOCX and Wikidata SPARQL JSON response bytes are written to
 content type, source version, retrieval time, license fields and SHA-256.
 Repeated requests with the same bytes and request metadata are idempotent.
 `read_raw_snapshot()` verifies the stored hash before returning bytes.
+The Wikidata adapter spaces queries at least one minute apart and observes a
+server-provided `Retry-After` interval after a rate limit.
 
 Wikidata structured data is CC0 under the [Wikidata licensing policy](https://www.wikidata.org/wiki/Wikidata:Licensing).
 For ITU, the snapshot records `NOASSERTION` and links to the [ITU terms of use](https://www.itu.int/en/about/Pages/terms-of-use.aspx); a downloadable recommendation is not treated as permission to redistribute it.
@@ -141,7 +156,8 @@ When PostgreSQL is configured, project the latest normalized snapshots into its
 rebuildable reference read model:
 
 ```bash
-.venv/bin/python tools/project_vehicle_reference.py
+FOUNDRY_DATABASE_URL=postgresql:///ontology_research \
+  .venv/bin/python tools/project_vehicle_reference.py
 ```
 
 The command uses `FOUNDRY_DATABASE_URL` and discovers all source manifests.
@@ -168,6 +184,8 @@ Wikidata QIDs or absolute entity IRIs. Variant results require an explicit
 `vehicle:variantOf` relation. Exact scheme and code lookups do not compare
 codes across registries. Local runs without PostgreSQL read the latest
 normalized snapshot manifests through the same `QueryService` contract.
+When `FOUNDRY_DATABASE_URL` is set, the console uses the PostgreSQL projection
+instead of the in-memory adapter.
 
 PostgreSQL indexes cover `(scheme_id, code)`, model IDs, relation targets, and
 assertion `(subject, predicate)` pairs. Read endpoints use the source-scoped

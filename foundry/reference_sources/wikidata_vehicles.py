@@ -22,9 +22,11 @@ from foundry.reference import (
     WIKIDATA_SOURCE_ID,
     ReferenceConcept,
     ReferenceEntity,
+    ReferenceError,
     ReferenceIdentifier,
     ReferenceLabel,
     ReferenceRelation,
+    read_reference_snapshot,
 )
 from foundry.reference_sources.raw import (
     RAW_REFERENCE_MANIFEST_VERSION,
@@ -36,6 +38,8 @@ from foundry.reference_sources.raw import (
 WIKIDATA_ENDPOINT = "https://query.wikidata.org/sparql"
 WIKIDATA_SOURCE_VERSION = "wikidata-sparql-live"
 WIKIDATA_CONTENT_TYPE = "application/json"
+# WDQS currently returns 429 to this client when queries are closer than a minute.
+WIKIDATA_MIN_REQUEST_INTERVAL_SECONDS = 60.0
 SHIP_TYPE_QID = "Q2235308"
 SHIP_CLASS_QID = "Q559026"
 AIRCRAFT_FAMILY_QID = "Q15056993"
@@ -70,7 +74,7 @@ class _VehicleRow:
 class _RequestPacer:
     """Carry a server-imposed minimum interval across one collection run."""
 
-    minimum_interval: float = 0.0
+    minimum_interval: float = WIKIDATA_MIN_REQUEST_INTERVAL_SECONDS
     next_allowed_at: float = 0.0
 
     def before_request(self) -> None:
@@ -85,6 +89,15 @@ class _RequestPacer:
     def request_succeeded(self) -> None:
         if self.minimum_interval:
             self.next_allowed_at = time.monotonic() + self.minimum_interval
+
+
+def _request_pacer_for(fetcher: Callable[[str, float], bytes]) -> _RequestPacer:
+    """Pace live WDQS calls while keeping deterministic injected fetchers fast."""
+    return _RequestPacer(
+        minimum_interval=(
+            WIKIDATA_MIN_REQUEST_INTERVAL_SECONDS if fetcher is _http_get_bytes else 0.0
+        )
+    )
 
 
 def _http_get_bytes(url: str, timeout: float) -> bytes:
@@ -282,7 +295,7 @@ def collect_wikidata_maritime_records(
     retrieval_time = retrieved_at or datetime.now(UTC).isoformat()
     all_rows: dict[str, dict[str, _VehicleRow]] = {"ship_type": {}, "ship_class": {}}
     raw_infos: list[RawSnapshotInfo] = []
-    pacer = _RequestPacer()
+    pacer = _request_pacer_for(fetcher)
 
     for kind in ("ship_type", "ship_class"):
         cursor = ""
@@ -348,7 +361,7 @@ def collect_wikidata_aviation_records(
         "aircraft_model": {},
     }
     raw_infos: list[RawSnapshotInfo] = []
-    pacer = _RequestPacer()
+    pacer = _request_pacer_for(fetcher)
 
     for kind in ("aircraft_family", "aircraft_model"):
         cursor = ""
@@ -538,9 +551,9 @@ def _records_from_aviation_rows(
 
 
 def load_wikidata_maritime_records_from_raw(
-    *, root: Path, retrieved_at: str | None = None
+    *, root: Path, retrieved_at: str | None = None, allow_partial: bool = False
 ) -> tuple[ReferenceConcept | ReferenceEntity, ...]:
-    """Replay the newest complete ship-type and ship-class raw query batch."""
+    """Replay archived ship taxonomy pages, requiring a paired batch by default."""
     manifest_paths = sorted((root / "raw" / "sources").glob("*/manifest.json"))
     batches: dict[str, dict[str, list[tuple[str, dict[str, object]]]]] = {
         "ship_type": {},
@@ -578,6 +591,16 @@ def load_wikidata_maritime_records_from_raw(
             if kind is not None:
                 batches[kind].setdefault(retrieved, []).append((snapshot_id, entry))
 
+    if allow_partial:
+        return _replay_latest_taxonomy_pages(
+            root=root,
+            batches=batches,
+            kinds=("ship_type", "ship_class"),
+            record_builder=_records_from_rows,
+            retrieved_at=retrieved_at,
+            error_message="no archived ship-type or ship-class query pages",
+        )
+
     all_rows: dict[str, dict[str, _VehicleRow]] = {"ship_type": {}, "ship_class": {}}
     common_times = set(batches["ship_type"]) & set(batches["ship_class"])
     if not common_times:
@@ -611,9 +634,9 @@ def load_wikidata_maritime_records_from_raw(
 
 
 def load_wikidata_aviation_records_from_raw(
-    *, root: Path, retrieved_at: str | None = None
+    *, root: Path, retrieved_at: str | None = None, allow_partial: bool = False
 ) -> tuple[ReferenceEntity, ...]:
-    """Replay the newest complete aircraft-family/model raw query batch."""
+    """Replay archived aircraft pages, requiring a paired batch by default."""
     manifest_paths = sorted((root / "raw" / "sources").glob("*/manifest.json"))
     batches: dict[str, dict[str, list[tuple[str, dict[str, object]]]]] = {
         "aircraft_family": {},
@@ -647,6 +670,16 @@ def load_wikidata_aviation_records_from_raw(
                 kind = "aircraft_model"
             if kind is not None:
                 batches[kind].setdefault(retrieved, []).append((snapshot_id, entry))
+
+    if allow_partial:
+        return _replay_latest_taxonomy_pages(
+            root=root,
+            batches=batches,
+            kinds=("aircraft_family", "aircraft_model"),
+            record_builder=_records_from_aviation_rows,
+            retrieved_at=retrieved_at,
+            error_message="no archived aircraft-family or aircraft-model query pages",
+        )
 
     common_times = set(batches["aircraft_family"]) & set(batches["aircraft_model"])
     if not common_times:
@@ -691,3 +724,100 @@ def _query_cursor(entry: dict[str, object]) -> str:
     query = parse_qs(urlparse(source_url).query).get("query", [""])[0]
     match = re.search(r'FILTER\(\?qid > "(Q[1-9]\d*)"\)', query)
     return match.group(1) if match else ""
+
+
+def _replay_latest_taxonomy_pages(
+    *,
+    root: Path,
+    batches: dict[str, dict[str, list[tuple[str, dict[str, object]]]]],
+    kinds: tuple[str, ...],
+    record_builder: Callable[..., list[ReferenceConcept | ReferenceEntity]],
+    retrieved_at: str | None,
+    error_message: str,
+) -> tuple[ReferenceConcept | ReferenceEntity, ...]:
+    """Normalize the newest archived prefix for each taxonomy independently."""
+    records: list[ReferenceConcept | ReferenceEntity] = []
+    for kind in kinds:
+        runs = batches[kind]
+        if not runs:
+            continue
+        latest_time = max(
+            runs,
+            key=lambda value: datetime.fromisoformat(value.replace("Z", "+00:00")),
+        )
+        pages = sorted(runs[latest_time], key=lambda pair: _query_cursor(pair[1]))
+        rows = _read_wikidata_page_batch(root=root, kind=kind, pages=pages)
+        if not rows:
+            continue
+        all_rows = {name: {} for name in kinds}
+        all_rows[kind] = rows
+        records.extend(
+            record_builder(
+                all_rows,
+                retrieved_at=retrieved_at or latest_time,
+            )
+        )
+    if not records:
+        raise WikidataVehicleError(error_message)
+    return tuple(sorted(records, key=lambda record: record.source_record_key))
+
+
+def _read_wikidata_page_batch(
+    *, root: Path, kind: str, pages: list[tuple[str, dict[str, object]]]
+) -> dict[str, _VehicleRow]:
+    """Read a cursor-contiguous archived prefix for one taxonomy query run."""
+    rows: dict[str, _VehicleRow] = {}
+    previous_cursor = ""
+    for snapshot_id, entry in pages:
+        if _query_cursor(entry) != previous_cursor:
+            raise WikidataVehicleError(f"archived {kind} pages have a cursor gap")
+        if entry.get("source_version") != WIKIDATA_SOURCE_VERSION:
+            raise WikidataVehicleError("raw Wikidata source version is unsupported")
+        if entry.get("license_id") != WIKIDATA_LICENSE_ID:
+            raise WikidataVehicleError("raw Wikidata license metadata is unexpected")
+        content = read_raw_snapshot(root, WIKIDATA_SOURCE_ID, snapshot_id)
+        page = parse_vehicle_page(content)
+        if page and previous_cursor and any(row.qid <= previous_cursor for row in page):
+            raise WikidataVehicleError(f"archived {kind} pages overlap or regress by cursor")
+        for row in page:
+            if row.qid in rows:
+                raise WikidataVehicleError(f"archived {kind} pages contain duplicate QIDs")
+            rows[row.qid] = row
+        if page:
+            previous_cursor = page[-1].qid
+    return rows
+
+
+def merge_wikidata_records_with_latest_snapshot(
+    *, root: Path, records: tuple[ReferenceConcept | ReferenceEntity, ...]
+) -> tuple[ReferenceConcept | ReferenceEntity, ...]:
+    """Merge an archived partial refresh without dropping other taxonomy rows."""
+    if not records:
+        raise WikidataVehicleError("cannot merge an empty Wikidata reference update")
+    metadata = {
+        (record.source_id, record.source_version, record.license_id, record.license_url)
+        for record in records
+    }
+    if len(metadata) != 1:
+        raise WikidataVehicleError("Wikidata update contains mixed source metadata")
+    source_id, source_version, license_id, license_url = next(iter(metadata))
+    merged = {record.source_record_key: record for record in records}
+    try:
+        previous = read_reference_snapshot(root, source_id)
+    except ReferenceError as exc:
+        if "no reference manifest for source" not in str(exc):
+            raise
+    else:
+        info = previous.info
+        if (info.source_version, info.license_id, info.license_url) != (
+            source_version,
+            license_id,
+            license_url,
+        ):
+            raise WikidataVehicleError(
+                "partial Wikidata refresh cannot merge across source version or license changes"
+            )
+        existing_records = (*previous.concepts, *previous.entities, *previous.assertions)
+        merged = {record.source_record_key: record for record in existing_records}
+        merged.update({record.source_record_key: record for record in records})
+    return tuple(merged[key] for key in sorted(merged))
