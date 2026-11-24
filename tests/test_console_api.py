@@ -205,7 +205,7 @@ class TestMonitorEndpoints:
 
     def test_cq_all_pass(self, client):
         data = client.get("/api/monitor/cq").json()
-        assert data["total"] == 41  # executable workload contract
+        assert data["total"] == 51  # 41 legacy plus 10 Vehicle Reference CQs
         assert data["failed"] == 0
 
 

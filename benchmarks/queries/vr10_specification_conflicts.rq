@@ -1,0 +1,46 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX assertion: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT ?assertion1 ?assertion2 ?value1 ?unit1 ?source1 ?locator1 ?value2 ?unit2 ?source2 ?locator2 WHERE {
+  VALUES ?model { wd:Q18784360 }
+  VALUES (?unit1 ?factor1) {
+    (wd:Q11573 1.0)
+    (wd:Q174728 0.01)
+  }
+  VALUES (?unit2 ?factor2) {
+    (wd:Q11573 1.0)
+    (wd:Q174728 0.01)
+  }
+  ?assertion1 a assertion:Assertion ;
+    core:describes ?model ;
+    assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ?specification1 ;
+    core:validFrom ?from1 ;
+    core:hasSource ?source1 ;
+    assertion:evidence/assertion:locator ?locator1 .
+  OPTIONAL { ?assertion1 core:validUntil ?until1 }
+  ?specification1 vehicle:specificationKind "length" ;
+    vehicle:specificationValue ?value1 ;
+    vehicle:specificationUnit ?unit1 .
+  ?assertion2 a assertion:Assertion ;
+    core:describes ?model ;
+    assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ?specification2 ;
+    core:validFrom ?from2 ;
+    core:hasSource ?source2 ;
+    assertion:evidence/assertion:locator ?locator2 .
+  OPTIONAL { ?assertion2 core:validUntil ?until2 }
+  ?specification2 vehicle:specificationKind "length" ;
+    vehicle:specificationValue ?value2 ;
+    vehicle:specificationUnit ?unit2 .
+  BIND (xsd:decimal(?value1) * xsd:decimal(?factor1) AS ?normalized1)
+  BIND (xsd:decimal(?value2) * xsd:decimal(?factor2) AS ?normalized2)
+  FILTER (STR(?assertion1) < STR(?assertion2))
+  FILTER (!BOUND(?until1) || ?from2 < ?until1)
+  FILTER (!BOUND(?until2) || ?from1 < ?until2)
+  FILTER (?normalized1 != ?normalized2)
+}
+ORDER BY ?assertion1 ?assertion2

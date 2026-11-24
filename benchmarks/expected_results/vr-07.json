@@ -1,0 +1,11 @@
+{
+  "id": "VR-07",
+  "group": "Q4",
+  "query_file": "vr07_classification_history.rq",
+  "variables": ["view", "assertion", "validFrom", "validUntil", "code", "source", "locator"],
+  "rows": [
+    ["exclusive-end", "urn:benchmark:vehicle:class-after", "2026-11-21T00:00:00Z", null, "80", "urn:benchmark:vehicle:synthetic", "class-after"],
+    ["history", "urn:benchmark:vehicle:class-before", "2026-11-20T00:00:00Z", "2026-11-21T00:00:00Z", "70", "urn:benchmark:vehicle:synthetic", "class-before"],
+    ["history", "urn:benchmark:vehicle:class-after", "2026-11-21T00:00:00Z", null, "80", "urn:benchmark:vehicle:synthetic", "class-after"]
+  ]
+}

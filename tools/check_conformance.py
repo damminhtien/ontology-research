@@ -600,17 +600,17 @@ def _jena_query(
 
 
 def _query_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
-    """Compare all 41 competency queries between RDFLib and Jena ARQ."""
+    """Compare the registered competency queries between RDFLib and Jena ARQ."""
     env = dict(os.environ, JAVA_HOME=str(java_home), JENA_HOME=str(jena_home))
     arq = jena_home / "bin" / "arq"
-    graph = cq_runner.load_benchmark_graph()
-    data_path = tmp / "competency-seed.nt"
-    data_path.write_text(graph.serialize(format="nt"), encoding="utf-8")
-    specs = sorted(cq_runner.EXPECTED_DIR.glob("*.json"))
-    if len(specs) != 41:
-        raise RuntimeError(f"expected 41 competency query specs, found {len(specs)}")
-    for spec_path in specs:
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    data_paths = {}
+    for dataset, graph in cq_runner.load_cq_graphs().items():
+        data_path = tmp / f"competency-{dataset}.nt"
+        data_path.write_text(graph.serialize(format="nt"), encoding="utf-8")
+        data_paths[dataset] = data_path
+    specs = cq_runner.benchmark_specs()
+    for spec in specs:
+        data_path = data_paths[cq_runner.cq_dataset(spec["id"])]
         query_path = cq_runner.QUERIES_DIR / spec["query_file"]
         query_text = query_path.read_text(encoding="utf-8")
         variables, actual_rows = _jena_query(query_path, query_text, spec, data_path, arq, tmp, env)
@@ -626,7 +626,7 @@ def _query_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
                 f"{spec['id']}: Jena rows differ from expected results\n"
                 f"expected={expected_rows}\nactual={actual_rows}"
             )
-    print(f"RDFLib and Jena ARQ agree on {len(specs)}/41 competency queries.")
+    print(f"RDFLib and Jena ARQ agree on {len(specs)} competency queries.")
 
 
 def _rdf_canon_checks(tmp: Path) -> None:

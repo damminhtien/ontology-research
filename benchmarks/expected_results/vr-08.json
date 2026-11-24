@@ -1,0 +1,11 @@
+{
+  "id": "VR-08",
+  "group": "Q1",
+  "query_file": "vr08_model_type_instance.rq",
+  "variables": ["case", "item", "kind", "label", "source"],
+  "rows": [
+    ["individual", "urn:benchmark:vehicle:fixture-airframe", "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft", "Airbus A320", "urn:benchmark:vehicle:synthetic"],
+    ["model", "http://www.wikidata.org/entity/Q18784360", "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel", "Airbus A320", "urn:benchmark:vehicle:wikidata"],
+    ["type", "urn:benchmark:vehicle:80", "http://www.w3.org/2004/02/skos/core#Concept", "Tanker (all ships of this type)", "urn:benchmark:vehicle:itu"]
+  ]
+}

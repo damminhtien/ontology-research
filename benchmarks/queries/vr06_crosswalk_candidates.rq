@@ -1,0 +1,12 @@
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+
+SELECT ?crosswalk ?sourceIdentifier ?targetEntity ?status ?basis ?fromSource ?toSource WHERE {
+  ?crosswalk a vehicle:Crosswalk ;
+    vehicle:sourceIdentifier ?sourceIdentifier ;
+    vehicle:targetEntity ?targetEntity ;
+    vehicle:matchStatus ?status ;
+    vehicle:mappingBasis ?basis ;
+    vehicle:fromSource ?fromSource ;
+    vehicle:toSource ?toSource .
+}
+ORDER BY ?crosswalk

@@ -344,7 +344,7 @@ Toàn bộ thiết kế trong tài liệu này **đã triển khai**:
 | Bounded operational `QueryService` and semantic adapters | `4875f89` |
 | RDF export bounded-memory probe | `b6ba61f` |
 | Oxigraph engine and Fuseki service latency measurements separated | `c6440d3` |
-| CQ workload: 41 executable queries | `requirements/competency_questions.md`, `benchmarks/queries/`, `benchmarks/expected_results/` |
+| CQ workload: 51 executable queries (41 legacy + 10 Vehicle Reference) | `requirements/competency_questions.md`, `benchmarks/queries/`, `benchmarks/expected_results/` |
 
 D1–D12 và các sửa đổi assertion, observation, identity, query và workload đã
 được triển khai. Query API giới hạn provenance theo source-ID scope; request

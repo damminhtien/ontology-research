@@ -1,0 +1,12 @@
+{
+  "id": "VR-04",
+  "group": "Q5",
+  "query_file": "vr04_specification_evidence.rq",
+  "variables": ["assertion", "specification", "value", "unit", "source", "locator"],
+  "rows": [
+    ["urn:benchmark:vehicle:equivalent", "urn:benchmark:vehicle:length-equivalent", "3575", "http://www.wikidata.org/entity/Q174728", "urn:benchmark:vehicle:synthetic", "equivalent"],
+    ["urn:benchmark:vehicle:later", "urn:benchmark:vehicle:length-later", "37", "http://www.wikidata.org/entity/Q11573", "urn:benchmark:vehicle:synthetic", "later"],
+    ["urn:benchmark:vehicle:mutated", "urn:benchmark:vehicle:length-mutated", "36.2", "http://www.wikidata.org/entity/Q11573", "urn:benchmark:vehicle:synthetic", "mutated"],
+    ["urn:benchmark:vehicle:verified", "urn:benchmark:vehicle:length-verified", "35.75", "http://www.wikidata.org/entity/Q11573", "urn:benchmark:vehicle:wikidata", "Q18784360$CDB4D50F-3180-4DBC-B7B6-84067E8FD2CE"]
+  ]
+}

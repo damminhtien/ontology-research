@@ -1,0 +1,9 @@
+{
+  "id": "VR-09",
+  "group": "Q1",
+  "query_file": "vr09_unresolved_models.rq",
+  "variables": ["reference", "text", "status", "source"],
+  "rows": [
+    ["urn:benchmark:vehicle:unresolved", "Airbus A320", "unresolved", "urn:benchmark:vehicle:synthetic"]
+  ]
+}

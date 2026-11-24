@@ -48,8 +48,8 @@ domain và range. Fixture có focus node cho **9 trong 15 shape target theo
 class**; combined corpus conform. Fixture gồm assertion, document/source,
 unresolved reference, Identifier, ObservationResult, Sensor và Track.
 
-Cả **41 câu CQ bắt buộc** đều trả đúng expected rows trên baseline datasets và
-semantic workload. Các case bao gồm
+Cả **51 câu CQ bắt buộc** (41 legacy và 10 Vehicle Reference) đều trả đúng
+expected rows trên các baseline datasets cô lập. Các case bao gồm
 half-open time boundaries, correction and retraction, conflicting location
 claims, normalized sources and inline evidence, unresolved identity,
 scheme-scoped identifiers, observation-result/measurement separation and track

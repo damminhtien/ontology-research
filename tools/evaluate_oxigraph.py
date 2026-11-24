@@ -41,7 +41,7 @@ from check_conformance import (  # noqa: E402
     _java_executable,
     _jena_query,
 )
-from rdflib import Graph, Literal, URIRef  # noqa: E402
+from rdflib import Literal, URIRef  # noqa: E402
 from rdflib.namespace import XSD  # noqa: E402
 
 from foundry.events import EventLog  # noqa: E402
@@ -109,6 +109,8 @@ def _normalize_value(value: Any) -> object:
             str(XSD.unsignedByte),
         }:
             return int(lexical)
+        if datatype == str(XSD.decimal):
+            return cq_runner.normalize_decimal_lexical(lexical)
         if datatype == str(XSD.dateTime) and lexical.endswith("+00:00"):
             return lexical[:-6] + "Z"
         return lexical
@@ -136,6 +138,8 @@ def _normalize_value(value: Any) -> object:
             str(XSD.unsignedByte),
         }:
             return int(lexical)
+        if datatype == str(XSD.decimal):
+            return cq_runner.normalize_decimal_lexical(lexical)
         if datatype == str(XSD.dateTime) and lexical.endswith("+00:00"):
             return lexical[:-6] + "Z"
         return lexical
@@ -203,29 +207,23 @@ def _values_query(query_text: str, spec: dict) -> str:
     return query_text
 
 
-def _prepare_seed_graph(path: Path) -> Graph:
-    """Serialize the registered seed graph once for all three query engines."""
-    graph = cq_runner.load_benchmark_graph()
-    path.write_text(graph.serialize(format="nt"), encoding="utf-8")
-    return graph
-
-
 def _run_seed_cqs(tmp: Path, jena_home: Path, java_home: Path) -> dict[str, int]:
-    """Require all 41 seed CQs to match ground truth in RDFLib, Oxigraph, and ARQ."""
+    """Require registered CQs to match ground truth in RDFLib, Oxigraph, and ARQ."""
     from pyoxigraph import RdfFormat, Store
 
-    data_path = tmp / "competency-seed.nt"
-    rdflib_graph = _prepare_seed_graph(data_path)
-    oxigraph = Store()
-    oxigraph.load(path=str(data_path), format=RdfFormat.N_TRIPLES)
+    datasets = {}
+    for name, graph in cq_runner.load_cq_graphs().items():
+        data_path = tmp / f"competency-{name}.nt"
+        data_path.write_text(graph.serialize(format="nt"), encoding="utf-8")
+        store = Store()
+        store.load(path=str(data_path), format=RdfFormat.N_TRIPLES)
+        datasets[name] = (graph, store, data_path)
     arq = jena_home / "bin" / "arq"
     env = dict(os.environ, JAVA_HOME=str(java_home), JENA_HOME=str(jena_home))
-    specs = sorted(cq_runner.EXPECTED_DIR.glob("*.json"))
-    if len(specs) != 41:
-        raise RuntimeError(f"expected 41 competency queries, found {len(specs)}")
+    specs = cq_runner.benchmark_specs()
 
-    for index, spec_path in enumerate(specs):
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    for index, spec in enumerate(specs):
+        rdflib_graph, oxigraph, data_path = datasets[cq_runner.cq_dataset(spec["id"])]
         query_path = cq_runner.QUERIES_DIR / spec["query_file"]
         query_text = query_path.read_text(encoding="utf-8")
         ordered = "ORDER BY" in query_text.upper()
@@ -257,7 +255,6 @@ def _run_seed_cqs(tmp: Path, jena_home: Path, java_home: Path) -> dict[str, int]
                 f"Jena ARQ {spec['id']} differs from expected output: "
                 f"variables={jena_variables}, rows={jena_rows}"
             )
-    del oxigraph
     return {
         "total": len(specs),
         "rdflib": len(specs),
@@ -968,9 +965,21 @@ def main() -> int:
     parser.add_argument("--scales", type=_parse_scales, default=[10_000, 100_000])
     parser.add_argument("--runs", type=int, default=100, help="per-query latency samples per scale")
     parser.add_argument("--out", type=Path, default=Path("build/oxigraph-evaluation"))
+    parser.add_argument(
+        "--cq-only",
+        type=Path,
+        metavar="JENA_HOME",
+        help="Run CQs using local Jena without downloads or scale runs",
+    )
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
+
+    if args.cq_only is not None:
+        java_home, _java = _java_executable()
+        with tempfile.TemporaryDirectory(prefix="ontology-cqs-") as tmp:
+            print(json.dumps(_run_seed_cqs(Path(tmp), args.cq_only.resolve(), java_home)))
+        return 0
 
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1053,7 +1062,7 @@ def main() -> int:
     }
     report_path = out_dir / "oxigraph-evaluation-report.json"
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
-    print(f"Seed CQs: RDFLib/Oxigraph/Jena ARQ {seed_cqs['total']}/41 each.")
+    print(f"Seed CQs: RDFLib/Oxigraph/Jena ARQ {seed_cqs['total']} each.")
     for result in scale_results:
         print(
             f"{result['entities']:,} entities: {result['triples']:,} triples; "

@@ -19,7 +19,7 @@ Các màn hình monitor đọc projection và trạng thái từ logic trong `fo
 
 - **Version check** — PASS/FAIL từ SemVer registry
 - **Dependency DAG** — có vòng lặp hay import ngược chiều không
-- **CQ regression** — 41 executable competency queries pass/fail
+- **CQ regression** — 51 executable competency queries pass/fail (41 legacy + 10 Vehicle Reference)
 - **Worst stability** — module kém ổn định nhất
 - **Projection** — số event đang chờ, apply latency gần nhất và số entity có location
 - **Events logged** — tổng events theo type
@@ -116,7 +116,7 @@ Tab **Admin** (`#/admin`) là cổng điều hành tập trung với thiết k�
    - Thao tác Split (hoàn tác gộp) và dòng thời gian lịch sử các thao tác gộp/tách trong quá khứ kèm nút hoàn tác nhanh 1-click.
 3. **Geospatial Tracker**: Bản đồ thu nhỏ các vị trí có source và timestamp trong projection.
 4. **3D Universe Preview**: Cửa sổ xem trước không gian tri thức 3 chiều.
-5. **SHACL & Quality Suite**: Chạy bộ kiểm thử SHACL và 41 Competency Queries trực tiếp từ giao diện với thống kê vi phạm chi tiết và thời gian thực thi mili-giây.
+5. **SHACL & Quality Suite**: Chạy bộ kiểm thử SHACL và 51 Competency Queries trực tiếp từ giao diện với thống kê vi phạm chi tiết và thời gian thực thi mili-giây.
 6. **Audit Stream (Luồng sự kiện kiểm toán)**: Truy vấn trực tiếp các sự kiện trên append-only log với bộ lọc theo loại sự kiện và tìm kiếm toàn văn payload JSON.
 7. **Maintenance & Replay (Bảo trì hệ thống)**: Xóa bộ nhớ cache read-model trong RAM, kích hoạt Replay projection toàn diện, và chạy External ID Backfill.
 

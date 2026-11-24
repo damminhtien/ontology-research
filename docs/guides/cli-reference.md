@@ -59,7 +59,8 @@ Toàn bộ lệnh CLI của repo. Chạy từ root repo với `.venv/` đã setu
 | `make osm-rdf-export OSM_MANIFEST=PATH` | Stream PostGIS projection thành RDF N-Quads nén |
 | `make osm-oxigraph-load OSM_MANIFEST=PATH` | Nạp RDF đầy đủ vào Oxigraph persistent store dưới data root; xác minh số quad |
 | `make oxigraph-test` | Kiểm tra atomic publication, read-only reopen và full rebuild trong môi trường riêng |
-| `make oxigraph-eval` | So sánh 41 CQ; đo query engine Oxigraph/TDB2 và HTTP service Fuseki thành hai nhóm riêng ở 10K, 100K entity; xem [Oxigraph snapshot evaluation](oxigraph-evaluation.md) |
+| `make oxigraph-eval` | So sánh 51 CQ; đo query engine Oxigraph/TDB2 và HTTP service Fuseki thành hai nhóm riêng ở 10K, 100K entity; xem [Oxigraph snapshot evaluation](oxigraph-evaluation.md) |
+| `make oxigraph-cq JENA_HOME=...` | Chạy 51 CQ trên RDFLib, Oxigraph và Jena ARQ bằng Jena cài sẵn và dependency đã cache |
 | `make query-adapter-eval QUERY_ADAPTER_ARGS="--event-log PATH --snapshot-root PATH"` | So sánh kết quả operational lookup, as-of relationship và provenance giữa PostgreSQL `QueryService` và Oxigraph trên cùng workload; xem [OSINT query contract](https://github.com/damminhtien/ontology-research/blob/main/requirements/osint_queries.md) |
 | `make rdf-export-eval` | Đo bounded-memory TriG export ở 1M và 10M events; xem [RDF export profiles](rdf-export.md) |
 | `make splink-fetch` | Tải hai file FEBRL4 theo revision và SHA-256 đã pin vào `build/` |
@@ -89,5 +90,5 @@ Toàn bộ lệnh CLI của repo. Chạy từ root repo với `.venv/` đã setu
 | `make setup` | Tạo `.venv` + cài `requirements.txt` |
 | `make ci-check` | `lint` + ontology design + quality + versions + alignment + SHACL validation + DAG + tests; gate nhanh dùng trong GitHub CI |
 | `make check` | `make ci-check` + SLO và benchmark timing; gate đầy đủ để chạy local |
-| `make conformance` | OWL 2 DL và consistency của ontology closure (TBox) với ROBOT/HermiT; Jena/pySHACL trên canonical và interop fixtures tốt/xấu; 41 CQ và W3C RDFC-1.0. Chạy độc lập với `make check` |
+| `make conformance` | OWL 2 DL và consistency của ontology closure (TBox) với ROBOT/HermiT; Jena/pySHACL trên canonical và interop fixtures tốt/xấu; 51 CQ và W3C RDFC-1.0. Chạy độc lập với `make check` |
 | `make fmt` | `ruff check --fix` + `ruff format` |

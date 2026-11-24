@@ -883,7 +883,7 @@ def admin_cq_run(
     authorization: Annotated[str | None, Header()] = None,
     session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
 ) -> dict:
-    """Run all 41 competency queries and return per-query performance and pass/fail."""
+    """Run the registered competency queries and return per-query performance and pass/fail."""
     _check_read_token(authorization, session_token, request)
     start_time = time.perf_counter()
     results = run_competency_queries()

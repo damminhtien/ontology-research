@@ -7,10 +7,11 @@ for tests and offline development; API handlers call the service rather than
 reading implementation dictionaries.
 
 Semantic competency questions remain a separate query path. RDFLib, Jena and
-Oxigraph execute SPARQL against the same immutable ontology and dataset
-fixtures. `benchmarks/expected_results/*.json` remains the answer contract for
-all 41 competency queries. Query adapters return projected variable names and
-rows so that the same expected-result check can run independently of FastAPI.
+Oxigraph execute SPARQL against immutable ontology and dataset fixtures. The
+shared answer contract has 41 legacy CQs and 10 Vehicle Reference CQs. The
+Vehicle Reference CQs use an isolated graph to preserve legacy aggregate
+results. Query adapters return projected variable names and rows so the same
+expected-result check can run independently of FastAPI.
 
 ## OSINT Workload
 
@@ -50,9 +51,11 @@ rows so that the same expected-result check can run independently of FastAPI.
 
 ## Semantic Query Evaluation
 
-The 41 CQ expected-result files are run through a minimal SELECT adapter
-contract. `make oxigraph-eval` verifies those same expected rows on RDFLib,
-Oxigraph and Jena. `foundry.oxigraph_snapshot` supplies immutable, rebuildable
+All 51 CQ expected-result files are run through a minimal SELECT adapter
+contract. `make oxigraph-eval` verifies those expected rows on RDFLib, Oxigraph
+and Jena. `make oxigraph-cq JENA_HOME=/path/to/apache-jena-6.2.0` runs only the
+CQ suite using a local Jena installation and cached Python dependencies.
+`foundry.oxigraph_snapshot` supplies immutable, rebuildable
 Oxigraph snapshots from the event log. The operational comparison command
 `make query-adapter-eval QUERY_ADAPTER_ARGS="--event-log PATH --snapshot-root PATH"`
 builds or refreshes that snapshot, reads the existing PostgreSQL projection

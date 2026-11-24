@@ -1,0 +1,19 @@
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+
+SELECT ?case ?scheme ?code ?concept ?label ?source WHERE {
+  VALUES (?case ?scheme ?code) {
+    ("ais-80" <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#aisShipTypes> "80")
+    ("icao-a320" <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#aircraftTypeDesignators> "A320")
+    ("unknown-ais" <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#aisShipTypes> "999")
+    ("wrong-scheme" <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#aisShipTypes> "A320")
+  }
+  OPTIONAL {
+    ?concept skos:inScheme ?scheme ;
+      skos:notation ?notation ;
+      skos:prefLabel ?label ;
+      dcterms:source ?source .
+    FILTER (STR(?notation) = ?code)
+  }
+}
+ORDER BY ?case

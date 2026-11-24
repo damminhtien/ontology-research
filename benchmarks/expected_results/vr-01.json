@@ -1,0 +1,12 @@
+{
+  "id": "VR-01",
+  "group": "Q1",
+  "query_file": "vr01_identifier_lookup.rq",
+  "variables": ["case", "scheme", "code", "concept", "label", "source"],
+  "rows": [
+    ["ais-80", "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#aisShipTypes", "80", "urn:benchmark:vehicle:80", "Tanker (all ships of this type)", "urn:benchmark:vehicle:itu"],
+    ["icao-a320", "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#aircraftTypeDesignators", "A320", "urn:benchmark:vehicle:a320-designator", "A320 aircraft type designator", "urn:benchmark:vehicle:openflights"],
+    ["unknown-ais", "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#aisShipTypes", "999", null, null, null],
+    ["wrong-scheme", "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#aisShipTypes", "A320", null, null, null]
+  ]
+}

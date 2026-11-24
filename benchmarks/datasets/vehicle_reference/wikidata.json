@@ -1,0 +1,87 @@
+{
+  "Q18784360": {
+    "revision": 2480618600,
+    "label": "Airbus A320",
+    "claims": [
+      {
+        "property": "P176",
+        "statement": "Q18784360$2f4388a2-4a81-5455-3033-c22c14d8aa0f",
+        "value": "Q67",
+        "references": []
+      },
+      {
+        "property": "P279",
+        "statement": "Q18784360$c1a23f4c-42e1-378c-af32-ca08cac29876",
+        "value": "Q6475",
+        "references": []
+      },
+      {
+        "property": "P2043",
+        "statement": "Q18784360$CDB4D50F-3180-4DBC-B7B6-84067E8FD2CE",
+        "value": {
+          "amount": "+35.75",
+          "unit": "http://www.wikidata.org/entity/Q11573"
+        },
+        "references": [
+          {
+            "hash": "9bd55606be435870d97c1083df5831d785ccdee6",
+            "values": {
+              "P248": [
+                "Q29042798"
+              ],
+              "P304": [
+                "122"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "Q11573": {
+    "revision": 2571732324,
+    "label": "metre",
+    "claims": []
+  },
+  "Q174728": {
+    "revision": 2572533228,
+    "label": "centimetre",
+    "claims": []
+  },
+  "Q25173": {
+    "revision": 2565084695,
+    "label": "Titanic",
+    "claims": [
+      {
+        "property": "P289",
+        "statement": "q25173$845c32e6-41a8-3ecb-b441-7a11c602f6cc",
+        "value": "Q767166",
+        "references": [
+          {
+            "hash": "fa278ebfc458360e5aed63d5058cca83c46134f1",
+            "values": {
+              "P143": [
+                "Q328"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "Q6475": {
+    "revision": 2570109437,
+    "label": "Airbus A320 family",
+    "claims": []
+  },
+  "Q67": {
+    "revision": 2560719646,
+    "label": "Airbus Commercial Aircraft",
+    "claims": []
+  },
+  "Q767166": {
+    "revision": 2485626243,
+    "label": "Olympic-class ocean liner",
+    "claims": []
+  }
+}

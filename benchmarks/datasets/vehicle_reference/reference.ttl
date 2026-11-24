@@ -1,0 +1,147 @@
+@prefix ex: <urn:benchmark:vehicle:> .
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+@prefix aviation: <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix assertion: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#> .
+@prefix identity: <https://damminhtien.github.io/ontology-research/ontology/middle/identity#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ex:wikidata a core:Source ; core:name "Wikidata" .
+ex:itu a core:Source ; core:name "ITU-R M.1371-6" .
+ex:openflights a core:Source ; core:name "OpenFlights" .
+ex:synthetic a core:Source ; core:name "Synthetic benchmark mutation" .
+
+maritime:aisShipTypes a skos:ConceptScheme .
+aviation:aircraftTypeDesignators a skos:ConceptScheme .
+ex:80 a skos:Concept ;
+    skos:inScheme maritime:aisShipTypes ; skos:notation "80"^^xsd:string ;
+    skos:prefLabel "Tanker (all ships of this type)"@en ; dcterms:source ex:itu .
+ex:70 a skos:Concept ;
+    skos:inScheme maritime:aisShipTypes ; skos:notation "70"^^xsd:string ;
+    skos:prefLabel "Cargo ship (all ships of this type)"@en ; dcterms:source ex:itu .
+ex:a320-designator a skos:Concept ;
+    skos:inScheme aviation:aircraftTypeDesignators ; skos:notation "A320"^^xsd:string ;
+    skos:prefLabel "A320 aircraft type designator"@en ;
+    dcterms:source ex:openflights .
+
+wd:Q6475 a vehicle:VehicleFamily ; core:name "Airbus A320 family" ; core:hasSource ex:wikidata .
+wd:Q18784360 a vehicle:VehicleModel ; core:name "Airbus A320" ;
+    vehicle:belongsToFamily wd:Q6475 ; vehicle:madeBy wd:Q67 ; core:hasSource ex:wikidata .
+wd:Q67 a core:Organization ; core:name "Airbus Commercial Aircraft" ; core:hasSource ex:wikidata .
+wd:Q767166 a vehicle:DesignClass ; core:name "Olympic-class ocean liner" ; core:hasSource ex:wikidata .
+wd:Q25173 a maritime:Vessel ; core:name "Titanic" ;
+    vehicle:hasDesignClass wd:Q767166 ; core:hasSource ex:wikidata .
+ex:model-no-manufacturer a vehicle:VehicleModel ; core:name "Fixture model without maker" ;
+    core:hasSource ex:synthetic .
+
+# This benchmark crosswalk is a reviewed candidate at series level.
+# It does not assign the code to a particular variant or airframe.
+ex:a320-candidate a vehicle:Crosswalk ;
+    vehicle:sourceIdentifier ex:a320-designator ; vehicle:targetEntity wd:Q18784360 ;
+    vehicle:matchStatus "candidate" ; vehicle:mappingBasis "matching series name and code" ;
+    vehicle:fromSource ex:openflights ; vehicle:toSource ex:wikidata .
+
+# All nodes marked below (or backed by ex:synthetic) are test mutations.
+ex:fixture-variant a vehicle:VehicleModel ; core:name "Fixture A320 variant" ;
+    vehicle:variantOf wd:Q18784360 ; core:hasSource ex:synthetic .
+ex:fixture-airframe a aviation:Aircraft ; core:name "Airbus A320" ;
+    vehicle:hasModel ex:fixture-variant ; core:hasSource ex:synthetic .
+ex:ais-only a maritime:Vessel ; core:name "Fixture AIS-only vessel" ;
+    vehicle:hasFunctionalType ex:80 ; core:hasSource ex:synthetic .
+ex:unresolved a identity:UnresolvedReference ; identity:referenceText "Airbus A320" ;
+    ex:resolutionStatus "unresolved" ; ex:recordSource ex:synthetic .
+ex:resolved ex:resolutionStatus "resolved" ; ex:recordSource ex:synthetic .
+ex:a320-decoy a vehicle:Crosswalk ;
+    vehicle:sourceIdentifier ex:a320-designator ; vehicle:targetEntity ex:unresolved ;
+    vehicle:matchStatus "unresolved" ; vehicle:mappingBasis "same label only" ;
+    vehicle:fromSource ex:synthetic ; vehicle:toSource ex:wikidata .
+
+ex:length-verified a vehicle:TechnicalSpecification ;
+    vehicle:specificationKind "length" ; vehicle:specificationValue 35.75 ;
+    vehicle:specificationUnit wd:Q11573 .
+ex:length-mutated a vehicle:TechnicalSpecification ;
+    vehicle:specificationKind "length" ; vehicle:specificationValue 36.20 ;
+    vehicle:specificationUnit wd:Q11573 .
+ex:length-later a vehicle:TechnicalSpecification ;
+    vehicle:specificationKind "length" ; vehicle:specificationValue 37.00 ;
+    vehicle:specificationUnit wd:Q11573 .
+ex:length-equivalent a vehicle:TechnicalSpecification ;
+    vehicle:specificationKind "length" ; vehicle:specificationValue 3575.0 ;
+    vehicle:specificationUnit wd:Q174728 .
+ex:length-unproven a vehicle:TechnicalSpecification ;
+    vehicle:specificationKind "length" ; vehicle:specificationValue 38.0 ;
+    vehicle:specificationUnit wd:Q11573 .
+
+# Valid-from is a benchmark snapshot boundary, not an inferred manufacturing date.
+ex:verified a assertion:Assertion ;
+    core:describes wd:Q18784360 ; assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ex:length-verified ;
+    core:validFrom "2026-11-24T00:00:00Z"^^xsd:dateTime ;
+    core:validUntil "2026-11-25T00:00:00Z"^^xsd:dateTime ;
+    core:recordedAt "2026-11-24T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:wikidata ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" ;
+    assertion:evidence [
+        assertion:evidenceSource ex:wikidata ;
+        assertion:locator "Q18784360$CDB4D50F-3180-4DBC-B7B6-84067E8FD2CE"
+    ] .
+
+ex:mutated a assertion:Assertion ;
+    core:describes wd:Q18784360 ; assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ex:length-mutated ;
+    core:validFrom "2026-11-24T00:00:00Z"^^xsd:dateTime ;
+    core:validUntil "2026-11-25T00:00:00Z"^^xsd:dateTime ;
+    core:recordedAt "2026-11-24T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:synthetic ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" ;
+    assertion:evidence [ assertion:evidenceSource ex:synthetic ; assertion:locator "mutated" ] .
+
+ex:later a assertion:Assertion ;
+    core:describes wd:Q18784360 ; assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ex:length-later ;
+    core:validFrom "2026-11-25T00:00:00Z"^^xsd:dateTime ;
+    core:recordedAt "2026-11-25T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:synthetic ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" ;
+    assertion:evidence [ assertion:evidenceSource ex:synthetic ; assertion:locator "later" ] .
+
+ex:equivalent a assertion:Assertion ;
+    core:describes wd:Q18784360 ; assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ex:length-equivalent ;
+    core:validFrom "2026-11-24T00:00:00Z"^^xsd:dateTime ;
+    core:validUntil "2026-11-25T00:00:00Z"^^xsd:dateTime ;
+    core:recordedAt "2026-11-24T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:synthetic ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" ;
+    assertion:evidence [ assertion:evidenceSource ex:synthetic ; assertion:locator "equivalent" ] .
+
+# This negative mutation is attributed to a source but has no evidence locator.
+ex:unproven a assertion:Assertion ;
+    core:describes wd:Q18784360 ; assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ex:length-unproven ;
+    core:validFrom "2026-11-26T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:synthetic ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" .
+
+ex:class-before a assertion:Assertion ;
+    core:describes ex:ais-only ; assertion:predicate vehicle:hasFunctionalType ;
+    assertion:hasObject ex:70 ;
+    core:validFrom "2026-11-20T00:00:00Z"^^xsd:dateTime ;
+    core:validUntil "2026-11-21T00:00:00Z"^^xsd:dateTime ;
+    core:recordedAt "2026-11-20T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:synthetic ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" ;
+    assertion:evidence [ assertion:evidenceSource ex:synthetic ; assertion:locator "class-before" ] .
+
+ex:class-after a assertion:Assertion ;
+    core:describes ex:ais-only ; assertion:predicate vehicle:hasFunctionalType ;
+    assertion:hasObject ex:80 ;
+    core:validFrom "2026-11-21T00:00:00Z"^^xsd:dateTime ;
+    core:recordedAt "2026-11-21T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource ex:synthetic ; assertion:evidenceQuality "direct" ;
+    assertion:status "asserted" ;
+    assertion:evidence [ assertion:evidenceSource ex:synthetic ; assertion:locator "class-after" ] .

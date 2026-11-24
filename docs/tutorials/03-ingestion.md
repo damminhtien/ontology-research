@@ -185,7 +185,7 @@ Mở tab **Data Monitor** tại <http://127.0.0.1:8787/#/monitor>:
   `~/Data/ontology-research/data/events.jsonl`
 - SHACL validation gate: kết quả trên các ontology modules và benchmark datasets
   so với toàn bộ shape files
-- Competency queries: 41 executable queries, trạng thái pass/fail từng câu
+- Competency queries: 51 executable queries (41 legacy + 10 Vehicle Reference), trạng thái pass/fail từng câu
 
 Tab **Dashboard** có card "Events logged" hiển thị cùng số liệu.
 

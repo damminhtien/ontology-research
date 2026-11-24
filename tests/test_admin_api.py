@@ -457,5 +457,5 @@ class TestAdminExtendedFeatures:
         res = c.get("/api/admin/cq/run", headers=_auth())
         assert res.status_code == 200
         data = res.json()
-        assert data["total"] == 41
+        assert data["total"] == 51
         assert "questions" in data

@@ -1,0 +1,13 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+PREFIX wd: <http://www.wikidata.org/entity/>
+
+SELECT ?family ?familyName ?familySource ?model ?modelName ?modelSource WHERE {
+  VALUES ?family { wd:Q6475 wd:Q999999 }
+  ?family core:name ?familyName ; core:hasSource ?familySource .
+  ?model a vehicle:VehicleModel ;
+    vehicle:belongsToFamily ?family ;
+    core:name ?modelName ;
+    core:hasSource ?modelSource .
+}
+ORDER BY ?model

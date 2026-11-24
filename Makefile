@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -101,6 +101,10 @@ oxigraph-test:
 oxigraph-eval:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python tools/evaluate_oxigraph.py
 
+oxigraph-cq:
+	test -d "$(JENA_HOME)"
+	uv run --offline --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python tools/evaluate_oxigraph.py --cq-only "$(JENA_HOME)"
+
 query-adapter-eval:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} uv run --no-project --python 3.13 --with-requirements requirements.txt --with-requirements requirements/evaluation-oxigraph.txt python tools/compare_query_adapters.py $(QUERY_ADAPTER_ARGS)
 
@@ -167,6 +171,7 @@ docs-sync:
 	cp CODING_CONVENTIONS.md docs/generated/conventions.md
 	cp requirements/performance_slo.md docs/generated/performance_slo.md
 	cp requirements/competency_questions.md docs/generated/competency_questions.md
+	cp requirements/vehicle_reference_cqs.md docs/generated/vehicle_reference_cqs.md
 	cp requirements/scale_targets.md docs/generated/scale_targets.md
 
 docs-build: docs-sync

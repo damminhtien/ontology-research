@@ -1,0 +1,15 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX ex: <urn:benchmark:vehicle:>
+
+SELECT ?model ?modelName ?manufacturer ?manufacturerName ?modelSource ?manufacturerSource WHERE {
+  VALUES ?model { wd:Q18784360 ex:model-no-manufacturer }
+  ?model a vehicle:VehicleModel ;
+    core:name ?modelName ;
+    vehicle:madeBy ?manufacturer ;
+    core:hasSource ?modelSource .
+  ?manufacturer a core:Organization ;
+    core:name ?manufacturerName ;
+    core:hasSource ?manufacturerSource .
+}

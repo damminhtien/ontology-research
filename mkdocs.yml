@@ -80,6 +80,7 @@ nav:
       - Coding conventions: generated/conventions.md
       - Performance SLOs: generated/performance_slo.md
       - Competency questions: generated/competency_questions.md
+      - Vehicle Reference CQs: generated/vehicle_reference_cqs.md
       - Scale targets: generated/scale_targets.md
   - ADRs:
       - ADR-0001 Polyglot persistence: adr/ADR-0001-polyglot-persistence.md

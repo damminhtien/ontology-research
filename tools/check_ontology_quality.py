@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
-from cq_runner import REPO_ROOT, run_query_spec
+from cq_runner import REPO_ROOT, cq_dataset, read_cq_contract, run_query_spec, vehicle_fixture_paths
 from ontology_utils import dump_json, materialize_type_closure
 from pyshacl import validate as shacl_validate
 from rdflib import RDF, RDFS, BNode, Graph, Literal, URIRef
 from rdflib.namespace import OWL, SH
 from validate import load
-
-CQ_ROW = re.compile(r"\|\s*(CQ-\d+)\s*\|\s*(Q[1-6])\s*\|.+\|\s*(Required|Backlog)\s*\|")
 
 
 def _schema_report(graph: Graph) -> dict:
@@ -95,25 +92,8 @@ def _shacl_report(data: Graph, shapes: Graph) -> dict:
     }
 
 
-def _read_cq_contract(path: Path) -> dict[str, tuple[str, str]]:
-    questions: dict[str, tuple[str, str]] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not re.match(r"\s*\|\s*CQ-", line):
-            continue
-        row = CQ_ROW.fullmatch(line.strip())
-        if row is None:
-            raise ValueError(f"Malformed CQ contract row: {line}")
-        question, group, evidence = row.groups()
-        if question in questions:
-            raise ValueError(f"Duplicate CQ in {path.name}: {question}")
-        questions[question] = (group, evidence)
-    if not any(evidence == "Required" for _, evidence in questions.values()):
-        raise ValueError(f"No required competency questions in {path.name}")
-    return questions
-
-
 def _cq_report(graph: Graph, root: Path) -> dict:
-    questions = _read_cq_contract(root / "requirements" / "competency_questions.md")
+    questions = read_cq_contract(root)
     specs = {}
     errors = []
     benchmark = root / "benchmarks"
@@ -133,6 +113,11 @@ def _cq_report(graph: Graph, root: Path) -> dict:
         else:
             specs[question] = spec
 
+    datasets = {"legacy": graph}
+    if any(cq_dataset(question) == "vehicle_reference" for question in questions):
+        datasets["vehicle_reference"] = load(
+            sorted((root / "ontology").rglob("*.ttl")) + vehicle_fixture_paths(root)
+        )
     results = []
     for question, (group, evidence) in sorted(questions.items()):
         spec = specs.get(question)
@@ -148,7 +133,7 @@ def _cq_report(graph: Graph, root: Path) -> dict:
         elif not isinstance(spec.get("query_file"), str) or spec["query_file"] not in query_files:
             row["error"] = f"Missing or invalid query file: {spec.get('query_file')}"
         else:
-            result = run_query_spec(graph, spec, queries_dir=queries)
+            result = run_query_spec(datasets[cq_dataset(question)], spec, queries_dir=queries)
             row.update(
                 status="passed" if result["passed"] else "failed",
                 error=result["error"],

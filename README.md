@@ -45,7 +45,7 @@ tools/                         # CLI scripts: validate, DAG, manage_ontology, be
                                #   ingest_wikidata/tracking_feed, build_reference_lane,
                                #   merge/split/backfill/import_events, check_slo…
 registry/                      # Ontology release registry (SemVer enforcement)
-benchmarks/                    # 41 executable competency queries + expected results + SLO/e2e gates
+benchmarks/                    # 51 executable CQs (41 legacy + 10 Vehicle Reference) + expected results
 tests/                         # pytest suite (kernel, SHACL, CQ, lanes, corrections)
 docs/                          # ADRs 0001-0010, architecture, workflows, tutorials
 ```
@@ -65,7 +65,7 @@ nhóm SHACL canonical, DAG và toàn bộ unit tests. `make check` bổ sung cá
 benchmark timing để chạy local trước khi phát hành. GitHub chạy
 `ontology-conformance` theo lịch hàng tuần hoặc khi được gọi thủ công; lệnh
 `make conformance` vẫn sẵn để chạy local. Conformance kiểm tra OWL 2 DL/TBox,
-pySHACL và Jena trên canonical cùng interop fixtures, 41 competency queries và
+pySHACL và Jena trên canonical cùng interop fixtures, 51 competency queries và
 RDF canonicalization.
 
 > **Quy tắc commit**: xem [CODING_CONVENTIONS.md](CODING_CONVENTIONS.md).
@@ -94,9 +94,10 @@ Chi tiết bốn lane và các luồng correction có trong
 ## Dữ liệu và đường truy vấn
 
 Tra cứu entity, thời gian, quan hệ và provenance cho vận hành dùng read model
-PostgreSQL qua `QueryService`. 41 competency questions chạy như truy vấn ngữ
-nghĩa qua các adapter RDFLib, Jena hoặc Oxigraph. Oxigraph hiện là backend đánh
-giá; API không chuyển truy vấn vận hành sang đó.
+PostgreSQL qua `QueryService`. 51 competency questions chạy như truy vấn ngữ
+nghĩa qua các adapter RDFLib, Jena hoặc Oxigraph. 10 câu Vehicle Reference có
+fixture riêng, còn 41 câu legacy giữ dataset hiện tại. Oxigraph hiện là
+backend đánh giá; API không chuyển truy vấn vận hành sang đó.
 
 Ontology core có 19 lớp và 34 thuộc tính. Các term theo domain nằm trong module
 có version. SHACL kiểm tra hợp đồng dữ liệu của từng lane; dependency DAG giữ

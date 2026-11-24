@@ -1,0 +1,10 @@
+{
+  "id": "VR-06",
+  "group": "Q2",
+  "query_file": "vr06_crosswalk_candidates.rq",
+  "variables": ["crosswalk", "sourceIdentifier", "targetEntity", "status", "basis", "fromSource", "toSource"],
+  "rows": [
+    ["urn:benchmark:vehicle:a320-candidate", "urn:benchmark:vehicle:a320-designator", "http://www.wikidata.org/entity/Q18784360", "candidate", "matching series name and code", "urn:benchmark:vehicle:openflights", "urn:benchmark:vehicle:wikidata"],
+    ["urn:benchmark:vehicle:a320-decoy", "urn:benchmark:vehicle:a320-designator", "urn:benchmark:vehicle:unresolved", "unresolved", "same label only", "urn:benchmark:vehicle:synthetic", "urn:benchmark:vehicle:wikidata"]
+  ]
+}

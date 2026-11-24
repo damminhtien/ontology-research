@@ -1,0 +1,20 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+PREFIX aviation: <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+
+SELECT ?case ?item ?kind ?label ?source WHERE {
+  VALUES (?case ?item ?kind) {
+    ("model" <http://www.wikidata.org/entity/Q18784360> vehicle:VehicleModel)
+    ("type" <urn:benchmark:vehicle:80> skos:Concept)
+    ("individual" <urn:benchmark:vehicle:fixture-airframe> aviation:Aircraft)
+  }
+  ?item a ?kind .
+  { ?item core:hasSource ?source }
+  UNION
+  { ?item dcterms:source ?source }
+  OPTIONAL { ?item core:name ?label }
+  OPTIONAL { ?item skos:prefLabel ?label }
+}
+ORDER BY ?case

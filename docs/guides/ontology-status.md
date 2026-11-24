@@ -89,7 +89,7 @@ ngày 2026-11-16 có 9 trong 15 shape target theo class với focus node; combin
 corpus conform. `make conformance` kiểm tra export canonical và interop bằng
 pySHACL và Jena, gồm fixture hợp lệ và lỗi. Unit regressions bao phủ assertion,
 document, unresolved reference, identifier và observation result. CQ contract
-có 41 câu bắt buộc trên workload cố định; xem
+có 51 câu bắt buộc (41 legacy và 10 Vehicle Reference) trên workload cố định; xem
 [Competency Questions](../generated/competency_questions.md).
 
 ## 5. Gaps & hành động

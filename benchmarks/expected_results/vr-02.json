@@ -1,0 +1,9 @@
+{
+  "id": "VR-02",
+  "group": "Q2",
+  "query_file": "vr02_family_models.rq",
+  "variables": ["family", "familyName", "familySource", "model", "modelName", "modelSource"],
+  "rows": [
+    ["http://www.wikidata.org/entity/Q6475", "Airbus A320 family", "urn:benchmark:vehicle:wikidata", "http://www.wikidata.org/entity/Q18784360", "Airbus A320", "urn:benchmark:vehicle:wikidata"]
+  ]
+}

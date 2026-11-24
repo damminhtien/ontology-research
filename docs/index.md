@@ -16,7 +16,7 @@ vụ truy vấn theo nhu cầu.
 | **Ingestion** | Event log chỉ ghi nối tiếp; identity resolution và SHACL gate | `foundry/` |
 | **Read model** | PostgreSQL indexes cho identity, assertion và relation; replay có checkpoint | `foundry/projector.py` · `foundry/postgres_readmodel.py` |
 | **Query service** | Truy vấn vận hành có phân trang, timeout và giới hạn traversal | `foundry/query_service.py` · [OSINT query contract](https://github.com/damminhtien/ontology-research/blob/main/requirements/osint_queries.md) |
-| **Semantic queries** | 41 CQ regression cases chạy qua RDFLib, Jena và Oxigraph trong các evaluation targets | `benchmarks/` · `make conformance` |
+| **Semantic queries** | 51 CQ regression cases (41 legacy + 10 Vehicle Reference) chạy qua RDFLib, Jena và Oxigraph | `benchmarks/` · `make conformance` |
 | **Governance** | SemVer registry, migration preflight, blast radius và stability | `registry/` |
 | **Console UI** | Dashboard / Explorer / Versions / Impact / Monitor / Projection / Entity 360° / Semantic Query / provenance-scoped reads / token-gated Admin | `make console` |
 
@@ -68,7 +68,7 @@ foundry/            # platform: events (schema v4), identity, ingestion, project
 tools/              # CLI: validate, DAG check, manage_ontology, benchmark, check_slo,
                     #      ingest_wikidata, merge_entities, backfill_external_ids
 registry/           # release registry (SemVer enforcement)
-benchmarks/         # 41 executable competency queries + expected results + SLO baselines
+benchmarks/         # 51 executable competency queries + expected results + SLO baselines
 docs/               # bộ tài liệu này
 ```
 
