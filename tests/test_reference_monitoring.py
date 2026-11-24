@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import foundry.reference_monitoring as monitoring
 from foundry.provenance import normalize_source_id, stable_source_record_key
 from foundry.reference import (
@@ -9,6 +11,7 @@ from foundry.reference import (
     ReferenceEntity,
     ReferenceIdentifier,
     ReferenceLabel,
+    ReferenceQualifier,
     read_reference_snapshot,
     write_reference_snapshot,
 )
@@ -17,7 +20,7 @@ from foundry.reference_monitoring import (
     append_refresh_event,
     build_reference_status,
 )
-from foundry.reference_resolution import propose_vehicle_model_crosswalks
+from foundry.reference_resolution import VEHICLE_MATCH_STATUS, propose_vehicle_model_crosswalks
 
 AT = "2020-11-24T00:00:00Z"
 LICENSE_ID = "CC0-1.0"
@@ -26,10 +29,10 @@ ICAO_ID = normalize_source_id("icao-doc8643")
 WIKIDATA_ID = normalize_source_id("wikidata")
 
 
-def _concept(label: str, version: str) -> ReferenceConcept:
+def _concept(label: str, version: str, source_id: str = ICAO_ID) -> ReferenceConcept:
     return ReferenceConcept(
-        source_record_key=stable_source_record_key(ICAO_ID, "designator:A320"),
-        source_id=ICAO_ID,
+        source_record_key=stable_source_record_key(source_id, "designator:A320"),
+        source_id=source_id,
         source_version=version,
         license_id=LICENSE_ID,
         license_url=LICENSE_URL,
@@ -58,10 +61,22 @@ def _model() -> ReferenceEntity:
 def _write_candidate_snapshots(root, label="Airbus A320"):
     concept = _concept(label, "icao-v1")
     model = _model()
-    write_reference_snapshot([concept], root=root)
-    write_reference_snapshot([model], root=root)
+    source_snapshot = write_reference_snapshot([concept], root=root)
+    target_snapshot = write_reference_snapshot([model], root=root)
     candidate = propose_vehicle_model_crosswalks([concept], [model])[0]
-    resolution_info = write_reference_snapshot(candidate.to_assertions(), root=root)
+    assertions = []
+    for assertion in candidate.to_assertions():
+        if assertion.predicate == VEHICLE_MATCH_STATUS:
+            assertion = replace(
+                assertion,
+                qualifiers=(
+                    *assertion.qualifiers,
+                    ReferenceQualifier("sourceSnapshotId", source_snapshot.id),
+                    ReferenceQualifier("targetSnapshotId", target_snapshot.id),
+                ),
+            )
+        assertions.append(assertion)
+    resolution_info = write_reference_snapshot(assertions, root=root)
     return read_reference_snapshot(root, "vehicle-reference-resolution", resolution_info.id)
 
 
@@ -134,3 +149,16 @@ def test_freshness_threshold_is_optional_and_per_source(tmp_path):
     assert len(report["sources"]) == 1
     assert report["sources"][0]["stale"] is True
     assert report["sources"][0]["max_age_hours"] == 1
+
+
+def test_unrelated_source_refresh_does_not_stale_candidate_pair(tmp_path):
+    _write_candidate_snapshots(tmp_path)
+    unrelated_id = normalize_source_id("openflights")
+    write_reference_snapshot([_concept("unrelated", "openflights-v1", unrelated_id)], root=tmp_path)
+
+    drift = build_reference_status(tmp_path)["crosswalk_drift"]
+
+    assert drift["candidate_count"] == 1
+    assert drift["stale_candidate_count"] == 0
+    assert drift["input_sources_after_resolution"] == []
+    assert drift["refresh_required"] is False

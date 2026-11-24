@@ -132,7 +132,7 @@ các entity đó với Reference KG bằng assertion có bằng chứng.
 
 **Trạng thái ngày 2026-11-24:** Giai đoạn 0–2 đã hoàn tất. Maritime và
 aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đã
-được nạp từ ITU. Hai snapshot đã được chiếu vào PostgreSQL và API exact lookup
+được nạp từ ITU. Ba snapshot đã được chiếu vào PostgreSQL; API exact lookup
 đã smoke-test kèm provenance. Bước 5–6 có code và kiểm tra cục bộ; bước 7 có
 đường enrichment và fixture nhưng chưa xác minh trên feed OSINT production.
 Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
@@ -175,10 +175,10 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
-| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts và 500 design classes đã được nạp; mỗi Wikidata taxonomy giới hạn 500 records |
+| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 21 AIS-to-Wikidata ship-type review candidates |
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | 500 families và 500 models đã được nạp; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
-| 5 | Entity/model resolution | Candidate crosswalk và review queue | Pipeline và offline gates hoàn tất; status hiện có 0 candidate crosswalk nên chưa có mapping được resolve |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Hai snapshot (2.364 records) đã chiếu, pending 0; HTTP smoke tests cho AIS, ship type và aircraft model trả 200 kèm nguồn |
+| 5 | Entity/model resolution | Candidate crosswalk và review queue | Hai taxonomy có 21 label-based candidate links đang chờ review; chưa có accepted mapping. ICAO-to-model review còn chờ DOC 8643 export |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Ba snapshot (2.511 records) đã chiếu, pending 0; API identifier lookup trả source concept và 7 candidate crosswalks cho AIS code 76 |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code và fixture hoàn tất; local synthetic assertion resolve AIS 70; nối dữ liệu individual vehicle từ feed production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ và synthetic PostgreSQL 100K adapter probe hoàn tất; gold set độc lập, dữ liệu nguồn đại diện và API latency còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
@@ -378,28 +378,41 @@ khi vượt baseline mà vẫn tuân thủ identity safety policy. Ambiguous cas
 qua review queue, không tự merge model trùng tên.
 
 **Triển khai:** `foundry/reference_resolution.py` dùng `IdentityService` ở chế
-độ chỉ gợi ý, nạp `vehicle_model` làm index đích và tìm theo source code cùng
-labels. Mỗi identifier scheme của concept bị đặt policy candidate-only trong
-luồng này, kể cả namespace vốn authoritative ở identity lane. Candidate được
-lưu thành các `ReferenceAssertion` có source-record keys của cả hai phía,
-mapping basis, candidate method, ranking score và cờ `reviewRequired`. Score là
-thứ hạng của resolver, không phải xác suất đúng. Trùng tên giữ tất cả candidates;
-không có match thì không tạo mapping và record tiếp tục unresolved. Luồng này
-không phát `SourceRecordMatched` hay sửa canonical identity.
+độ chỉ gợi ý cho concept-to-model candidates, nạp `vehicle_model` làm index
+đích và tìm theo source code cùng labels. Với classification-to-classification
+crosswalks, `propose_reference_concept_crosswalks` so nhãn đã chuẩn hóa trong
+cùng ngôn ngữ; fuzzy candidates cần ít nhất hai token chung và Jaccard ≥ 0.5.
+Cả hai đường đều chỉ ghi candidate, giữ ambiguity, và ghi source-record keys
+của hai phía, mapping basis, candidate method, ranking score và
+`reviewRequired=true`. Score là thứ hạng, không phải xác suất đúng. Các luồng
+này không phát `SourceRecordMatched` hay sửa canonical identity.
 
-Tạo review queue từ snapshot ICAO và Wikidata bằng
-`.venv/bin/python tools/build_reference_crosswalks.py --source-id icao-doc8643 --target-id wikidata`.
-Có thể chọn snapshot cụ thể bằng `--source-snapshot`/`--target-snapshot` hoặc
-lọc scheme với `--scheme-id`. Snapshot kết quả nằm dưới source
-`vehicle-reference-resolution` và idempotent theo nội dung, phiên bản nguồn
-và thời điểm retrieval của các input snapshot.
+Tạo review queue từ snapshot AIS và Wikidata ship types bằng:
+
+```bash
+.venv/bin/python tools/build_reference_crosswalks.py \
+  --source-id itu-r-m1371 \
+  --scheme-id urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02 \
+  --target-id wikidata \
+  --target-kind concept \
+  --target-scheme-id urn:vehicle:scheme:wikidata:ship-type
+```
+
+Với ICAO designators, dùng `--source-id icao-doc8643` và target mặc định
+`wikidata`; export DOC 8643 phải có quyền sử dụng trước. Có thể chọn snapshot
+cụ thể bằng `--source-snapshot`/`--target-snapshot`. Snapshot kết quả nằm dưới
+source `vehicle-reference-resolution`; mỗi candidate ghi ID hai input snapshots.
+Lần chạy thay nhóm candidate của đúng cặp nguồn đích và giữ nguyên các cặp khác.
+Nếu không tạo được candidate mới, snapshot cũ được giữ để status có thể báo
+review khi input đã refresh. Drift monitoring so nội dung với đúng snapshot đã
+dùng cho từng cặp, không đánh stale các cặp không liên quan.
 
 **Hoàn tất implementation khi:** test offline chứng minh crosswalk candidate
 giữa hai source, giữ ambiguity trong review queue, không tự resolve bằng nhãn
-hay mã và ghi provenance đầy đủ. Đo coverage trên source snapshots thực tế sẽ
-hoàn tất khi có các snapshot production phù hợp; tại lần kiểm tra ngày
-2026-11-24, default reference root chưa có manifest cho `icao-doc8643` hoặc
-`wikidata`.
+hay mã và ghi provenance đầy đủ. Snapshot thực tế hiện có 21 AIS-to-Wikidata
+ship-type candidates; chúng chưa được con người adjudicate. Default reference
+root có Wikidata và ITU snapshots nhưng chưa có `icao-doc8643`, nên ICAO-to-model
+coverage vẫn chờ dữ liệu được cấp quyền.
 
 ##### Bước 6 — Xây Reference Query API
 
@@ -569,10 +582,12 @@ Wikidata refreshes merge by stable source key so refreshing one builder does
 not erase another taxonomy.
 
 The check-only gate passed. PostgreSQL migration 004 and projection were
-applied to the local `ontology_research` database: both source snapshots now
-project 2,364 records (609 concepts and 1,755 entities), with no pending
-projection. HTTP smoke tests returned status 200 for a Wikidata ship-type code,
-an aircraft-model QID and AIS code 80, with source attribution. The console
+applied to the local `ontology_research` database: ITU, Wikidata and the
+resolution snapshot now project 2,511 records (609 concepts, 1,755 entities
+and 147 crosswalk assertions), with no pending projection. HTTP smoke tests
+returned status 200 for a Wikidata ship-type code, an aircraft-model QID and
+AIS code 80, with source attribution. A further exact lookup for AIS code 76
+returned seven candidate links to Wikidata ship-type concepts. The console
 needs `FOUNDRY_DATABASE_URL=postgresql:///ontology_research` to use the
 PostgreSQL adapter; without it, the API selects the in-memory adapter.
 
@@ -582,7 +597,9 @@ adapter now spaces live requests by at least one minute and honors
 pages and completed successfully. A previous bounded refresh was interrupted
 after 6m35s and remains in the append-only refresh history. ICAO designators,
 independent gold data and representative production/API benchmarks remain
-outstanding. A local synthetic PostgreSQL adapter probe measured p95 4.122 ms
+outstanding. The current AIS-to-Wikidata review queue contains 21 candidates;
+all require human review and none are accepted mappings. A local synthetic
+PostgreSQL adapter probe measured p95 4.122 ms
 at 100K rows (51 runs, 10 warm-ups); the separate 100K in-process lookup p95
 was 2.447 ms. Neither result measures HTTP/API latency or current source-row
 performance. No 1M scale result is claimed without representative data and

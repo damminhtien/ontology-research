@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -23,7 +24,7 @@ from foundry.reference_contracts import (
 )
 
 REFERENCE_RESOLUTION_SOURCE_ID = normalize_source_id("vehicle-reference-resolution")
-REFERENCE_RESOLUTION_SOURCE_VERSION = "vehicle-model-crosswalk-v1"
+REFERENCE_RESOLUTION_SOURCE_VERSION = "vehicle-reference-crosswalk-v3"
 REFERENCE_RESOLUTION_LICENSE_ID = "NOASSERTION"
 WIKIDATA_ENTITY_SCHEME = "https://www.wikidata.org/"
 WIKIDATA_ENTITY_BASE = "https://www.wikidata.org/entity/"
@@ -64,56 +65,107 @@ class ReferenceCrosswalkCandidate:
 
     def to_assertions(self) -> tuple[ReferenceAssertion, ...]:
         """Serialize the candidate using the existing typed assertion contract."""
-        source = self.source_identifier
-        target = self.target_model
-        evidence_locator = f"{source.source_record_key}|{target.source_record_key}"
-        review_qualifiers = (
-            ReferenceQualifier(
-                "candidateScore", f"{self.ranking_score:.4f}", datatype_iri=XSD_DECIMAL
+        return _crosswalk_assertions(
+            crosswalk_id=self.crosswalk_id,
+            source=self.source_identifier,
+            target_id=reference_entity_iri(self.target_model),
+            target_source_id=self.target_model.source_id,
+            target_source_record_key=self.target_model.source_record_key,
+            status=self.status,
+            mapping_basis=self.mapping_basis,
+            candidate_method=self.resolution.candidate_method,
+            ranking_score=self.ranking_score,
+            retrieved_at=self.retrieved_at,
+        )
+
+
+@dataclass(frozen=True)
+class ReferenceConceptCrosswalkCandidate:
+    """A review-only mapping candidate between concepts in separate schemes."""
+
+    crosswalk_id: str
+    source_identifier: ReferenceConcept
+    target_concept: ReferenceConcept
+    mapping_basis: str
+    candidate_method: str
+    ranking_score: float
+    retrieved_at: str
+
+    @property
+    def status(self) -> str:
+        """Concept mappings remain candidates until a reviewer accepts them."""
+        return "candidate"
+
+    def to_assertions(self) -> tuple[ReferenceAssertion, ...]:
+        """Serialize the candidate with both source-record keys as evidence."""
+        return _crosswalk_assertions(
+            crosswalk_id=self.crosswalk_id,
+            source=self.source_identifier,
+            target_id=self.target_concept.concept_id,
+            target_source_id=self.target_concept.source_id,
+            target_source_record_key=self.target_concept.source_record_key,
+            status=self.status,
+            mapping_basis=self.mapping_basis,
+            candidate_method=self.candidate_method,
+            ranking_score=self.ranking_score,
+            retrieved_at=self.retrieved_at,
+        )
+
+
+def _crosswalk_assertions(
+    *,
+    crosswalk_id: str,
+    source: ReferenceConcept,
+    target_id: str,
+    target_source_id: str,
+    target_source_record_key: str,
+    status: str,
+    mapping_basis: str,
+    candidate_method: str,
+    ranking_score: float,
+    retrieved_at: str,
+) -> tuple[ReferenceAssertion, ...]:
+    """Serialize a typed crosswalk candidate without asserting equivalence."""
+    evidence_locator = f"{source.source_record_key}|{target_source_record_key}"
+    review_qualifiers = (
+        ReferenceQualifier("candidateScore", f"{ranking_score:.4f}", datatype_iri=XSD_DECIMAL),
+        ReferenceQualifier("candidateMethod", candidate_method),
+        ReferenceQualifier("reviewRequired", "true", datatype_iri=XSD_BOOLEAN),
+    )
+    facts = (
+        (RDF_TYPE, "entity", VEHICLE_CROSSWALK, ()),
+        (VEHICLE_SOURCE_IDENTIFIER, "entity", source.concept_id, ()),
+        (VEHICLE_TARGET_ENTITY, "entity", target_id, ()),
+        (VEHICLE_MATCH_STATUS, "literal", status, review_qualifiers),
+        (VEHICLE_MAPPING_BASIS, "literal", mapping_basis, ()),
+        (VEHICLE_FROM_SOURCE, "entity", source.source_id, ()),
+        (VEHICLE_TO_SOURCE, "entity", target_source_id, ()),
+    )
+    return tuple(
+        ReferenceAssertion(
+            source_record_key=stable_source_record_key(
+                REFERENCE_RESOLUTION_SOURCE_ID,
+                f"{crosswalk_id}:{predicate.rsplit('#', 1)[-1]}",
             ),
-            ReferenceQualifier("candidateMethod", self.resolution.candidate_method),
-            ReferenceQualifier("reviewRequired", "true", datatype_iri=XSD_BOOLEAN),
+            source_id=REFERENCE_RESOLUTION_SOURCE_ID,
+            source_version=REFERENCE_RESOLUTION_SOURCE_VERSION,
+            license_id=REFERENCE_RESOLUTION_LICENSE_ID,
+            license_url=None,
+            retrieved_at=retrieved_at,
+            subject=crosswalk_id,
+            predicate=predicate,
+            object_kind=object_kind,
+            object_id=value if object_kind == "entity" else None,
+            literal_value=value if object_kind == "literal" else None,
+            datatype_iri=XSD_STRING if object_kind == "literal" else None,
+            evidence_locator=evidence_locator,
+            evidence_text=(
+                f"{mapping_basis}; candidate ranking is not a match probability; review required"
+            ),
+            qualifiers=qualifiers,
         )
-        facts = (
-            (RDF_TYPE, "entity", VEHICLE_CROSSWALK, ()),
-            (VEHICLE_SOURCE_IDENTIFIER, "entity", source.concept_id, ()),
-            (VEHICLE_TARGET_ENTITY, "entity", reference_entity_iri(target), ()),
-            (VEHICLE_MATCH_STATUS, "literal", self.status, review_qualifiers),
-            (VEHICLE_MAPPING_BASIS, "literal", self.mapping_basis, ()),
-            (VEHICLE_FROM_SOURCE, "entity", source.source_id, ()),
-            (VEHICLE_TO_SOURCE, "entity", target.source_id, ()),
-        )
-        assertions: list[ReferenceAssertion] = []
-        for predicate, object_kind, value, qualifiers in facts:
-            field_name = predicate.rsplit("#", 1)[-1]
-            object_id = value if object_kind == "entity" else None
-            literal_value = value if object_kind == "literal" else None
-            assertions.append(
-                ReferenceAssertion(
-                    source_record_key=stable_source_record_key(
-                        REFERENCE_RESOLUTION_SOURCE_ID,
-                        f"{self.crosswalk_id}:{field_name}",
-                    ),
-                    source_id=REFERENCE_RESOLUTION_SOURCE_ID,
-                    source_version=REFERENCE_RESOLUTION_SOURCE_VERSION,
-                    license_id=REFERENCE_RESOLUTION_LICENSE_ID,
-                    license_url=None,
-                    retrieved_at=self.retrieved_at,
-                    subject=self.crosswalk_id,
-                    predicate=predicate,
-                    object_kind=object_kind,
-                    object_id=object_id,
-                    literal_value=literal_value,
-                    datatype_iri=XSD_STRING if object_kind == "literal" else None,
-                    evidence_locator=evidence_locator,
-                    evidence_text=(
-                        f"{self.mapping_basis}; "
-                        "candidate ranking is not a match probability; review required"
-                    ),
-                    qualifiers=qualifiers,
-                )
-            )
-        return tuple(assertions)
+        for predicate, object_kind, value, qualifiers in facts
+    )
 
 
 def propose_vehicle_model_crosswalks(
@@ -190,9 +242,94 @@ def propose_vehicle_model_crosswalks(
     return tuple(candidates[key] for key in sorted(candidates))
 
 
+def propose_reference_concept_crosswalks(
+    source_concepts: tuple[ReferenceConcept, ...] | list[ReferenceConcept],
+    target_concepts: tuple[ReferenceConcept, ...] | list[ReferenceConcept],
+    *,
+    minimum_similarity: float = 0.5,
+    retrieved_at: str | None = None,
+) -> tuple[ReferenceConceptCrosswalkCandidate, ...]:
+    """Suggest cross-scheme concept links from same-language labels only.
+
+    Exact normalized labels and token Jaccard matches are review candidates, not
+    accepted mappings. Fuzzy matches require at least two shared tokens so a
+    generic single word cannot generate a candidate by itself.
+    """
+    if not 0.0 <= minimum_similarity <= 1.0:
+        raise ValueError("minimum_similarity must be between zero and one")
+
+    sources = tuple(source_concepts)
+    targets = tuple(target_concepts)
+    target_labels = [
+        (target, label.language, _normalized_label(label.value))
+        for target in targets
+        for label in target.labels
+        if _normalized_label(label.value)
+    ]
+    retrieval_time = retrieved_at or _latest_retrieval_time((*sources, *targets))
+    candidates: dict[tuple[str, str], ReferenceConceptCrosswalkCandidate] = {}
+    for source in sources:
+        source_labels = {
+            (label.language, _normalized_label(label.value))
+            for label in source.labels
+            if _normalized_label(label.value)
+        }
+        for target, language, normalized_target in target_labels:
+            if source.source_id == target.source_id:
+                continue
+            matching_scores: list[tuple[float, str, str]] = []
+            for source_language, normalized_source in source_labels:
+                if source_language != language:
+                    continue
+                if normalized_source == normalized_target:
+                    matching_scores.append(
+                        (
+                            1.0,
+                            "exact_normalized_label",
+                            "same normalized language-tagged label; candidate only",
+                        )
+                    )
+                    continue
+                source_tokens = set(normalized_source.split())
+                target_tokens = set(normalized_target.split())
+                shared_tokens = source_tokens & target_tokens
+                union_tokens = source_tokens | target_tokens
+                similarity = len(shared_tokens) / len(union_tokens) if union_tokens else 0.0
+                if len(shared_tokens) >= 2 and similarity >= minimum_similarity:
+                    matching_scores.append(
+                        (
+                            similarity,
+                            "token_jaccard",
+                            "shared normalized language-tagged label tokens; candidate only",
+                        )
+                    )
+            if not matching_scores:
+                continue
+            score, method, basis = max(matching_scores, key=lambda item: (item[0], item[1]))
+            key = (source.source_record_key, target.source_record_key)
+            current = candidates.get(key)
+            if current is None or score > current.ranking_score:
+                candidates[key] = ReferenceConceptCrosswalkCandidate(
+                    crosswalk_id=_crosswalk_id(source, target),
+                    source_identifier=source,
+                    target_concept=target,
+                    mapping_basis=basis,
+                    candidate_method=method,
+                    ranking_score=score,
+                    retrieved_at=retrieval_time,
+                )
+    return tuple(candidates[key] for key in sorted(candidates))
+
+
 def _search_names(concept: ReferenceConcept) -> tuple[str, ...]:
     """Search the source code and its labels, removing duplicates stably."""
     return tuple(dict.fromkeys((concept.code, *(label.value for label in concept.labels))))
+
+
+def _normalized_label(value: str) -> str:
+    """Normalize punctuation and case without removing language-specific words."""
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    return " ".join("".join(char if char.isalnum() else " " for char in normalized).split())
 
 
 def _latest_retrieval_time(records: tuple[ReferenceConcept | ReferenceEntity, ...]) -> str:
@@ -230,14 +367,14 @@ def _index_entity_id(entity: ReferenceEntity) -> str:
     return f"urn:vehicle-reference-index:{digest}"
 
 
-def _crosswalk_id(concept: ReferenceConcept, entity: ReferenceEntity) -> str:
+def _crosswalk_id(concept: ReferenceConcept, target: ReferenceConcept | ReferenceEntity) -> str:
     """Create a deterministic crosswalk subject for one source-record pair."""
     key = "\0".join(
         (
             concept.source_id,
             concept.source_record_key,
-            entity.source_id,
-            entity.source_record_key,
+            target.source_id,
+            target.source_record_key,
         )
     )
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()

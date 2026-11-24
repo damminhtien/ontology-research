@@ -64,9 +64,11 @@ Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces
 incomplete fixture assertions instead of treating missing evidence as a
-correctly sourced fact. The production reference root must contain suitable
-maritime and aviation snapshots before representative production metrics can
-be computed.
+correctly sourced fact. The current local source snapshots produced 21 AIS to
+Wikidata ship-type candidates (147 crosswalk assertions); each remains in the
+review queue, and this count does not measure precision. The production
+reference root must contain suitable maritime and aviation snapshots before
+representative production metrics can be computed.
 
 ## Design targets
 

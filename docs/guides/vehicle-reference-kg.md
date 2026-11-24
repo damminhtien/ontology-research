@@ -120,10 +120,9 @@ resolution. The [FAA aircraft registration download](https://www.faa.gov/license
 may later supply U.S. registrations and make/model records; it is a national
 registry rather than a global source.
 
-## Candidate model crosswalks
+## Candidate crosswalks
 
-After both a source taxonomy snapshot and a Wikidata model snapshot are
-available, build a review queue:
+For aircraft designators to Wikidata model candidates, build a review queue:
 
 ```bash
 .venv/bin/python tools/build_reference_crosswalks.py \
@@ -138,13 +137,36 @@ Wikidata `vehicle_model` aliases and identifiers. Every identifier scheme is
 candidate-only for this operation, including schemes that have authoritative
 identity policies elsewhere.
 
+For AIS ship classifications to Wikidata ship-type concepts, compare labels
+within their schemes:
+
+```bash
+.venv/bin/python tools/build_reference_crosswalks.py \
+  --source-id itu-r-m1371 \
+  --scheme-id urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02 \
+  --target-id wikidata \
+  --target-kind concept \
+  --target-scheme-id urn:vehicle:scheme:wikidata:ship-type
+```
+
+Concept matching uses same-language normalized labels and token Jaccard
+similarity. Fuzzy suggestions require at least two shared tokens and a score of
+0.5 or higher. Exact and fuzzy results both stay `candidate` with
+`reviewRequired=true`; codes from different namespaces are never equated by
+string equality. Design classes remain a separate entity kind and are not
+treated as ship-type concepts or vessel models.
+
 The output source `vehicle-reference-resolution` stores seven typed assertions
-per candidate: its source concept, target model, `candidate` status, mapping
-basis and both source IDs. The status assertion carries a resolver ranking
-score, method and `reviewRequired=true`; the score is not a match probability.
-Ambiguous labels produce all matching models, and unmatched concepts do not
+per candidate: its source concept, target model or concept, `candidate` status,
+mapping basis and both source IDs. The status assertion carries a ranking score,
+method and `reviewRequired=true`; the score is not a match probability.
+Ambiguous labels produce all matching targets, and unmatched concepts do not
 produce a crosswalk. The tool does not append identity events or merge entities.
-Repeated runs over unchanged snapshots are idempotent.
+Each candidate records both input snapshot IDs. A run replaces only the selected
+source/target pair and preserves candidate groups for other pairs. If a run finds
+no candidates, it leaves the existing snapshot intact; status monitoring reports
+whether a later input snapshot needs the old candidates reviewed. Repeated runs
+over unchanged snapshots are idempotent.
 
 The CLI requires both source manifests before it can publish mappings. Offline
 fixtures exercise candidate generation, ambiguity, unresolved records and
@@ -294,9 +316,10 @@ Unscoped `ship_type` and `aircraft_type` reports remain unresolved. Provenance
 is filtered by the existing source grant, and owner/operator history remains
 available through `/api/v1/entities/{entity_id}/timeline`.
 
-The default reference root currently contains an ITU AIS snapshot with 109
-concepts, but no Wikidata or ICAO model/designator snapshots. A local API smoke
-test with a synthetic vehicle assertion resolved AIS code `70` to “Cargo ships,
-all ships of this type” and returned no model candidate. This verifies the
-scheme-scoped lookup path; it does not establish production vehicle coverage or
-a populated Entity 360 profile from live OSINT records.
+The default reference root contains an ITU AIS snapshot with 109 concepts and
+bounded Wikidata ship and aircraft taxonomy snapshots; it has no ICAO DOC 8643
+snapshot. A local API smoke test with a synthetic vehicle assertion resolved
+AIS code `70` to “Cargo ships, all ships of this type” and returned no model
+candidate. This verifies the scheme-scoped lookup path; it does not establish
+production vehicle coverage or a populated Entity 360 profile from live OSINT
+records.

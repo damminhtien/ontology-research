@@ -16,7 +16,10 @@ from foundry.reference import (
     ReferenceSnapshot,
     ReferenceSnapshotInfo,
 )
-from foundry.reference_resolution import propose_vehicle_model_crosswalks
+from foundry.reference_resolution import (
+    propose_reference_concept_crosswalks,
+    propose_vehicle_model_crosswalks,
+)
 from foundry.reference_validation import (
     ReferenceValidationError,
     validate_reference_snapshot_batch,
@@ -59,6 +62,21 @@ def _model() -> ReferenceEntity:
     )
 
 
+def _target_concept() -> ReferenceConcept:
+    return ReferenceConcept(
+        source_record_key=stable_source_record_key(WIKIDATA_ID, "ship-type:Q100"),
+        source_id=WIKIDATA_ID,
+        source_version="wikidata-v1",
+        license_id=LICENSE_ID,
+        license_url=LICENSE_URL,
+        retrieved_at=AT,
+        concept_id="urn:wikidata:ship-type:Q100",
+        scheme_id="urn:wikidata:ship-type",
+        code="Q100",
+        labels=(ReferenceLabel("en", "Airbus A320"),),
+    )
+
+
 def _snapshot(records) -> ReferenceSnapshot:
     records = tuple(records)
     if not records:
@@ -85,11 +103,26 @@ def _candidate_assertions():
     return propose_vehicle_model_crosswalks([_concept()], [_model()])[0].to_assertions()
 
 
+def _concept_candidate_assertions():
+    candidate = propose_reference_concept_crosswalks([_concept()], [_target_concept()])[0]
+    return candidate.to_assertions()
+
+
 def test_valid_candidate_links_require_both_current_source_records():
     snapshots = [
         _snapshot([_concept()]),
         _snapshot([_model()]),
         _snapshot(_candidate_assertions()),
+    ]
+
+    validate_reference_snapshot_batch(snapshots)
+
+
+def test_valid_concept_crosswalk_links_both_current_scheme_records():
+    snapshots = [
+        _snapshot([_concept()]),
+        _snapshot([_target_concept()]),
+        _snapshot(_concept_candidate_assertions()),
     ]
 
     validate_reference_snapshot_batch(snapshots)
@@ -114,8 +147,8 @@ def test_missing_assertion_evidence_locator_blocks_publication():
         validate_reference_snapshot_batch([_snapshot([assertion])])
 
 
-def test_crosswalk_without_its_target_model_blocks_publication():
-    with pytest.raises(ReferenceValidationError, match="unknown target model"):
+def test_crosswalk_without_its_target_reference_blocks_publication():
+    with pytest.raises(ReferenceValidationError, match="unknown target concept or model"):
         validate_reference_snapshot_batch(
             [_snapshot([_concept()]), _snapshot(_candidate_assertions())]
         )

@@ -14,7 +14,11 @@ from foundry.reference import (
     ReferenceSnapshot,
     read_reference_snapshot,
 )
-from foundry.reference_resolution import VEHICLE_MATCH_STATUS
+from foundry.reference_resolution import (
+    VEHICLE_FROM_SOURCE,
+    VEHICLE_MATCH_STATUS,
+    VEHICLE_TO_SOURCE,
+)
 from tools.ontology_utils import find_module_files
 
 REFRESH_LOG = Path("refresh") / "attempts.jsonl"
@@ -113,6 +117,15 @@ def _latest_records(snapshots: dict[str, ReferenceSnapshot]) -> dict[str, object
     return records
 
 
+def _snapshot_records(snapshot: ReferenceSnapshot) -> dict[str, object]:
+    """Index one snapshot's typed source records by stable source key."""
+    return {
+        record.source_record_key: record
+        for group in (snapshot.concepts, snapshot.entities, snapshot.assertions)
+        for record in group
+    }
+
+
 def _semantic_hash(record: object) -> str:
     content = asdict(record)
     for field in (
@@ -145,6 +158,7 @@ def _previous_snapshots(root: Path, manifests: dict[str, dict]) -> dict[str, Ref
 def _crosswalk_drift(
     snapshots: dict[str, ReferenceSnapshot],
     previous: dict[str, ReferenceSnapshot],
+    root: Path,
 ) -> dict:
     resolution = snapshots.get("urn:source:vehicle-reference-resolution")
     if resolution is None:
@@ -163,12 +177,20 @@ def _crosswalk_drift(
         for record in (*snapshot.concepts, *snapshot.entities, *snapshot.assertions)
     }
     resolution_created_at = _timestamp(resolution.info.created_at)
-    updated_inputs = sorted(
+    legacy_updated_inputs = sorted(
         source_id
         for source_id, snapshot in snapshots.items()
         if source_id != resolution.info.source_id
         and _timestamp(snapshot.info.created_at) > resolution_created_at
     )
+    source_ids_by_subject: dict[str, dict[str, str]] = {}
+    for assertion in resolution.assertions:
+        if assertion.object_kind != "entity" or assertion.object_id is None:
+            continue
+        if assertion.predicate == VEHICLE_FROM_SOURCE:
+            source_ids_by_subject.setdefault(assertion.subject, {})["source"] = assertion.object_id
+        elif assertion.predicate == VEHICLE_TO_SOURCE:
+            source_ids_by_subject.setdefault(assertion.subject, {})["target"] = assertion.object_id
     candidate_rows = [
         assertion
         for assertion in resolution.assertions
@@ -176,6 +198,8 @@ def _crosswalk_drift(
     ]
     stale = 0
     dangling = 0
+    updated_inputs: set[str] = set()
+    baseline_cache: dict[tuple[str, str], dict[str, object] | None] = {}
     for assertion in candidate_rows:
         keys = (
             assertion.evidence_locator.split("|", maxsplit=1) if assertion.evidence_locator else []
@@ -184,19 +208,67 @@ def _crosswalk_drift(
             dangling += 1
             stale += 1
             continue
-        changed = any(
-            key in previous_records
-            and _semantic_hash(previous_records[key]) != _semantic_hash(current_records[key])
-            and _timestamp(current_snapshot_by_key[key].info.created_at) > resolution_created_at
-            for key in keys
-        )
+
+        recorded_inputs = {qualifier.name: qualifier.value for qualifier in assertion.qualifiers}
+        recorded_source_snapshot = recorded_inputs.get("sourceSnapshotId")
+        recorded_target_snapshot = recorded_inputs.get("targetSnapshotId")
+        pair_sources = source_ids_by_subject.get(assertion.subject, {})
+        has_snapshot_ids = bool(recorded_source_snapshot and recorded_target_snapshot)
+        changed = False
+        if has_snapshot_ids and set(pair_sources) == {"source", "target"}:
+            for role, recorded_snapshot_id in (
+                ("source", recorded_source_snapshot),
+                ("target", recorded_target_snapshot),
+            ):
+                input_source_id = pair_sources[role]
+                current_snapshot = snapshots.get(input_source_id)
+                if current_snapshot is None:
+                    changed = True
+                    continue
+                if current_snapshot.info.id != recorded_snapshot_id:
+                    updated_inputs.add(input_source_id)
+                cache_key = (input_source_id, recorded_snapshot_id)
+                if cache_key not in baseline_cache:
+                    try:
+                        baseline_snapshot = read_reference_snapshot(
+                            root, input_source_id, recorded_snapshot_id
+                        )
+                    except (OSError, RuntimeError, ValueError):
+                        baseline_cache[cache_key] = None
+                    else:
+                        baseline_cache[cache_key] = _snapshot_records(baseline_snapshot)
+                baseline_records = baseline_cache[cache_key]
+                if baseline_records is None:
+                    changed = True
+                    continue
+                baseline_record = baseline_records.get(keys[0 if role == "source" else 1])
+                if baseline_record is None or _semantic_hash(baseline_record) != _semantic_hash(
+                    current_records[keys[0 if role == "source" else 1]]
+                ):
+                    changed = True
+        else:
+            # Crosswalks written before snapshot IDs were recorded use the
+            # resolution snapshot timestamp as a conservative compatibility rule.
+            inputs = set(pair_sources.values()) or set(legacy_updated_inputs)
+            updated_inputs.update(
+                source_id
+                for source_id in inputs
+                if source_id in snapshots
+                and _timestamp(snapshots[source_id].info.created_at) > resolution_created_at
+            )
+            changed = any(
+                key in previous_records
+                and _semantic_hash(previous_records[key]) != _semantic_hash(current_records[key])
+                and _timestamp(current_snapshot_by_key[key].info.created_at) > resolution_created_at
+                for key in keys
+            )
         if changed:
             stale += 1
     return {
         "candidate_count": len(candidate_rows),
         "stale_candidate_count": stale,
         "dangling_candidate_count": dangling,
-        "input_sources_after_resolution": updated_inputs,
+        "input_sources_after_resolution": sorted(updated_inputs),
         "refresh_required": bool(stale or updated_inputs),
         "drift_rule": (
             "source or target record missing, changed after crosswalk generation, "
@@ -339,7 +411,7 @@ def build_reference_status(root: Path, *, max_age_hours: float | None = None) ->
         "reference_root": str(root),
         "sources": _source_freshness(snapshots, _now(), max_age_hours),
         "refresh_attempts": _refresh_attempts(root),
-        "crosswalk_drift": _crosswalk_drift(snapshots, previous),
+        "crosswalk_drift": _crosswalk_drift(snapshots, previous, root),
         "projection_status": _projection_status(root, snapshots),
         "ontology_impact": _ontology_impact(root),
         "scope": {

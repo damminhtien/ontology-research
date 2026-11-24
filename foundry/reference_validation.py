@@ -122,22 +122,26 @@ def validate_reference_snapshot_batch(snapshots: Iterable[ReferenceSnapshot]) ->
             errors.append(f"crosswalk {crosswalk_id} is not scoped to the resolution source")
 
         source_ref = by_predicate[VEHICLE_SOURCE_IDENTIFIER][0]
-        target_ref = by_predicate[VEHICLE_TARGET_ENTITY][0]
+        target_link = by_predicate[VEHICLE_TARGET_ENTITY][0]
         from_ref = by_predicate[VEHICLE_FROM_SOURCE][0]
         to_ref = by_predicate[VEHICLE_TO_SOURCE][0]
         status = by_predicate[VEHICLE_MATCH_STATUS][0]
         concept = concepts_by_id.get(source_ref.object_id or "")
-        model = models_by_id.get(target_ref.object_id or "")
+        target_concept = concepts_by_id.get(target_link.object_id or "")
+        target_model = models_by_id.get(target_link.object_id or "")
+        target = target_concept or target_model
         if concept is None:
             errors.append(f"crosswalk {crosswalk_id} references an unknown source concept")
-        if model is None:
-            errors.append(f"crosswalk {crosswalk_id} references an unknown target model")
-        if source_ref.object_kind != "entity" or target_ref.object_kind != "entity":
+        if target is None:
+            errors.append(f"crosswalk {crosswalk_id} references an unknown target concept or model")
+        if source_ref.object_kind != "entity" or target_link.object_kind != "entity":
             errors.append(f"crosswalk {crosswalk_id} source and target must be entity references")
         if from_ref.object_id != (concept.source_id if concept else None):
             errors.append(f"crosswalk {crosswalk_id} source namespace does not match its concept")
-        if to_ref.object_id != (model.source_id if model else None):
-            errors.append(f"crosswalk {crosswalk_id} target namespace does not match its model")
+        if to_ref.object_id != (target.source_id if target else None):
+            errors.append(f"crosswalk {crosswalk_id} target namespace does not match its target")
+        if concept is not None and target is not None and concept.source_id == target.source_id:
+            errors.append(f"crosswalk {crosswalk_id} source and target must be different sources")
         if status.object_kind != "literal" or status.literal_value != "candidate":
             errors.append(f"crosswalk {crosswalk_id} must remain candidate-only")
         if not any(
@@ -154,9 +158,9 @@ def validate_reference_snapshot_batch(snapshots: Iterable[ReferenceSnapshot]) ->
         if len(evidence_keys) != 1 or not all(
             len(keys) == 2
             and concept is not None
-            and model is not None
+            and target is not None
             and keys[0] == concept.source_record_key
-            and keys[1] == model.source_record_key
+            and keys[1] == target.source_record_key
             for keys in evidence_keys
         ):
             errors.append(

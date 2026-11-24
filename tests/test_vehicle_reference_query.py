@@ -18,7 +18,10 @@ from foundry.reference import (
     write_reference_snapshot,
 )
 from foundry.reference_query import MemoryReferenceReadModel
-from foundry.reference_resolution import propose_vehicle_model_crosswalks
+from foundry.reference_resolution import (
+    propose_reference_concept_crosswalks,
+    propose_vehicle_model_crosswalks,
+)
 from foundry.reference_sources.icao_doc8643 import ICAO_SCHEME_ID
 
 WIKIDATA = normalize_source_id("wikidata")
@@ -143,3 +146,56 @@ def test_reference_queries_validate_exact_scheme_and_bounded_pages(tmp_path: Pat
     assert query.vehicle_types(scheme_id="urn:wrong:scheme", code="A320").total == 0
     assert query.vehicle_identifier("urn:wrong:scheme", "A320")["concepts"] == []
     assert query.vehicle_types(scheme_id=ICAO_SCHEME, code="A320", limit=1).has_more is False
+
+
+def test_classification_concept_crosswalk_is_queryable_as_review_candidate(tmp_path: Path):
+    source_id = normalize_source_id("itu-r-m1371")
+    source = ReferenceConcept(
+        source_record_key=stable_source_record_key(source_id, "ship-type:76"),
+        source_id=source_id,
+        source_version="itu-test-v1",
+        license_id="NOASSERTION",
+        license_url=None,
+        retrieved_at=AT,
+        concept_id="urn:ais:ship-type:76",
+        scheme_id="urn:ais:ship-type",
+        code="76",
+        labels=(ReferenceLabel("en", "Cargo ship, container ship"),),
+    )
+    target = ReferenceConcept(
+        source_record_key=stable_source_record_key(WIKIDATA, "ship-type:Q17210"),
+        source_id=WIKIDATA,
+        source_version="wikidata-v1",
+        license_id="CC0-1.0",
+        license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+        retrieved_at=AT,
+        concept_id="urn:wikidata:ship-type:Q17210",
+        scheme_id="urn:wikidata:ship-type",
+        code="Q17210",
+        labels=(ReferenceLabel("en", "container ship"),),
+    )
+    source_info = write_reference_snapshot([source], root=tmp_path)
+    target_info = write_reference_snapshot([target], root=tmp_path)
+    candidates = propose_reference_concept_crosswalks([source], [target])
+    resolution_info = write_reference_snapshot(
+        [assertion for candidate in candidates for assertion in candidate.to_assertions()],
+        root=tmp_path,
+    )
+    query = QueryService(
+        ReadModel(),
+        MemoryReferenceReadModel(
+            [
+                read_reference_snapshot(tmp_path, source_id, source_info.id),
+                read_reference_snapshot(tmp_path, WIKIDATA, target_info.id),
+                read_reference_snapshot(
+                    tmp_path, "vehicle-reference-resolution", resolution_info.id
+                ),
+            ]
+        ),
+    )
+
+    result = query.vehicle_identifier("urn:ais:ship-type", "76")
+
+    assert len(result["crosswalks"]) == 1
+    assert result["crosswalks"][0]["target_entity"] == target.concept_id
+    assert result["crosswalks"][0]["match_status"] == "candidate"
