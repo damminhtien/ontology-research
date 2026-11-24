@@ -4,3 +4,4 @@
 event_schema = 6
 lake = 1
 reference_lane = 2
+raw_reference_manifest = 1

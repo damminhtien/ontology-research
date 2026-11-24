@@ -5,6 +5,16 @@ modules (xem `docs/CHANGELOG.md`, sinh tự động từ registry). Số phiên 
 hành nằm trong file `VERSION` ở gốc repo; source code đọc qua
 `foundry/versioning.py` và **không bao giờ hardcode** số phiên bản.
 
+## raw_reference_manifest
+
+### 1 — 2026-11-24
+
+- Introduces source-scoped raw snapshots containing exact downloaded bytes,
+  source URL, content type, source version, license metadata, retrieval time
+  and SHA-256. The manifest is the publication index; identical source requests
+  are idempotent, while identical response bytes from different URLs retain
+  separate request provenance.
+
 ## event_schema
 
 ### 6 — 2026-11-15

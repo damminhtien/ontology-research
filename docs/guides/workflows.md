@@ -52,6 +52,26 @@ Parquet riêng, có source version, license, retrieval time, evidence và
 qualifiers. `build_reference_lane.py` tiếp tục ghi lane Wikidata tương thích;
 các snapshot schema v1 vẫn đọc được.
 
+### Maritime Vehicle Reference
+
+```bash
+.venv/bin/python tools/build_maritime_reference.py \
+  --source all --page-size 500 --max-records 500
+```
+
+Lệnh tạo hai snapshot độc lập: mã phân loại AIS 0 và 01–99 từ ITU-R M.1371-6,
+cùng tối đa 500 ship type concepts và 500 ship classes từ Wikidata. Raw DOCX và
+SPARQL JSON pages được lưu dưới `raw/` trong reference root để có thể replay;
+Parquet concepts/entities được lưu dưới `sources/` theo source contract. Ship
+type là `ReferenceConcept`, ship class là `design_class`; P279/P176 được giữ
+như relation do Wikidata báo cáo. AIS code chỉ tạo classification concept,
+không tự gán model hoặc design class cho một tàu.
+
+Wikidata structured data dùng CC0. Snapshot ITU ghi `NOASSERTION` và URL terms
+của ITU; metadata không khẳng định quyền phân phối lại tài liệu. Xem [Vehicle
+Reference KG](vehicle-reference-kg.md) để biết cách giới hạn và kiểm tra dữ
+liệu.
+
 ## 2. Nạp feed tracking (sensor → observation → track)
 
 Feed AIS JSONL (`mmsi`, `name`, `sensor_id`, `track_id`, `position_uri`,
