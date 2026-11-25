@@ -138,8 +138,8 @@ normalize cùng unit, statement locator và qualifiers. Ba source snapshots đã
 chiếu vào PostgreSQL tổng cộng 2.595 records; status hiện báo
 projection pending 0 và crosswalk stale 0. API exact lookup và specifications
 đã smoke-test; provenance được trả theo source-scope policy. Bước 5–6 có code
-và kiểm tra cục bộ; bước 7 có đường enrichment và fixture nhưng chưa xác minh
-trên feed OSINT production.
+và kiểm tra cục bộ. Bước 7 có API lịch sử owner/operator có phân trang, nhưng
+chưa xác minh trên feed OSINT production.
 Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
 10K/100K; gold set độc lập, truy vấn API production và benchmark bằng dữ liệu
 nguồn đại diện chưa có. Bước 9 có refresh, diff, preflight và status tooling;
@@ -184,7 +184,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | 500 families và 500 models đã được nạp; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | Hai taxonomy có 21 label-based candidate links đang chờ review; chưa có accepted mapping. ICAO-to-model review còn chờ DOC 8643 export |
 | 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Ba snapshot (2.511 records) đã chiếu, pending 0; API identifier lookup trả source concept và 7 candidate crosswalks cho AIS code 76 |
-| 7 | Liên kết dữ liệu OSINT | Entity enrichment | Code và fixture hoàn tất; một archive Open Waters record đã resolve qua API với provenance; tích hợp feed production và Entity 360 còn chờ |
+| 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
 
@@ -558,6 +558,19 @@ identity and projection and no PostgreSQL adapter. Production logs, database,
 and lake were not touched. This verifies timeline plus current reference
 enrichment for one archived source identity; operator/owner history and
 production OSINT integration remain unverified.
+
+**Owner/operator history API (2026-11-25):** Vehicle ontology 1.1.0 declares
+`vehicle:operatedBy` and `vehicle:ownedBy` from a physical vehicle to a
+`core:Organization`. SHACL checks the target type. Entity Intelligence now
+returns independently paged owner and operator assertion histories, including
+organization summaries, valid-time, source and evidence under source-scope
+filtering. The general timeline also supports indexed filtering by absolute
+predicate IRI. Synthetic API and query-adapter tests cover history paging,
+valid-time and evidence visibility. A read-only count of the current production
+event log (20,655 events, 10,523 `AssertionMade`) found no classification,
+model, owner or operator predicates. The production log was not modified; a
+source with explicit vehicle-to-organization evidence is still required to
+verify production Entity 360 coverage.
 
 ##### Bước 8 — Đánh giá giá trị của Reference KG
 

@@ -519,6 +519,31 @@
       "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
       "severity": "MAJOR",
       "version": "1.0.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "object-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy"
+        },
+        {
+          "detail": "object-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy"
+        }
+      ],
+      "commit": "4d86091",
+      "compatibility": "SAFE",
+      "date": "2026-11-25T05:24:30Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "MINOR",
+      "version": "1.1.0"
     }
   ]
 }

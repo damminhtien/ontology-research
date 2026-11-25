@@ -35,7 +35,11 @@ from foundry.query_service import (
 )
 from foundry.readmodel import ReadModelStore
 from foundry.storage import identity_service_for_log
-from foundry.vehicle_enrichment import vehicle_reference_enrichment
+from foundry.vehicle_enrichment import (
+    VEHICLE_OPERATED_BY,
+    VEHICLE_OWNED_BY,
+    vehicle_reference_enrichment,
+)
 
 router = APIRouter(prefix="/v1", tags=["OSINT intelligence"])
 
@@ -259,17 +263,42 @@ def get_entity_vehicle_reference(
     scope: Annotated[ProvenanceScope, Depends(provenance_scope)],
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
     offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    operator_limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    operator_offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    owner_limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    owner_offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
     timeout_ms: Annotated[int, Query(ge=10, le=5_000)] = DEFAULT_TIMEOUT_MS,
 ) -> dict:
     """Join one vehicle's source-declared type signals to reference data."""
     model = _read_model()
     _ensure_entity(model, entity_id)
+    query = _query_service()
     try:
-        page = _query_service().entity_timeline(
+        page = query.entity_timeline(
             entity_id,
             include_superseded=True,
             limit=limit,
             offset=offset,
+            timeout_ms=timeout_ms,
+        )
+        operator_page = query.entity_timeline(
+            entity_id,
+            include_superseded=True,
+            predicate_iri=VEHICLE_OPERATED_BY,
+            limit=operator_limit,
+            offset=operator_offset,
+            sort_by="valid_from",
+            descending=False,
+            timeout_ms=timeout_ms,
+        )
+        owner_page = query.entity_timeline(
+            entity_id,
+            include_superseded=True,
+            predicate_iri=VEHICLE_OWNED_BY,
+            limit=owner_limit,
+            offset=owner_offset,
+            sort_by="valid_from",
+            descending=False,
             timeout_ms=timeout_ms,
         )
     except ValueError as exc:
@@ -281,6 +310,16 @@ def get_entity_vehicle_reference(
     return {
         "entity_id": entity_id,
         **enrichment,
+        "operator_history": {
+            "assertions": [
+                _relationship_payload(item, model, scope) for item in operator_page.items
+            ],
+            **_page_payload(operator_page),
+        },
+        "owner_history": {
+            "assertions": [_relationship_payload(item, model, scope) for item in owner_page.items],
+            **_page_payload(owner_page),
+        },
         "total_assertions": page.total,
         "limit": page.limit,
         "offset": page.offset,
@@ -391,6 +430,7 @@ def get_entity_timeline(
     scope: Annotated[ProvenanceScope, Depends(provenance_scope)],
     include_superseded: bool = True,
     sort_by: Annotated[str, Query(pattern="^(recorded_at|valid_from)$")] = "recorded_at",
+    predicate_iri: Annotated[str | None, Query(max_length=2_000)] = None,
     descending: bool = True,
     limit: Annotated[int, Query(ge=1, le=100)] = DEFAULT_PAGE_SIZE,
     offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
@@ -404,6 +444,7 @@ def get_entity_timeline(
             include_superseded=include_superseded,
             sort_by=sort_by,
             descending=descending,
+            predicate_iri=predicate_iri,
             limit=limit,
             offset=offset,
             timeout_ms=timeout_ms,

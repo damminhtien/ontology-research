@@ -79,6 +79,30 @@ def _event_log(path):
                 },
             ),
             make_event(
+                "EntityCreated",
+                {
+                    "entity_id": "urn:test:operator:former",
+                    "entity_type": "Organization",
+                    "name": "Former Operator",
+                },
+            ),
+            make_event(
+                "EntityCreated",
+                {
+                    "entity_id": "urn:test:operator:current",
+                    "entity_type": "Organization",
+                    "name": "Current Operator",
+                },
+            ),
+            make_event(
+                "EntityCreated",
+                {
+                    "entity_id": "urn:test:owner:one",
+                    "entity_type": "Organization",
+                    "name": "Registered Owner",
+                },
+            ),
+            make_event(
                 "AssertionMade",
                 {
                     "assertion_id": "urn:test:assertion:position",
@@ -142,6 +166,58 @@ def _event_log(path):
                     ],
                 },
             ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:test:assertion:operator-former",
+                    "subject_id": ENTITY_ID,
+                    "predicate_iri": f"{VEHICLE_NS}operatedBy",
+                    "object": {"kind": "entity", "value": "urn:test:operator:former"},
+                    "valid_from": "2026-11-22T00:00:00Z",
+                    "valid_until": "2026-11-23T12:00:00Z",
+                    "source_ids": [FEED_SOURCE],
+                    "evidence": [
+                        {
+                            "source_id": FEED_SOURCE,
+                            "locator": "https://registry.example/aircraft/abc123/history/1",
+                        }
+                    ],
+                },
+            ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:test:assertion:operator-current",
+                    "subject_id": ENTITY_ID,
+                    "predicate_iri": f"{VEHICLE_NS}operatedBy",
+                    "object": {"kind": "entity", "value": "urn:test:operator:current"},
+                    "valid_from": "2026-11-23T12:00:00Z",
+                    "source_ids": [FEED_SOURCE],
+                    "evidence": [
+                        {
+                            "source_id": FEED_SOURCE,
+                            "locator": "https://registry.example/aircraft/abc123/history/2",
+                        }
+                    ],
+                },
+            ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:test:assertion:owner",
+                    "subject_id": ENTITY_ID,
+                    "predicate_iri": f"{VEHICLE_NS}ownedBy",
+                    "object": {"kind": "entity", "value": "urn:test:owner:one"},
+                    "valid_from": "2026-11-20T00:00:00Z",
+                    "source_ids": [FEED_SOURCE],
+                    "evidence": [
+                        {
+                            "source_id": FEED_SOURCE,
+                            "locator": "https://registry.example/aircraft/abc123/owner",
+                        }
+                    ],
+                },
+            ),
         ]
     )
     return log
@@ -171,9 +247,22 @@ def test_vehicle_reference_enrichment_resolves_only_declared_scheme_and_keeps_ca
             f"/api/v1/entities/{ENTITY_ID}/vehicle-reference",
             headers={"Authorization": "Bearer feed-reader"},
         )
+        operator_timeline = client.get(
+            f"/api/v1/entities/{ENTITY_ID}/timeline",
+            params={"predicate_iri": f"{VEHICLE_NS}operatedBy"},
+            headers={"Authorization": "Bearer feed-reader"},
+        )
+        operator_page = client.get(
+            f"/api/v1/entities/{ENTITY_ID}/vehicle-reference",
+            params={"offset": 100, "operator_limit": 1, "operator_offset": 1},
+            headers={"Authorization": "Bearer feed-reader"},
+        )
 
     assert anonymous.status_code == visible.status_code == 200
     assert anonymous.json()["classifications"] == []
+    assert anonymous.json()["operator_history"]["total"] == 2
+    assert anonymous.json()["operator_history"]["assertions"][0]["evidence"] == []
+    assert anonymous.json()["operator_history"]["assertions"][0]["redacted_evidence_count"] == 1
     result = visible.json()
     aircraft_type = next(
         item for item in result["classifications"] if item["field"] == "aircraft_type"
@@ -191,6 +280,30 @@ def test_vehicle_reference_enrichment_resolves_only_declared_scheme_and_keeps_ca
     )
     assert result["asserted_models"][0]["model_id"] == "https://www.wikidata.org/entity/Q100"
     assert result["asserted_models"][0]["model"]["entity_kind"] == "vehicle_model"
+    operator_history = result["operator_history"]
+    assert operator_history["total"] == 2
+    assert {item["target"]["name"] for item in operator_history["assertions"]} == {
+        "Former Operator",
+        "Current Operator",
+    }
+    assert all(item["source_ids"] == [FEED_SOURCE] for item in operator_history["assertions"])
+    assert all(item["evidence"] for item in operator_history["assertions"])
+    owner_history = result["owner_history"]
+    assert owner_history["total"] == 1
+    assert owner_history["assertions"][0]["target"]["name"] == "Registered Owner"
+    assert owner_history["assertions"][0]["valid_from"] == "2026-11-20T00:00:00Z"
+    assert operator_timeline.status_code == 200
+    assert operator_timeline.json()["total"] == 2
+    assert all(
+        item["predicate_iri"] == f"{VEHICLE_NS}operatedBy"
+        for item in operator_timeline.json()["assertions"]
+    )
+    assert operator_page.status_code == 200
+    assert operator_page.json()["operator_history"]["total"] == 2
+    assert operator_page.json()["operator_history"]["offset"] == 1
+    assert operator_page.json()["operator_history"]["assertions"][0]["target"]["name"] == (
+        "Current Operator"
+    )
 
     ship_type = next(item for item in result["classifications"] if item["field"] == "ship_type")
     assert ship_type["status"] == "unresolved"

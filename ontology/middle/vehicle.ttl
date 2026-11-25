@@ -17,7 +17,7 @@ skos:definition a owl:AnnotationProperty .
 <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> a owl:Ontology ;
     dcterms:title "Middle Layer: Vehicle reference model"@en ;
     dcterms:description "Shared semantic model for physical vehicles and vehicle reference resources."@en ;
-    dcterms:version "1.0.0" ;
+    dcterms:version "1.1.0" ;
     owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
     vann:preferredNamespacePrefix "vehicle" ;
     vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#" .
@@ -70,6 +70,18 @@ vehicle:hasModel a owl:ObjectProperty ;
     rdfs:range vehicle:VehicleModel ;
     rdfs:label "has model"@en ;
     rdfs:comment "Relates an individual physical vehicle to a reference model when supported by evidence."@en .
+
+vehicle:operatedBy a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range core:Organization ;
+    rdfs:label "operated by"@en ;
+    rdfs:comment "Relates an individual vehicle to an operator; assertion evidence and valid time describe when the relationship holds."@en .
+
+vehicle:ownedBy a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range core:Organization ;
+    rdfs:label "owned by"@en ;
+    rdfs:comment "Relates an individual vehicle to an owner; assertion evidence and valid time describe when the relationship holds."@en .
 
 vehicle:belongsToFamily a owl:ObjectProperty ;
     rdfs:domain vehicle:VehicleModel ;

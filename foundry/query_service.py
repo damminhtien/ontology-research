@@ -97,6 +97,7 @@ class OperationalQueryAdapter(Protocol):
         subject_id: str,
         *,
         include_superseded: bool,
+        predicate_iri: str | None,
         limit: int,
         offset: int,
         sort_by: str,
@@ -378,6 +379,7 @@ class QueryService:
         offset: int = 0,
         sort_by: str = "recorded_at",
         descending: bool = True,
+        predicate_iri: str | None = None,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ) -> QueryPage[dict]:
         """Return a bounded subject history ordered by recorded or valid time."""
@@ -386,11 +388,13 @@ class QueryService:
             raise ValueError("sort_by must be 'recorded_at' or 'valid_from'")
         if not isinstance(include_superseded, bool) or not isinstance(descending, bool):
             raise ValueError("timeline flags must be booleans")
+        predicate = require_absolute_iri(predicate_iri, "predicate_iri") if predicate_iri else None
         timeout = _validate_timeout(timeout_ms)
         with self._adapter.query_timeout(timeout):
             return self._adapter.assertion_history_page(
                 subject_id,
                 include_superseded=include_superseded,
+                predicate_iri=predicate,
                 limit=page_limit,
                 offset=page_offset,
                 sort_by=sort_by,

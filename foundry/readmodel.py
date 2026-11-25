@@ -288,6 +288,7 @@ class ReadModelStore(Protocol):
         subject_id: str,
         *,
         include_superseded: bool,
+        predicate_iri: str | None,
         limit: int,
         offset: int,
         sort_by: str,
@@ -1131,6 +1132,7 @@ class ReadModel:
         subject_id: str,
         *,
         include_superseded: bool = True,
+        predicate_iri: str | None = None,
         limit: int,
         offset: int,
         sort_by: str = "recorded_at",
@@ -1138,11 +1140,17 @@ class ReadModel:
     ) -> QueryPage[dict]:
         """Page all assertions currently assigned to the entity, including history."""
         canonical_subject = self._canonical_id(subject_id)
+        wanted = (
+            require_absolute_iri(predicate_iri, "predicate_iri")
+            if predicate_iri is not None
+            else None
+        )
         matches = [
             item
             for assertion_id, record in self._assertions.items()
             if record.subject_id == canonical_subject
             and (include_superseded or record.status == "asserted")
+            and (wanted is None or record.predicate_iri == wanted)
             if (item := self.get_assertion(assertion_id)) is not None
         ]
         matches.sort(

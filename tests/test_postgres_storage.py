@@ -119,6 +119,10 @@ def test_query_service_uses_postgres_indexes_and_bounded_contract(postgres_datab
     assert [row["assertion_id"] for row in history.items] == [
         "urn:assert:query-a-b",
     ]
+    filtered_history = queries.entity_timeline(entity_a, predicate_iri=relation)
+    assert [row["assertion_id"] for row in filtered_history.items] == [
+        "urn:assert:query-a-b",
+    ]
 
     with (
         pytest.raises(QueryTimeoutError),

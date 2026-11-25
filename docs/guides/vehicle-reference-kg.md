@@ -369,12 +369,23 @@ GET /api/v1/entities/{entity_id}/vehicle-reference?limit=100&offset=0
 
 The response contains `classifications`, directly asserted `hasModel` links in
 `asserted_models`, deduplicated `model_candidates`, `unresolved_count`, and the
-timeline page fields. A classification resolves only by exact scheme IRI and
-code. A crosswalk to a model remains a candidate with `assigned_to_vehicle: false`;
-the endpoint never turns a type code into an individual model assignment.
-Unscoped `ship_type` and `aircraft_type` reports remain unresolved. Provenance
-is filtered by the existing source grant, and owner/operator history remains
-available through `/api/v1/entities/{entity_id}/timeline`.
+timeline page fields. It also returns separately paged `operator_history` and
+`owner_history` collections. Each relationship includes its assertion ID,
+organization target when projected, valid-time interval, source IDs and evidence
+locators subject to the existing source grant. Their pagination is independent
+through `operator_limit`/`operator_offset` and `owner_limit`/`owner_offset`. A
+classification resolves only by exact scheme IRI and code. A crosswalk to a
+model remains a candidate with `assigned_to_vehicle: false`; the endpoint
+never turns a type code into an individual model assignment. Unscoped
+`ship_type` and `aircraft_type` reports
+remain unresolved.
+
+The shared timeline endpoint accepts an optional absolute `predicate_iri` and
+uses the read-model subject/predicate index. This supports bounded history
+queries for `vehicle:operatedBy` and `vehicle:ownedBy`, including superseded
+assertions and their evidence. These properties require organization targets;
+source-reported organization names are not promoted to canonical relations
+without resolving an organization entity and retaining source evidence.
 
 The default reference root contains an ITU AIS snapshot with 109 concepts and
 bounded Wikidata ship and aircraft taxonomy snapshots; it has no ICAO DOC 8643

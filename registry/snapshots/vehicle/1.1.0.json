@@ -1,0 +1,183 @@
+{
+  "date": "2026-11-25T05:24:30Z",
+  "file": "ontology/middle/vehicle.ttl",
+  "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+  "snapshot_version": 1,
+  "terms": {
+    "http://www.w3.org/2004/02/skos/core#Concept": {
+      "comment": "",
+      "kind": "class",
+      "label": "",
+      "parents": []
+    },
+    "http://www.w3.org/2004/02/skos/core#ConceptScheme": {
+      "comment": "",
+      "kind": "class",
+      "label": "",
+      "parents": []
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk": {
+      "comment": "A provenance-bearing mapping record between identifiers or entities from separate reference sources.",
+      "kind": "class",
+      "label": "Reference crosswalk",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/core#InformationObject"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#DesignClass": {
+      "comment": "A source-identified design or construction class for vehicles.",
+      "kind": "class",
+      "label": "Vehicle design class",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/core#Entity"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification": {
+      "comment": "A structured specification value with its source unit. Assertions attach source evidence and valid time to a model's specification relation.",
+      "kind": "class",
+      "label": "Technical specification",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/core#InformationObject"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle": {
+      "comment": "A physical transport platform. Domain-specific classes such as Vessel and Aircraft specialize this class.",
+      "kind": "class",
+      "label": "Vehicle",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/core#Platform"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleFamily": {
+      "comment": "A source-identified family grouping vehicle models.",
+      "kind": "class",
+      "label": "Vehicle family",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/core#Entity"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel": {
+      "comment": "A source-identified model or variant reference, distinct from an individual physical vehicle.",
+      "kind": "class",
+      "label": "Vehicle model",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/core#Entity"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#belongsToFamily": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel",
+      "kind": "object-property",
+      "label": "belongs to family",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleFamily"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#fromSource": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+      "kind": "object-property",
+      "label": "crosswalk source",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/core#Source"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasDesignClass": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+      "kind": "object-property",
+      "label": "has design class",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#DesignClass"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasFunctionalType": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+      "kind": "object-property",
+      "label": "has functional type",
+      "range": "http://www.w3.org/2004/02/skos/core#Concept"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+      "kind": "object-property",
+      "label": "has model",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasSpecification": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/core#Entity",
+      "kind": "object-property",
+      "label": "has specification",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#madeBy": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel",
+      "kind": "object-property",
+      "label": "made by",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/core#Organization"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#mappingBasis": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+      "kind": "data-property",
+      "label": "mapping basis",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#matchStatus": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+      "kind": "data-property",
+      "label": "crosswalk status",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+      "kind": "object-property",
+      "label": "operated by",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/core#Organization"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+      "kind": "object-property",
+      "label": "owned by",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/core#Organization"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/core#Platform",
+      "kind": "data-property",
+      "label": "reported classification code",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#sourceIdentifier": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+      "kind": "object-property",
+      "label": "source identifier concept",
+      "range": "http://www.w3.org/2004/02/skos/core#Concept"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#specificationKind": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification",
+      "kind": "data-property",
+      "label": "specification kind",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#specificationUnit": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification",
+      "kind": "object-property",
+      "label": "specification unit",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/core#Entity"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#specificationValue": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification",
+      "kind": "data-property",
+      "label": "source-reported specification value",
+      "range": "http://www.w3.org/2001/XMLSchema#decimal"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#targetEntity": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+      "kind": "object-property",
+      "label": "crosswalk target",
+      "range": "http://www.w3.org/2002/07/owl#Thing"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#toSource": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+      "kind": "object-property",
+      "label": "crosswalk target source",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/core#Source"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#variantOf": {
+      "domain": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel",
+      "kind": "object-property",
+      "label": "variant of",
+      "range": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel"
+    }
+  },
+  "version": "1.1.0"
+}

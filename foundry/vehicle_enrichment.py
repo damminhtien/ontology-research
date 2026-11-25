@@ -9,6 +9,8 @@ from foundry.namespaces import require_absolute_iri
 
 VEHICLE_NS = "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#"
 VEHICLE_HAS_MODEL = f"{VEHICLE_NS}hasModel"
+VEHICLE_OPERATED_BY = f"{VEHICLE_NS}operatedBy"
+VEHICLE_OWNED_BY = f"{VEHICLE_NS}ownedBy"
 VEHICLE_REPORTED_CLASSIFICATION_CODE = f"{VEHICLE_NS}reportedClassificationCode"
 TYPE_FIELDS = frozenset({"ship_type", "aircraft_type"})
 

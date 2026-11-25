@@ -177,6 +177,13 @@ Commit: `4cbf25d`
 
 ## vehicle
 
+### 1.1.0 (2026-11-25T05:24:30Z) - MINOR
+
+Commit: `4d86091`
+
+- + [MINOR] operatedBy: object-property added
+- + [MINOR] ownedBy: object-property added
+
 ### 1.0.0 (2026-11-25T04:57:17Z) - MAJOR
 
 Commit: `19acfef`

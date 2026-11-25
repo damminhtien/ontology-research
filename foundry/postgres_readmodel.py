@@ -770,6 +770,7 @@ class PostgresReadModelStore:
         subject_id: str,
         *,
         include_superseded: bool = True,
+        predicate_iri: str | None = None,
         limit: int,
         offset: int,
         sort_by: str = "recorded_at",
@@ -781,6 +782,9 @@ class PostgresReadModelStore:
         args: tuple = (canonical_subject,)
         if not include_superseded:
             where += " AND status = 'asserted'"
+        if predicate_iri is not None:
+            where += " AND predicate_iri = %s"
+            args += (require_absolute_iri(predicate_iri, "predicate_iri"),)
         order_column = {"recorded_at": "recorded_at", "valid_from": "valid_from"}[sort_by]
         direction = "DESC" if descending else "ASC"
         with self.database.connection() as connection:

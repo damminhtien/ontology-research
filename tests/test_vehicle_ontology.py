@@ -48,6 +48,8 @@ def test_vehicle_property_signatures_match_reference_cqs():
     graph = vehicle_ontology()
     signatures = {
         VEHICLE.hasModel: (RDFS.domain, VEHICLE.Vehicle, RDFS.range, VEHICLE.VehicleModel),
+        VEHICLE.operatedBy: (RDFS.domain, VEHICLE.Vehicle, RDFS.range, CORE.Organization),
+        VEHICLE.ownedBy: (RDFS.domain, VEHICLE.Vehicle, RDFS.range, CORE.Organization),
         VEHICLE.belongsToFamily: (
             RDFS.domain,
             VEHICLE.VehicleModel,
@@ -153,3 +155,29 @@ def test_design_class_specification_rejects_an_untyped_target():
 
     assert not conforms
     assert "TechnicalSpecification" in report
+
+
+def _vehicle_relationship_graph(*, organization_type: URIRef) -> tuple[Graph, Graph]:
+    data = Graph()
+    shapes = Graph().parse("shapes/vehicle_reference_shapes.ttl", format="turtle")
+    vehicle = URIRef("urn:test:vehicle")
+    source = URIRef("urn:test:vehicle-source")
+    organization = URIRef("urn:test:organization")
+    data.add((vehicle, RDF.type, VEHICLE.Vehicle))
+    data.add((vehicle, CORE.hasSource, source))
+    data.add((source, RDF.type, CORE.Source))
+    data.add((organization, RDF.type, organization_type))
+    data.add((vehicle, VEHICLE.operatedBy, organization))
+    data.add((vehicle, VEHICLE.ownedBy, organization))
+    return data, shapes
+
+
+def test_vehicle_operator_and_owner_relations_require_organizations():
+    valid_data, shapes = _vehicle_relationship_graph(organization_type=CORE.Organization)
+    conforms, _, report = validate(valid_data, shacl_graph=shapes)
+    assert conforms, report
+
+    invalid_data, shapes = _vehicle_relationship_graph(organization_type=CORE.Entity)
+    conforms, _, report = validate(invalid_data, shacl_graph=shapes)
+    assert not conforms
+    assert "Organization" in report
