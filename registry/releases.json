@@ -535,7 +535,7 @@
           "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy"
         }
       ],
-      "commit": "4d86091",
+      "commit": "5ffc7a0",
       "compatibility": "SAFE",
       "date": "2026-11-25T05:24:30Z",
       "file": "ontology/middle/vehicle.ttl",

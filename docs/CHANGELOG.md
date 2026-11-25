@@ -179,7 +179,7 @@ Commit: `4cbf25d`
 
 ### 1.1.0 (2026-11-25T05:24:30Z) - MINOR
 
-Commit: `4d86091`
+Commit: `5ffc7a0`
 
 - + [MINOR] operatedBy: object-property added
 - + [MINOR] ownedBy: object-property added
