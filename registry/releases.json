@@ -500,6 +500,25 @@
       "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
       "severity": "MINOR",
       "version": "0.2.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "domain: 'https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel' -> 'https://damminhtien.github.io/ontology-research/ontology/core#Entity'",
+          "kind": "changed",
+          "severity": "MAJOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasSpecification"
+        }
+      ],
+      "commit": "830438d",
+      "compatibility": "BREAKING",
+      "date": "2026-11-25T04:57:17Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": "Broaden hasSpecification to core:Entity; SHACL restricts use to model and design class.",
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "MAJOR",
+      "version": "1.0.0"
     }
   ]
 }

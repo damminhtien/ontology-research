@@ -143,10 +143,10 @@ class VehicleReferenceQueryAdapter(Protocol):
         """List models with an explicit variant relation to this model."""
         ...
 
-    def vehicle_model_specifications_page(
-        self, model_id: str, *, limit: int, offset: int
+    def vehicle_reference_specifications_page(
+        self, entity_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
-        """Read source assertions attached directly to one model."""
+        """Read source assertions attached to one model or design class."""
         ...
 
     def vehicle_identifier(self, scheme_id: str, code: str) -> dict:
@@ -625,13 +625,27 @@ class QueryService:
         offset: int = 0,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ) -> QueryPage[dict]:
-        """Read directly asserted specifications with source provenance."""
+        """Backward-compatible model-specific specification lookup."""
         normalized_id = _vehicle_model_id(model_id)
+        return self.vehicle_reference_specifications(
+            normalized_id, limit=limit, offset=offset, timeout_ms=timeout_ms
+        )
+
+    def vehicle_reference_specifications(
+        self,
+        entity_id: str,
+        *,
+        limit: int = DEFAULT_PAGE_SIZE,
+        offset: int = 0,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> QueryPage[dict]:
+        """Read specifications attached to a model or design class."""
+        normalized_id = _vehicle_reference_entity_id(entity_id)
         page_limit, page_offset = _validate_page(limit, offset)
         timeout = _validate_timeout(timeout_ms)
         adapter = self._require_reference_adapter()
         with adapter.query_timeout(timeout):
-            return adapter.vehicle_model_specifications_page(
+            return adapter.vehicle_reference_specifications_page(
                 normalized_id, limit=page_limit, offset=page_offset
             )
 
@@ -748,6 +762,15 @@ def _vehicle_model_id(value: str) -> str:
     if model_id.startswith("Q") and model_id[1:].isdigit() and model_id[1] != "0":
         return f"https://www.wikidata.org/entity/{model_id}"
     return require_absolute_iri(model_id, "model_id")
+
+
+def _vehicle_reference_entity_id(value: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("entity_id must be a non-empty Wikidata QID or absolute IRI")
+    entity_id = value.strip()
+    if entity_id.startswith("Q") and entity_id[1:].isdigit() and entity_id[1] != "0":
+        return f"https://www.wikidata.org/entity/{entity_id}"
+    return require_absolute_iri(entity_id, "entity_id")
 
 
 def _format_instant(instant: datetime) -> str:

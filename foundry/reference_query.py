@@ -106,19 +106,19 @@ class MemoryReferenceReadModel:
         ]
         return _page(variants, limit, offset)
 
-    def vehicle_model_specifications_page(
-        self, model_id: str, *, limit: int, offset: int
+    def vehicle_reference_specifications_page(
+        self, entity_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
-        """Return assertions attached to a model or its specification nodes."""
-        linked_subjects = {model_id}
-        for model in self._models_by_id().get(model_id, ()):
-            for relation in model.relations:
-                target_id = _relation_target_iri(model, relation.target_id)
+        """Return assertions attached to a reference entity or its specification nodes."""
+        linked_subjects = {entity_id}
+        for entity in self._all_entities_by_id().get(entity_id, ()):
+            for relation in entity.relations:
+                target_id = _relation_target_iri(entity, relation.target_id)
                 if relation.predicate_iri == VEHICLE_HAS_SPECIFICATION:
                     linked_subjects.add(target_id)
         for assertion in self._all_assertions():
             if (
-                assertion.subject == model_id
+                assertion.subject == entity_id
                 and assertion.predicate == VEHICLE_HAS_SPECIFICATION
                 and assertion.object_kind == "entity"
                 and assertion.object_id
@@ -132,6 +132,12 @@ class MemoryReferenceReadModel:
         ]
         assertions.sort(key=lambda row: (row["subject"], row["predicate_iri"], row["source_id"]))
         return _page(assertions, limit, offset)
+
+    def vehicle_model_specifications_page(
+        self, model_id: str, *, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """Backward-compatible model specification lookup."""
+        return self.vehicle_reference_specifications_page(model_id, limit=limit, offset=offset)
 
     def vehicle_identifier(self, scheme_id: str, code: str) -> dict:
         """Return exact concept, entity and related crosswalk records."""
@@ -217,6 +223,12 @@ class MemoryReferenceReadModel:
         return tuple(
             assertion for snapshot in self._current_snapshots() for assertion in snapshot.assertions
         )
+
+    def _all_entities_by_id(self) -> dict[str, list[ReferenceEntity]]:
+        result: dict[str, list[ReferenceEntity]] = defaultdict(list)
+        for entity in self._all_entities():
+            result[reference_entity_iri(entity)].append(entity)
+        return result
 
     def _models_by_id(self) -> dict[str, list[ReferenceEntity]]:
         result: dict[str, list[ReferenceEntity]] = defaultdict(list)

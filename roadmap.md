@@ -130,14 +130,16 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-24:** Giai đoạn 0–2 đã hoàn tất. Maritime và
+**Trạng thái ngày 2026-11-25:** Giai đoạn 0–2 đã hoàn tất. Maritime và
 aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đã
-được nạp từ ITU. Wikidata còn có 18 quantity statements thuộc 6 aircraft
-models, đã được normalize cùng unit, statement locator và qualifiers. Ba source
-snapshots đã chiếu vào PostgreSQL tổng cộng 2.583 records; status hiện báo
+được nạp từ ITU. Wikidata có 18 quantity statements thuộc 6 aircraft models
+và 3 quantity statements cho ship design class Q1061474; các claim được
+normalize cùng unit, statement locator và qualifiers. Ba source snapshots đã
+chiếu vào PostgreSQL tổng cộng 2.595 records; status hiện báo
 projection pending 0 và crosswalk stale 0. API exact lookup và specifications
-đã smoke-test kèm provenance. Bước 5–6 có code và kiểm tra cục bộ; bước 7 có
-đường enrichment và fixture nhưng chưa xác minh trên feed OSINT production.
+đã smoke-test; provenance được trả theo source-scope policy. Bước 5–6 có code
+và kiểm tra cục bộ; bước 7 có đường enrichment và fixture nhưng chưa xác minh
+trên feed OSINT production.
 Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
 10K/100K; gold set độc lập, truy vấn API production và benchmark bằng dữ liệu
 nguồn đại diện chưa có. Bước 9 có refresh, diff, preflight và status tooling;
@@ -353,11 +355,14 @@ Files dự kiến: `foundry/reference_sources/wikidata_vehicles.py`,
 types và design classes, tách classification khỏi model, và mọi quan hệ có
 source attribution.
 
-**Implementation update (2026-11-24):** reference root hiện có 500 Wikidata
+**Implementation update (2026-11-25):** reference root hiện có 500 Wikidata
 ship-type concepts và 500 ship design classes, cùng 109 ITU AIS concepts.
 Crosswalk AIS-to-Wikidata tạo 21 candidate có provenance và tất cả vẫn chờ
-human review. Bộ specification vừa nạp ở Bước 4 chỉ có aircraft models;
-maritime technical specifications vẫn cần nguồn và dữ liệu riêng.
+human review. Bổ sung specification có nguồn Wikidata cho design class
+`Q1061474` (`Invincible-class aircraft carrier`): 3 quantity claims về length,
+width và speed được lưu trong snapshot
+`snap-20261125T045143Z-91f812d4`, rồi promote vào PostgreSQL read model.
+Classification AIS không được dùng để suy ra design class hay model.
 
 ##### Bước 4 — Xây Aviation Reference KG
 
@@ -379,10 +384,15 @@ Giữ riêng các khái niệm sau:
 **Hoàn thành khi:** tra từ type designator hoặc model name trả về model
 candidates, family, manufacturer và độ chắc chắn của từng mapping.
 
-**Implementation update (2026-11-24):** `foundry/reference_sources/wikidata_vehicle_specs.py`
+**Implementation update (2026-11-25):** `foundry/reference_sources/wikidata_vehicle_specs.py`
 và `tools/build_vehicle_specifications.py` dùng Wikidata Action API để fetch
-bounded claims; mặc định tối đa 25, giới hạn 50 model mỗi request. Sáu property
-quantity về length, height, width, wingspan, speed và mass được giữ dưới dạng
+bounded claims; mặc định tối đa 25, giới hạn 50 reference entities mỗi request.
+Lựa chọn `--entity-kind design_class` hỗ trợ ship design classes song song với
+`vehicle_model`. Ontology `vehicle:hasSpecification` có domain `core:Entity`,
+SHACL giới hạn quan hệ này vào model hoặc design class, và API cung cấp route
+`/design-classes/{id}/specifications`. Thay đổi domain được quản lý bằng MAJOR
+release vehicle 1.0.0. Sáu property quantity về length, height, width,
+wingspan, speed và mass được giữ dưới dạng
 assertions có amount, unit, statement ID, rank, bounds, qualifiers và raw
 response replay. Lần ingest live đầu tiên lấy 50 model từ snapshot hiện tại,
 nhận 18 statements thuộc 6 model. Đây là claims do Wikidata báo cáo, chưa phải
@@ -450,6 +460,7 @@ GET /api/v1/reference/vehicle-types
 GET /api/v1/reference/models/{id}
 GET /api/v1/reference/models/{id}/variants
 GET /api/v1/reference/models/{id}/specifications
+GET /api/v1/reference/design-classes/{id}/specifications
 GET /api/v1/reference/identifiers/{scheme}/{code}
 GET /api/v1/reference/models/{id}/evidence
 GET /api/v1/reference/crosswalks

@@ -38,7 +38,10 @@ vehicle:ModelRelationsShape a sh:NodeShape ;
     sh:targetClass vehicle:VehicleModel ;
     sh:property [ sh:path vehicle:belongsToFamily ; sh:class vehicle:VehicleFamily ] ;
     sh:property [ sh:path vehicle:variantOf ; sh:class vehicle:VehicleModel ] ;
-    sh:property [ sh:path vehicle:madeBy ; sh:class core:Organization ] ;
+    sh:property [ sh:path vehicle:madeBy ; sh:class core:Organization ] .
+
+vehicle:ReferenceSpecificationShape a sh:NodeShape ;
+    sh:targetClass vehicle:VehicleModel, vehicle:DesignClass ;
     sh:property [ sh:path vehicle:hasSpecification ; sh:class vehicle:TechnicalSpecification ] .
 
 vehicle:TechnicalSpecificationShape a sh:NodeShape ;

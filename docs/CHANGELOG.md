@@ -177,6 +177,16 @@ Commit: `4cbf25d`
 
 ## vehicle
 
+### 1.0.0 (2026-11-25T04:57:17Z) - MAJOR
+
+Commit: `830438d`
+
+- ~ [MAJOR] hasSpecification: domain: 'https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel' -> 'https://damminhtien.github.io/ontology-research/ontology/core#Entity'
+
+#### Migration
+
+Broaden hasSpecification to core:Entity; SHACL restricts use to model and design class.
+
 ### 0.2.0 (2026-11-24T10:22:16Z) - MINOR
 
 Commit: `e1c48e1`

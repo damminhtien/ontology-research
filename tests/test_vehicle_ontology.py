@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from ontology_utils import find_module_files
-from rdflib import OWL, RDF, RDFS, Graph, Namespace
+from pyshacl import validate
+from rdflib import OWL, RDF, RDFS, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import XSD
 
 CORE = Namespace("https://damminhtien.github.io/ontology-research/ontology/core#")
@@ -64,7 +65,7 @@ def test_vehicle_property_signatures_match_reference_cqs():
         VEHICLE.hasFunctionalType: (RDFS.domain, VEHICLE.Vehicle, RDFS.range, SKOS.Concept),
         VEHICLE.hasSpecification: (
             RDFS.domain,
-            VEHICLE.VehicleModel,
+            CORE.Entity,
             RDFS.range,
             VEHICLE.TechnicalSpecification,
         ),
@@ -116,3 +117,39 @@ def test_vehicle_property_signatures_match_reference_cqs():
         ) in graph
         assert (prop, domain_predicate, domain) in graph
         assert (prop, range_predicate, range_) in graph
+
+
+def _design_class_specification_graph(*, typed_specification: bool) -> tuple[Graph, Graph]:
+    data = Graph()
+    shapes = Graph().parse("shapes/vehicle_reference_shapes.ttl", format="turtle")
+    design_class = URIRef("urn:test:design-class")
+    source = URIRef("urn:test:source")
+    specification = URIRef("urn:test:specification")
+    data.add((design_class, RDF.type, VEHICLE.DesignClass))
+    data.add((design_class, CORE.name, Literal("Example class", datatype=XSD.string)))
+    data.add((design_class, CORE.hasSource, source))
+    data.add((source, RDF.type, CORE.Source))
+    data.add((design_class, VEHICLE.hasSpecification, specification))
+    if typed_specification:
+        data.add((specification, RDF.type, VEHICLE.TechnicalSpecification))
+        data.add((specification, VEHICLE.specificationKind, Literal("length")))
+        data.add((specification, VEHICLE.specificationValue, Literal("210", datatype=XSD.decimal)))
+        data.add((specification, VEHICLE.specificationUnit, URIRef("urn:unit:metre")))
+    return data, shapes
+
+
+def test_design_class_can_have_a_typed_source_backed_specification():
+    data, shapes = _design_class_specification_graph(typed_specification=True)
+
+    conforms, _, report = validate(data, shacl_graph=shapes)
+
+    assert conforms, report
+
+
+def test_design_class_specification_rejects_an_untyped_target():
+    data, shapes = _design_class_specification_graph(typed_specification=False)
+
+    conforms, _, report = validate(data, shacl_graph=shapes)
+
+    assert not conforms
+    assert "TechnicalSpecification" in report

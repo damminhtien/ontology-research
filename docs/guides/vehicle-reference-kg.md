@@ -174,20 +174,23 @@ snapshot replay without network access.
 
 ## Technical specifications
 
-Add source-reported quantities for a bounded set of Wikidata vehicle models:
+Add source-reported quantities for a bounded set of Wikidata vehicle models or
+design classes:
 
 ```bash
 make vehicle-reference-specs \
-  REFERENCE_SPEC_ARGS='--max-models 25'
+  REFERENCE_SPEC_ARGS='--entity-kind design_class --max-entities 25'
 ```
 
-Select an explicit sample with repeated `--model-qid QID` arguments. The command
-queries only models already present in the latest Wikidata snapshot, archives
+Use `--entity-kind vehicle_model` (the default) or `design_class`. Select an
+explicit sample with repeated `--entity-qid QID` arguments; `--model-qid` and
+`--max-models` remain accepted aliases. The command queries only entities of
+the selected kind already present in the latest Wikidata snapshot, archives
 the raw [Wikidata Action API response](https://www.mediawiki.org/wiki/API:Presenting_Wikidata_knowledge),
 then merges typed assertion records into that source-scoped snapshot.
 `--from-raw` replays the latest archived specification response without network
-access. The default batch is 25 models; the hard cap is 50 per request. When
-passing explicit QIDs, set `--max-models` to at least the selected count.
+access. The default batch is 25 entities; the hard cap is 50 per request. When
+passing explicit QIDs, set `--max-entities` to at least the selected count.
 
 The initial property set is intentionally small:
 
@@ -200,13 +203,15 @@ The initial property set is intentionally small:
 | Speed | [P2052](https://www.wikidata.org/wiki/Property:P2052) |
 | Mass | [P2067](https://www.wikidata.org/wiki/Property:P2067) |
 
-Each statement becomes a model-to-specification link plus kind and quantity
-assertions, with a unit assertion when Wikidata reports a unit. The source
-amount and unit are kept as reported; statement IRI, rank, quantity bounds and
-statement qualifiers remain available as provenance. Values with different
-units or qualifiers are not collapsed into a single normalized number. The
-adapter reports source claims; it does not establish that Wikidata claims are
-authoritative measurements.
+Each statement becomes a model- or design-class-to-specification link plus
+kind and quantity assertions, with a unit assertion when Wikidata reports a
+unit. `vehicle:hasSpecification` has the shared `core:Entity` domain, while
+SHACL accepts this relation only on `VehicleModel` and `DesignClass` resources.
+The source amount and unit are kept as reported; statement IRI, rank, quantity
+bounds and statement qualifiers remain available as provenance. Values with
+different units or qualifiers are not collapsed into a single normalized
+number. The adapter reports source claims; it does not establish that Wikidata
+claims are authoritative measurements.
 
 ## Query API and PostgreSQL projection
 
@@ -230,6 +235,7 @@ GET /api/v1/reference/vehicle-types?scheme_id=...&code=...
 GET /api/v1/reference/models/{QID}
 GET /api/v1/reference/models/{QID}/variants
 GET /api/v1/reference/models/{QID}/specifications
+GET /api/v1/reference/design-classes/{QID}/specifications
 GET /api/v1/reference/identifiers/icao/{code}
 GET /api/v1/reference/identifiers?scheme_id={IRI}&code={code}
 GET /api/v1/reference/models/{QID}/evidence

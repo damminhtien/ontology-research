@@ -234,6 +234,24 @@ def get_vehicle_model_specifications(
     return _page_body(page, "specifications", scope)
 
 
+@router.get("/design-classes/{design_class_id}/specifications")
+def get_vehicle_design_class_specifications(
+    design_class_id: str,
+    scope: Annotated[ProvenanceScope, Depends(provenance_scope)],
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    timeout_ms: Annotated[int, Query(ge=10, le=5_000)] = DEFAULT_TIMEOUT_MS,
+) -> dict:
+    """List source-backed specifications attached to a vehicle design class."""
+    try:
+        page = reference_query_service().vehicle_reference_specifications(
+            design_class_id, limit=limit, offset=offset, timeout_ms=timeout_ms
+        )
+    except ValueError as exc:
+        raise _query_error(exc) from exc
+    return _page_body(page, "specifications", scope)
+
+
 @router.get("/models/{model_id}/evidence")
 def get_vehicle_model_evidence(
     model_id: str,

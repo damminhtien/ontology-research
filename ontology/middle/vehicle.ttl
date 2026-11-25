@@ -17,7 +17,7 @@ skos:definition a owl:AnnotationProperty .
 <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> a owl:Ontology ;
     dcterms:title "Middle Layer: Vehicle reference model"@en ;
     dcterms:description "Shared semantic model for physical vehicles and vehicle reference resources."@en ;
-    dcterms:version "0.2.0" ;
+    dcterms:version "1.0.0" ;
     owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
     vann:preferredNamespacePrefix "vehicle" ;
     vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#" .
@@ -104,10 +104,10 @@ vehicle:reportedClassificationCode a owl:DatatypeProperty ;
     rdfs:comment "The exact type code reported for an individual platform. Its classification scheme is retained in the same source evidence; resolving it to a SKOS concept is a separate scheme-scoped lookup."@en .
 
 vehicle:hasSpecification a owl:ObjectProperty ;
-    rdfs:domain vehicle:VehicleModel ;
+    rdfs:domain core:Entity ;
     rdfs:range vehicle:TechnicalSpecification ;
     rdfs:label "has specification"@en ;
-    rdfs:comment "Predicate used by assertion records for source-qualified specification claims."@en .
+    rdfs:comment "Links a source-qualified specification to a reference entity such as a vehicle model or design class."@en .
 
 #################################################################
 # Specification values

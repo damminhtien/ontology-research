@@ -276,10 +276,10 @@ class PostgresVehicleReferenceReadModel:
         items = tuple(self._model_rows([row[0] for row in ids]))
         return _page(items, total, limit, offset)
 
-    def vehicle_model_specifications_page(
-        self, model_id: str, *, limit: int, offset: int
+    def vehicle_reference_specifications_page(
+        self, entity_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
-        """Read source assertions on a model and linked specification nodes."""
+        """Read source assertions on a reference entity and linked specification nodes."""
         with self.database.connection() as connection:
             linked = connection.execute(
                 """SELECT object_id FROM reference_assertions
@@ -287,9 +287,9 @@ class PostgresVehicleReferenceReadModel:
                    UNION
                    SELECT target_id FROM reference_entity_relations
                    WHERE subject_id = %s AND predicate_iri = %s""",
-                (model_id, VEHICLE_HAS_SPECIFICATION, model_id, VEHICLE_HAS_SPECIFICATION),
+                (entity_id, VEHICLE_HAS_SPECIFICATION, entity_id, VEHICLE_HAS_SPECIFICATION),
             ).fetchall()
-            subjects = [model_id, *(row[0] for row in linked)]
+            subjects = [entity_id, *(row[0] for row in linked)]
             where = "subject_id = ANY(%s) AND predicate_iri <> %s"
             total = connection.execute(
                 f"SELECT count(*) FROM reference_assertions WHERE {where}",
@@ -308,6 +308,12 @@ class PostgresVehicleReferenceReadModel:
                 (subjects, VEHICLE_HAS_SPECIFICATION, limit, offset),
             ).fetchall()
         return _page(tuple(_assertion_row(row) for row in rows), total, limit, offset)
+
+    def vehicle_model_specifications_page(
+        self, model_id: str, *, limit: int, offset: int
+    ) -> QueryPage[dict]:
+        """Backward-compatible model specification lookup."""
+        return self.vehicle_reference_specifications_page(model_id, limit=limit, offset=offset)
 
     def vehicle_identifier(self, scheme_id: str, code: str) -> dict:
         """Return exact scheme-scoped concept and entity matches."""

@@ -31,6 +31,7 @@ from foundry.reference_sources.wikidata_vehicle_specs import (
     merge_vehicle_specification_batch,
     parse_vehicle_specification_page,
     select_vehicle_model_qids,
+    select_vehicle_reference_qids,
 )
 
 AT = "2026-11-24T00:00:00Z"
@@ -90,14 +91,22 @@ def _response() -> bytes:
 
 
 def _model(qid: str) -> ReferenceEntity:
+    return _reference_entity(qid, entity_kind="vehicle_model")
+
+
+def _design_class(qid: str) -> ReferenceEntity:
+    return _reference_entity(qid, entity_kind="design_class")
+
+
+def _reference_entity(qid: str, *, entity_kind: str) -> ReferenceEntity:
     return ReferenceEntity(
-        source_record_key=stable_source_record_key(WIKIDATA_SOURCE_ID, f"model:{qid}"),
+        source_record_key=stable_source_record_key(WIKIDATA_SOURCE_ID, f"{entity_kind}:{qid}"),
         source_id=WIKIDATA_SOURCE_ID,
         source_version=SOURCE_VERSION,
         license_id=WIKIDATA_LICENSE_ID,
         license_url=WIKIDATA_LICENSE_URL,
         retrieved_at=AT,
-        entity_kind="vehicle_model",
+        entity_kind=entity_kind,
         external_ids=(ReferenceIdentifier(WIKIDATA_SCHEME, qid),),
         names=(ReferenceLabel("en", f"Aircraft {qid}"),),
     )
@@ -248,5 +257,66 @@ def test_model_selection_is_numeric_bounded_and_rejects_non_model_qids():
 
     assert select_vehicle_model_qids(snapshot, max_models=2) == ("Q2", "Q10")
     assert select_vehicle_model_qids(snapshot, requested_qids=["Q100"]) == ("Q100",)
-    with pytest.raises(WikidataVehicleError, match="exceeds max_models"):
+    with pytest.raises(WikidataVehicleError, match="exceeds max_entities"):
         select_vehicle_model_qids(snapshot, max_models=1, requested_qids=["Q2", "Q100"])
+
+
+def test_design_class_quantities_keep_design_class_subject_and_replay(tmp_path: Path):
+    content = json.dumps(
+        {
+            "entities": {
+                "Q1061474": {
+                    "claims": {
+                        "P2043": [
+                            {
+                                "id": "Q1061474$length",
+                                "rank": "normal",
+                                "mainsnak": _snak(
+                                    {"amount": "+210", "unit": LENGTH_UNIT}, kind="quantity"
+                                ),
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ).encode()
+    source_snapshot_info = write_reference_snapshot([_design_class("Q1061474")], root=tmp_path)
+    source_snapshot = read_reference_snapshot(tmp_path, WIKIDATA_SOURCE_ID, source_snapshot_info.id)
+
+    qids = select_vehicle_reference_qids(
+        source_snapshot, entity_kind="design_class", requested_qids=["Q1061474"]
+    )
+    batch, raw_info = collect_wikidata_vehicle_specifications(
+        root=tmp_path,
+        entity_qids=qids,
+        fetcher=lambda _url, _timeout: content,
+        retrieved_at=AT,
+    )
+    replayed = load_latest_wikidata_vehicle_specifications_from_raw(root=tmp_path)
+    link = next(row for row in batch.assertions if row.predicate == VEHICLE_HAS_SPECIFICATION)
+
+    assert batch.entity_qids == ("Q1061474",)
+    assert link.subject == "https://www.wikidata.org/entity/Q1061474"
+    assert raw_info.id == batch.raw_snapshot_ids[0]
+    assert replayed == batch
+
+
+def test_design_class_spec_refresh_leaves_model_assertions_untouched(tmp_path: Path):
+    model_specs = _old_specification("Q100", "model-statement")
+    design_specs = _old_specification("Q1061474", "design-statement")
+    info = write_reference_snapshot(
+        [_model("Q100"), _design_class("Q1061474"), *model_specs, *design_specs],
+        root=tmp_path,
+    )
+    snapshot = read_reference_snapshot(tmp_path, WIKIDATA_SOURCE_ID, info.id)
+    batch = VehicleSpecificationBatch(entity_qids=("Q1061474",), assertions=())
+
+    merged = merge_vehicle_specification_batch(snapshot, batch)
+
+    links = {
+        row.subject: row.object_id
+        for row in merged
+        if isinstance(row, ReferenceAssertion) and row.predicate == VEHICLE_HAS_SPECIFICATION
+    }
+    assert links == {"https://www.wikidata.org/entity/Q100": "urn:vehicle:specification:Q100:old"}

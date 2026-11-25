@@ -1,4 +1,4 @@
-"""Fetch and replay source-reported Wikidata vehicle model quantities."""
+"""Fetch and replay source-reported Wikidata vehicle reference quantities."""
 
 from __future__ import annotations
 
@@ -50,8 +50,10 @@ VEHICLE_HAS_SPECIFICATION = f"{VEHICLE_NS}hasSpecification"
 VEHICLE_SPECIFICATION_KIND = f"{VEHICLE_NS}specificationKind"
 VEHICLE_SPECIFICATION_VALUE = f"{VEHICLE_NS}specificationValue"
 VEHICLE_SPECIFICATION_UNIT = f"{VEHICLE_NS}specificationUnit"
-DEFAULT_MAX_MODELS = 25
-MAX_MODELS_PER_QUERY = 50
+DEFAULT_MAX_ENTITIES = 25
+MAX_ENTITIES_PER_QUERY = 50
+DEFAULT_MAX_MODELS = DEFAULT_MAX_ENTITIES
+MAX_MODELS_PER_QUERY = MAX_ENTITIES_PER_QUERY
 _QID = re.compile(r"Q[1-9]\d*")
 _ENTITY_ID = re.compile(r"[QPL][1-9]\d*(?:-[FS][1-9]\d*)?")
 _SPECIFICATIONS = {
@@ -64,20 +66,41 @@ _SPECIFICATIONS = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class VehicleSpecificationBatch:
-    """One source response, including models that returned no quantities."""
+    """One source response, including entities that returned no quantities."""
 
-    model_qids: tuple[str, ...]
+    entity_qids: tuple[str, ...]
     assertions: tuple[ReferenceAssertion, ...]
     raw_snapshot_ids: tuple[str, ...] = ()
+
+    def __init__(
+        self,
+        entity_qids: tuple[str, ...] | None = None,
+        assertions: tuple[ReferenceAssertion, ...] = (),
+        raw_snapshot_ids: tuple[str, ...] = (),
+        *,
+        model_qids: tuple[str, ...] | None = None,
+    ) -> None:
+        """Build a batch and accept the former model-only keyword as an alias."""
+        if entity_qids is not None and model_qids is not None:
+            raise ValueError("provide entity_qids or model_qids, not both")
+        qids = entity_qids if entity_qids is not None else model_qids
+        object.__setattr__(self, "entity_qids", tuple(qids or ()))
+        object.__setattr__(self, "assertions", tuple(assertions))
+        object.__setattr__(self, "raw_snapshot_ids", tuple(raw_snapshot_ids))
+
+    @property
+    def model_qids(self) -> tuple[str, ...]:
+        """Backward-compatible alias for older model-only callers."""
+        return self.entity_qids
 
 
 @dataclass
 class _QuantityRow:
     """Aggregated values for one Wikidata statement GUID."""
 
-    model_qid: str
+    entity_qid: str
     property_id: str
     kind: str
     statement_iri: str
@@ -89,11 +112,11 @@ class _QuantityRow:
     qualifiers: set[ReferenceQualifier]
 
 
-def build_vehicle_specification_url(model_qids: tuple[str, ...] | list[str]) -> str:
-    """Build one bounded MediaWiki API request for selected model claims."""
-    qids = _validated_model_qids(model_qids)
-    if len(qids) > MAX_MODELS_PER_QUERY:
-        raise ValueError(f"a request may contain at most {MAX_MODELS_PER_QUERY} model QIDs")
+def build_vehicle_specification_url(entity_qids: tuple[str, ...] | list[str]) -> str:
+    """Build one bounded MediaWiki API request for selected reference claims."""
+    qids = _validated_entity_qids(entity_qids)
+    if len(qids) > MAX_ENTITIES_PER_QUERY:
+        raise ValueError(f"a request may contain at most {MAX_ENTITIES_PER_QUERY} entity QIDs")
     params = urlencode(
         {
             "action": "wbgetentities",
@@ -106,36 +129,58 @@ def build_vehicle_specification_url(model_qids: tuple[str, ...] | list[str]) -> 
     return f"{WIKIDATA_API_URL}?{params}"
 
 
+def select_vehicle_reference_qids(
+    snapshot: ReferenceSnapshot,
+    *,
+    entity_kind: str = "vehicle_model",
+    max_entities: int = DEFAULT_MAX_ENTITIES,
+    requested_qids: tuple[str, ...] | list[str] = (),
+) -> tuple[str, ...]:
+    """Choose a bounded model or design-class batch from a source snapshot."""
+    if entity_kind not in {"vehicle_model", "design_class"}:
+        raise ValueError("entity_kind must be 'vehicle_model' or 'design_class'")
+    if isinstance(max_entities, bool) or not 1 <= max_entities <= MAX_ENTITIES_PER_QUERY:
+        raise ValueError(f"max_entities must be between 1 and {MAX_ENTITIES_PER_QUERY}")
+    available = {
+        qid
+        for entity in snapshot.entities
+        if entity.entity_kind == entity_kind
+        if (qid := _wikidata_qid(entity)) is not None
+    }
+    if requested_qids:
+        qids = _validated_entity_qids(requested_qids)
+        if len(qids) > max_entities:
+            raise WikidataVehicleError(
+                f"requested entity count exceeds max_entities={max_entities}"
+            )
+        missing = sorted(set(qids) - available)
+        if missing:
+            raise WikidataVehicleError(
+                f"requested QIDs are not {entity_kind} entities in the current Wikidata snapshot: "
+                + ", ".join(missing)
+            )
+        return qids
+    ordered = sorted(available, key=lambda value: int(value[1:]))
+    if not ordered:
+        raise WikidataVehicleError(
+            f"the latest Wikidata snapshot contains no {entity_kind} entities"
+        )
+    return tuple(ordered[:max_entities])
+
+
 def select_vehicle_model_qids(
     snapshot: ReferenceSnapshot,
     *,
     max_models: int = DEFAULT_MAX_MODELS,
     requested_qids: tuple[str, ...] | list[str] = (),
 ) -> tuple[str, ...]:
-    """Choose bounded Wikidata vehicle models or validate an explicit selection."""
-    if isinstance(max_models, bool) or not 1 <= max_models <= MAX_MODELS_PER_QUERY:
-        raise ValueError(f"max_models must be between 1 and {MAX_MODELS_PER_QUERY}")
-    available = {
-        qid
-        for entity in snapshot.entities
-        if entity.entity_kind == "vehicle_model"
-        if (qid := _wikidata_qid(entity)) is not None
-    }
-    if requested_qids:
-        qids = _validated_model_qids(requested_qids)
-        if len(qids) > max_models:
-            raise WikidataVehicleError(f"requested model count exceeds max_models={max_models}")
-        missing = sorted(set(qids) - available)
-        if missing:
-            raise WikidataVehicleError(
-                "requested QIDs are not vehicle models in the current Wikidata snapshot: "
-                + ", ".join(missing)
-            )
-        return qids
-    ordered = sorted(available, key=lambda value: int(value[1:]))
-    if not ordered:
-        raise WikidataVehicleError("the latest Wikidata snapshot contains no vehicle models")
-    return tuple(ordered[:max_models])
+    """Backward-compatible model-only selector."""
+    return select_vehicle_reference_qids(
+        snapshot,
+        entity_kind="vehicle_model",
+        max_entities=max_models,
+        requested_qids=requested_qids,
+    )
 
 
 def parse_vehicle_specification_page(
@@ -152,40 +197,41 @@ def parse_vehicle_specification_page(
     if not isinstance(entities, dict):
         raise WikidataVehicleError("Wikidata specification response has no entities object")
 
-    model_qids: set[str] = set()
+    entity_qids: set[str] = set()
     rows: dict[tuple[str, str, str], _QuantityRow] = {}
-    for model_qid, entity in entities.items():
-        if not isinstance(model_qid, str) or not _QID.fullmatch(model_qid):
-            raise WikidataVehicleError("Wikidata specification response has an invalid model QID")
+    for entity_qid, entity in entities.items():
+        if not isinstance(entity_qid, str) or not _QID.fullmatch(entity_qid):
+            raise WikidataVehicleError("Wikidata specification response has an invalid entity QID")
         if not isinstance(entity, dict) or "missing" in entity:
-            raise WikidataVehicleError(f"Wikidata API did not return model {model_qid}")
-        model_qids.add(model_qid)
+            raise WikidataVehicleError(f"Wikidata API did not return entity {entity_qid}")
+        entity_qids.add(entity_qid)
         claims = entity.get("claims", {})
         if not isinstance(claims, dict):
-            raise WikidataVehicleError(f"Wikidata model {model_qid} has malformed claims")
+            raise WikidataVehicleError(f"Wikidata entity {entity_qid} has malformed claims")
         for property_id, kind in _SPECIFICATIONS.items():
             statements = claims.get(property_id, [])
             if not isinstance(statements, list):
                 raise WikidataVehicleError(f"Wikidata property {property_id} claims are malformed")
             for statement in statements:
-                row = _quantity_row_from_statement(model_qid, property_id, kind, statement)
+                row = _quantity_row_from_statement(entity_qid, property_id, kind, statement)
                 if row is not None:
-                    rows[(model_qid, property_id, row.statement_iri)] = row
+                    rows[(entity_qid, property_id, row.statement_iri)] = row
 
     assertions = tuple(
         assertion
         for key in sorted(rows)
         for assertion in _quantity_assertions(rows[key], retrieved_at=retrieved_at)
     )
-    if not model_qids:
-        raise WikidataVehicleError("Wikidata specification response returned no models")
-    return VehicleSpecificationBatch(tuple(sorted(model_qids)), assertions)
+    if not entity_qids:
+        raise WikidataVehicleError("Wikidata specification response returned no entities")
+    return VehicleSpecificationBatch(tuple(sorted(entity_qids)), assertions)
 
 
 def collect_wikidata_vehicle_specifications(
     *,
     root: Path,
-    model_qids: tuple[str, ...] | list[str],
+    entity_qids: tuple[str, ...] | list[str] = (),
+    model_qids: tuple[str, ...] | list[str] | None = None,
     timeout: float = 60.0,
     retries: int = 2,
     backoff: float = 5.0,
@@ -193,9 +239,13 @@ def collect_wikidata_vehicle_specifications(
     retrieved_at: str | None = None,
 ) -> tuple[VehicleSpecificationBatch, RawSnapshotInfo]:
     """Fetch one bounded API response and archive the exact bytes for replay."""
-    qids = _validated_model_qids(model_qids)
-    if len(qids) > MAX_MODELS_PER_QUERY:
-        raise ValueError(f"a request may contain at most {MAX_MODELS_PER_QUERY} model QIDs")
+    if model_qids is not None:
+        if entity_qids:
+            raise ValueError("provide entity_qids or the legacy model_qids, not both")
+        entity_qids = model_qids
+    qids = _validated_entity_qids(entity_qids)
+    if len(qids) > MAX_ENTITIES_PER_QUERY:
+        raise ValueError(f"a request may contain at most {MAX_ENTITIES_PER_QUERY} entity QIDs")
     retrieval_time = retrieved_at or datetime.now(UTC).isoformat()
     source_url = build_vehicle_specification_url(qids)
     content = _get_with_retry(
@@ -218,14 +268,14 @@ def collect_wikidata_vehicle_specifications(
         retrieved_at=retrieval_time,
     )
     batch = parse_vehicle_specification_page(content, retrieved_at=retrieval_time)
-    if set(batch.model_qids) != set(qids):
-        missing = sorted(set(qids) - set(batch.model_qids))
-        unexpected = sorted(set(batch.model_qids) - set(qids))
+    if set(batch.entity_qids) != set(qids):
+        missing = sorted(set(qids) - set(batch.entity_qids))
+        unexpected = sorted(set(batch.entity_qids) - set(qids))
         raise WikidataVehicleError(
             f"Wikidata specification response selection mismatch: missing={missing}, "
             f"unexpected={unexpected}"
         )
-    return VehicleSpecificationBatch(batch.model_qids, batch.assertions, (raw_info.id,)), raw_info
+    return VehicleSpecificationBatch(batch.entity_qids, batch.assertions, (raw_info.id,)), raw_info
 
 
 def load_latest_wikidata_vehicle_specifications_from_raw(
@@ -286,29 +336,29 @@ def load_latest_wikidata_vehicle_specifications_from_raw(
             "archived Wikidata specification bytes failed hash validation"
         ) from exc
     batch = parse_vehicle_specification_page(content, retrieved_at=retrieved_at)
-    requested_qids = _validated_model_qids(
+    requested_qids = _validated_entity_qids(
         parse_qs(urlparse(source_url).query).get("ids", [""])[0].split("|")
     )
-    if set(batch.model_qids) != set(requested_qids):
+    if set(batch.entity_qids) != set(requested_qids):
         raise WikidataVehicleError("archived Wikidata response does not match its request QIDs")
-    return VehicleSpecificationBatch(batch.model_qids, batch.assertions, (snapshot_id,))
+    return VehicleSpecificationBatch(batch.entity_qids, batch.assertions, (snapshot_id,))
 
 
 def merge_vehicle_specification_batch(
     snapshot: ReferenceSnapshot, batch: VehicleSpecificationBatch
 ) -> tuple[ReferenceConcept | ReferenceEntity | ReferenceAssertion, ...]:
-    """Replace specifications for selected models while preserving other records."""
-    selected_qids = set(_validated_model_qids(batch.model_qids))
+    """Replace specifications for selected reference entities, preserving other records."""
+    selected_qids = set(_validated_entity_qids(batch.entity_qids))
     available_qids = {
         qid
         for entity in snapshot.entities
-        if entity.entity_kind == "vehicle_model"
+        if entity.entity_kind in {"vehicle_model", "design_class"}
         if (qid := _wikidata_qid(entity)) is not None
     }
     missing = sorted(selected_qids - available_qids)
     if missing:
         raise WikidataVehicleError(
-            "specification batch refers to models absent from the reference snapshot: "
+            "specification batch refers to entities absent from the reference snapshot: "
             + ", ".join(missing)
         )
 
@@ -343,15 +393,15 @@ def build_vehicle_specification_snapshot(
     snapshot = read_reference_snapshot(reference_root, WIKIDATA_SOURCE_ID)
     records = merge_vehicle_specification_batch(snapshot, batch)
     info = write_reference_snapshot(records, root=reference_root)
-    return info.id, len(batch.model_qids), len(batch.assertions)
+    return info.id, len(batch.entity_qids), len(batch.assertions)
 
 
 def _quantity_assertions(row: _QuantityRow, *, retrieved_at: str) -> tuple[ReferenceAssertion, ...]:
     statement_id = row.statement_iri.rsplit("/", 1)[-1]
     specification_id = "urn:vehicle:specification:" + quote(
-        f"{row.model_qid}:{row.property_id}:{statement_id}", safe="-._~"
+        f"{row.entity_qid}:{row.property_id}:{statement_id}", safe="-._~"
     )
-    model_id = f"{WIKIDATA_ENTITY_BASE}{row.model_qid}"
+    entity_id = f"{WIKIDATA_ENTITY_BASE}{row.entity_qid}"
     qualifiers = set(row.qualifiers)
     qualifiers.add(ReferenceQualifier("wikibaseRank", row.rank_iri))
     if row.lower_bound is not None:
@@ -364,7 +414,7 @@ def _quantity_assertions(row: _QuantityRow, *, retrieved_at: str) -> tuple[Refer
         return ReferenceAssertion(
             source_record_key=stable_source_record_key(
                 WIKIDATA_SOURCE_ID,
-                f"vehicle-specification:{row.model_qid}:{row.property_id}:{statement_id}:{field}",
+                f"vehicle-specification:{row.entity_qid}:{row.property_id}:{statement_id}:{field}",
             ),
             source_id=WIKIDATA_SOURCE_ID,
             source_version=WIKIDATA_SOURCE_VERSION,
@@ -382,14 +432,14 @@ def _quantity_assertions(row: _QuantityRow, *, retrieved_at: str) -> tuple[Refer
             unit_iri=row.unit_iri if field == "value" else None,
             evidence_locator=row.statement_iri,
             evidence_text=(
-                f"Wikidata {row.property_id} {row.kind} quantity on {row.model_qid}; "
+                f"Wikidata {row.property_id} {row.kind} quantity on {row.entity_qid}; "
                 "raw amount and source unit preserved"
             ),
             qualifiers=spec_qualifiers if field == "value" else (),
         )
 
     assertions = (
-        assertion("link", model_id, VEHICLE_HAS_SPECIFICATION, "entity", specification_id),
+        assertion("link", entity_id, VEHICLE_HAS_SPECIFICATION, "entity", specification_id),
         assertion("kind", specification_id, VEHICLE_SPECIFICATION_KIND, "literal", row.kind),
         assertion("value", specification_id, VEHICLE_SPECIFICATION_VALUE, "literal", row.amount),
     )
@@ -401,7 +451,7 @@ def _quantity_assertions(row: _QuantityRow, *, retrieved_at: str) -> tuple[Refer
 
 
 def _quantity_row_from_statement(
-    model_qid: str, property_id: str, kind: str, statement: object
+    entity_qid: str, property_id: str, kind: str, statement: object
 ) -> _QuantityRow | None:
     if not isinstance(statement, dict):
         raise WikidataVehicleError(f"Wikidata property {property_id} has a malformed statement")
@@ -409,7 +459,7 @@ def _quantity_row_from_statement(
         return None
     statement_id = statement.get("id")
     mainsnak = statement.get("mainsnak")
-    if not isinstance(statement_id, str) or not statement_id.startswith(f"{model_qid}$"):
+    if not isinstance(statement_id, str) or not statement_id.startswith(f"{entity_qid}$"):
         raise WikidataVehicleError(f"Wikidata property {property_id} has an invalid statement ID")
     if not isinstance(mainsnak, dict):
         raise WikidataVehicleError(f"Wikidata statement {statement_id} has no main snak")
@@ -453,7 +503,7 @@ def _quantity_row_from_statement(
     lower_bound = _optional_quantity_bound(value.get("lowerBound"))
     upper_bound = _optional_quantity_bound(value.get("upperBound"))
     return _QuantityRow(
-        model_qid=model_qid,
+        entity_qid=entity_qid,
         property_id=property_id,
         kind=kind,
         statement_iri=f"{WIKIDATA_ENTITY_BASE}statement/{quote(statement_id, safe='$')}",
@@ -516,12 +566,17 @@ def _qualifier_from_snak(qualifier_id: str, snak: object) -> ReferenceQualifier 
     )
 
 
+def _validated_entity_qids(entity_qids: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    if isinstance(entity_qids, (str, bytes)) or not entity_qids:
+        raise ValueError("entity_qids must be a non-empty collection of QIDs")
+    if any(not isinstance(value, str) or not _QID.fullmatch(value) for value in entity_qids):
+        raise ValueError("entity_qids must contain only Wikidata QIDs")
+    return tuple(sorted(set(entity_qids), key=lambda value: int(value[1:])))
+
+
 def _validated_model_qids(model_qids: tuple[str, ...] | list[str]) -> tuple[str, ...]:
-    if isinstance(model_qids, (str, bytes)) or not model_qids:
-        raise ValueError("model_qids must be a non-empty collection of QIDs")
-    if any(not isinstance(value, str) or not _QID.fullmatch(value) for value in model_qids):
-        raise ValueError("model_qids must contain only Wikidata QIDs")
-    return tuple(sorted(set(model_qids), key=lambda value: int(value[1:])))
+    """Backward-compatible validator for model-only callers."""
+    return _validated_entity_qids(model_qids)
 
 
 def _wikidata_qid(entity: ReferenceEntity) -> str | None:

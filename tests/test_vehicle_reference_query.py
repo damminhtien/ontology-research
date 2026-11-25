@@ -63,6 +63,20 @@ def _model(qid: str, name: str, relations: tuple[ReferenceRelation, ...] = ()) -
     )
 
 
+def _design_class(qid: str, name: str) -> ReferenceEntity:
+    return ReferenceEntity(
+        source_record_key=stable_source_record_key(WIKIDATA, f"ship-design-class:{qid}"),
+        source_id=WIKIDATA,
+        source_version="wikidata-v1",
+        license_id="CC0-1.0",
+        license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+        retrieved_at=AT,
+        entity_kind="design_class",
+        external_ids=(ReferenceIdentifier(WIKIDATA_SCHEME, qid),),
+        names=(ReferenceLabel("en", name),),
+    )
+
+
 def _fixture_query_service(tmp_path: Path) -> QueryService:
     concept = _concept()
     model = _model("Q100", "Airbus A320")
@@ -71,7 +85,9 @@ def _fixture_query_service(tmp_path: Path) -> QueryService:
         "Airbus A320-214",
         (ReferenceRelation(f"{VEHICLE_NS}variantOf", "Q100"),),
     )
+    design_class = _design_class("Q1061474", "Invincible class")
     specification_id = "urn:vehicle:specification:a320-length"
+    design_class_specification_id = "urn:vehicle:specification:invincible-class-length"
     assertions = (
         ReferenceAssertion(
             source_record_key=stable_source_record_key(WIKIDATA, "spec-link:Q100:length"),
@@ -99,9 +115,37 @@ def _fixture_query_service(tmp_path: Path) -> QueryService:
             datatype_iri=XSD_DECIMAL,
             evidence_locator="Q100$statement-length",
         ),
+        ReferenceAssertion(
+            source_record_key=stable_source_record_key(WIKIDATA, "spec-link:Q1061474:length"),
+            source_id=WIKIDATA,
+            source_version="wikidata-v1",
+            license_id="CC0-1.0",
+            license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+            retrieved_at=AT,
+            subject="https://www.wikidata.org/entity/Q1061474",
+            predicate=f"{VEHICLE_NS}hasSpecification",
+            object_kind="entity",
+            object_id=design_class_specification_id,
+        ),
+        ReferenceAssertion(
+            source_record_key=stable_source_record_key(WIKIDATA, "spec-value:Q1061474:length"),
+            source_id=WIKIDATA,
+            source_version="wikidata-v1",
+            license_id="CC0-1.0",
+            license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+            retrieved_at=AT,
+            subject=design_class_specification_id,
+            predicate=f"{VEHICLE_NS}specificationValue",
+            object_kind="literal",
+            literal_value="210",
+            datatype_iri=XSD_DECIMAL,
+            evidence_locator="Q1061474$statement-length",
+        ),
     )
     source_info = write_reference_snapshot([concept], root=tmp_path)
-    target_info = write_reference_snapshot([model, variant, *assertions], root=tmp_path)
+    target_info = write_reference_snapshot(
+        [model, variant, design_class, *assertions], root=tmp_path
+    )
     crosswalks = propose_vehicle_model_crosswalks([concept], [model])
     resolution_info = write_reference_snapshot(
         [assertion for candidate in crosswalks for assertion in candidate.to_assertions()],
@@ -146,6 +190,18 @@ def test_reference_queries_validate_exact_scheme_and_bounded_pages(tmp_path: Pat
     assert query.vehicle_types(scheme_id="urn:wrong:scheme", code="A320").total == 0
     assert query.vehicle_identifier("urn:wrong:scheme", "A320")["concepts"] == []
     assert query.vehicle_types(scheme_id=ICAO_SCHEME, code="A320", limit=1).has_more is False
+
+
+def test_design_class_specifications_use_the_shared_reference_query(tmp_path: Path):
+    query = _fixture_query_service(tmp_path)
+
+    specifications = query.vehicle_reference_specifications("Q1061474")
+
+    assert specifications.total == 1
+    assert specifications.items[0]["object"]["value"] == "210"
+    assert specifications.items[0]["subject"] == (
+        "urn:vehicle:specification:invincible-class-length"
+    )
 
 
 def test_classification_concept_crosswalk_is_queryable_as_review_candidate(tmp_path: Path):

@@ -30,6 +30,9 @@ def test_reference_routes_serve_snapshots_with_source_scoped_provenance(
         model = client.get("/api/v1/reference/models/Q100")
         variants = client.get("/api/v1/reference/models/Q100/variants")
         specifications = client.get("/api/v1/reference/models/Q100/specifications")
+        design_class_specifications = client.get(
+            "/api/v1/reference/design-classes/Q1061474/specifications"
+        )
         identifier = client.get("/api/v1/reference/identifiers/icao/A320")
         crosswalks = client.get("/api/v1/reference/crosswalks", params={"status": "candidate"})
         evidence = client.get("/api/v1/reference/models/Q100/evidence")
@@ -41,6 +44,8 @@ def test_reference_routes_serve_snapshots_with_source_scoped_provenance(
     assert model.json()["model"]["entity_id"] == "https://www.wikidata.org/entity/Q100"
     assert variants.json()["variants"][0]["entity_id"] == "https://www.wikidata.org/entity/Q101"
     assert specifications.json()["specifications"][0]["object"]["value"] == "37.57"
+    assert design_class_specifications.status_code == 200
+    assert design_class_specifications.json()["specifications"][0]["object"]["value"] == "210"
     assert identifier.json()["crosswalks"][0]["match_status"] == "candidate"
     assert crosswalks.json()["total"] == 1
     assert any(item["record_type"] == "crosswalk" for item in evidence.json()["evidence"])

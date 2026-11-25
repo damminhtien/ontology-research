@@ -14,7 +14,7 @@ node của SHACL và kết quả CQ; xem [phương pháp đánh giá](ontology-q
 | middle/identity | 1.0.0 | 2 | 1 | 3 | `foundry/identity_rdf.py` (Identifier, unresolved references) |
 | middle/location | 0.1.0 | 2 | 0 | 0 | Country, AdministrativeRegion |
 | middle/organization | 0.2.0 | 0 | 2 | 0 | `foundry/public_sources.py` (`subsidiaryOf`) |
-| middle/vehicle | 0.1.0 | 8 | 12 | 4 | Vehicle Reference ontology, SHACL and CQ fixture |
+| middle/vehicle | 1.0.0 | 8 | 12 | 4 | Vehicle Reference ontology, SHACL and CQ fixture |
 | domain/aviation | 0.1.0 | 1 | 0 | 0 | Aircraft semantic model |
 | domain/maritime | 0.1.0 | 1 | 0 | 0 | Vessel and AIS scheme model |
 | domain/openstreetmap | 0.1.0 | 7 | 4 | 6 | Geofabrik PostGIS/RDF projection |
@@ -34,7 +34,9 @@ Vehicle Reference keeps physical `Vehicle` resources under `core:Platform`;
 models, families and design classes are reference entities, while
 specifications and crosswalks are information objects. AIS and aircraft type
 codes remain scheme-scoped SKOS concepts. Each new module has an initial
-`0.1.0` registry baseline.
+`0.1.0` registry baseline; `middle/vehicle` is now at `1.0.0` after broadening
+the specification relation domain to shared reference entities with SHACL
+constraints for models and design classes.
 
 Namespace frozen (ADR-0008), freeze guards trong CI; SemVer registry +
 `check-versions` xanh. `tools/manage_ontology.py stability` hiện báo:
@@ -42,7 +44,7 @@ Namespace frozen (ADR-0008), freeze guards trong CI; SemVer registry +
 | Module | Stability | Breaking / releases | Trạng thái |
 |---|---:|---:|---|
 | core | 0.3333 | 2 / 3 | dưới ngưỡng 0.99 |
-| aviation | 1.0 | 0 / 1 | đạt ngưỡng |
+| aviation | 1.0 | 0 / 2 | đạt ngưỡng |
 | maritime | 1.0 | 0 / 1 | đạt ngưỡng |
 | assertion | 0.6667 | 1 / 3 | dưới ngưỡng 0.95 |
 | sensor | 1.0 | 0 / 1 | đạt ngưỡng |
@@ -50,9 +52,9 @@ Namespace frozen (ADR-0008), freeze guards trong CI; SemVer registry +
 | identity | 0.5 | 1 / 2 | dưới ngưỡng 0.95 |
 | location | 1.0 | 0 / 1 | đạt ngưỡng |
 | organization | 1.0 | 0 / 1 | đạt ngưỡng |
-| vehicle | 1.0 | 0 / 1 | đạt ngưỡng |
+| vehicle | 0.6667 | 1 / 3 | dưới ngưỡng 0.95 |
 
-Ba module dưới ngưỡng là cảnh báo governance được báo bởi công cụ; chạy lại
+Bốn module dưới ngưỡng là cảnh báo governance được báo bởi công cụ; chạy lại
 `stability` sau mỗi release để cập nhật trạng thái.
 
 ## 2. Thuật ngữ dự trữ và mức sử dụng
