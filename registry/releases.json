@@ -510,7 +510,7 @@
           "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasSpecification"
         }
       ],
-      "commit": "830438d",
+      "commit": "19acfef",
       "compatibility": "BREAKING",
       "date": "2026-11-25T04:57:17Z",
       "file": "ontology/middle/vehicle.ttl",

@@ -179,7 +179,7 @@ Commit: `4cbf25d`
 
 ### 1.0.0 (2026-11-25T04:57:17Z) - MAJOR
 
-Commit: `830438d`
+Commit: `19acfef`
 
 - ~ [MAJOR] hasSpecification: domain: 'https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel' -> 'https://damminhtien.github.io/ontology-research/ontology/core#Entity'
 
