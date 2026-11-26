@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import Path as PathParam
 
 from foundry.console.api.provenance_access import ProvenanceScope, provenance_scope
-from foundry.postgres import PostgresDatabase
+from foundry.postgres import shared_database
 from foundry.postgres_reference import PostgresVehicleReferenceReadModel
 from foundry.query_service import DEFAULT_PAGE_SIZE, DEFAULT_TIMEOUT_MS, MAX_PAGE_SIZE, QueryService
 from foundry.readmodel import ReadModel
@@ -65,7 +65,7 @@ def reference_query_service() -> QueryService:
     """Bind the reference index to the shared, validated QueryService facade."""
     dsn = os.environ.get("FOUNDRY_DATABASE_URL")
     adapter = (
-        PostgresVehicleReferenceReadModel(PostgresDatabase(dsn))
+        PostgresVehicleReferenceReadModel(shared_database(dsn))
         if dsn
         else _memory_reference_model()
     )

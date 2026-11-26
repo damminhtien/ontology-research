@@ -186,8 +186,9 @@ term đổi cùng các consumer được tìm trong ontology, SHACL, event contr
 Console/API, projector/read model, lake và benchmark queries. `--data` nhận RDF,
 JSON/JSONL, Parquet hoặc thư mục lake; thư mục có `manifest.json` chỉ scan các
 Parquet file đã đăng ký. Truyền mỗi nguồn authoritative bằng một cờ. Thiếu nguồn
-thì preflight dừng. Count unit là RDF triple, JSON item, JSONL record hoặc
-Parquet row. Khi ghi MAJOR release cùng script, lệnh yêu cầu report khớp
+thì preflight dừng. Lake manifest v1 đọc file list trong `manifest.json`; v2
+ghép baseline snapshot với `manifest.jsonl`. Count unit là RDF triple, JSON
+item, JSONL record hoặc Parquet row. Khi ghi MAJOR release cùng script, lệnh yêu cầu report khớp
 module/phiên bản, có lịch sử data đã scan và SHA-256 khớp script hiện tại. Các
 kết quả consumer là lexical leads để review, còn data match không thay SHACL
 hay application validation. Chỉ áp dụng migration sau khi report và script đã

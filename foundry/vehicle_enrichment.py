@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from copy import deepcopy
 from typing import Protocol
 
 from foundry.namespaces import require_absolute_iri
@@ -42,6 +43,20 @@ def vehicle_reference_enrichment(
     candidates_by_id: dict[str, dict] = {}
     assertion_records = tuple(assertions)
     explicit_signals: set[tuple[str, str, str, str]] = set()
+    model_cache: dict[str, dict | None] = {}
+    identifier_cache: dict[tuple[str, str], dict] = {}
+
+    def cached_model(model_id: str) -> dict | None:
+        if model_id not in model_cache:
+            model_cache[model_id] = lookup.vehicle_model(model_id)
+        value = model_cache[model_id]
+        return deepcopy(value) if value is not None else None
+
+    def cached_identifier(scheme_id: str, code: str) -> dict:
+        key = (scheme_id, code)
+        if key not in identifier_cache:
+            identifier_cache[key] = lookup.vehicle_identifier(scheme_id, code)
+        return deepcopy(identifier_cache[key])
 
     for assertion in assertion_records:
         if assertion.get("predicate_iri") != VEHICLE_REPORTED_CLASSIFICATION_CODE:
@@ -81,7 +96,7 @@ def vehicle_reference_enrichment(
             asserted_models.append(
                 {
                     "model_id": model_id,
-                    "model": lookup.vehicle_model(model_id),
+                    "model": cached_model(model_id),
                     "assertion_id": assertion_id,
                     "valid_from": assertion.get("valid_from"),
                     "valid_until": assertion.get("valid_until"),
@@ -109,7 +124,7 @@ def vehicle_reference_enrichment(
                     signal = _signal_payload(raw_signal)
                     if signal is None or signal["code"] != object_code:
                         continue
-                    result = _resolve_signal(signal, lookup)
+                    result = _resolve_signal(signal, cached_identifier)
                     result.update(_assertion_context(assertion, evidence))
                     classifications.append(result)
 
@@ -197,8 +212,8 @@ def _signal_payload(value: object) -> dict | None:
     return {"field": field.strip(), "scheme_id": normalized_scheme, "code": code.strip()}
 
 
-def _resolve_signal(signal: dict, lookup: VehicleReferenceLookup) -> dict:
-    result = lookup.vehicle_identifier(signal["scheme_id"], signal["code"])
+def _resolve_signal(signal: dict, identifier_lookup: Callable[[str, str], dict]) -> dict:
+    result = identifier_lookup(signal["scheme_id"], signal["code"])
     concepts = list(result.get("concepts") or ())
     concept_ids = {item.get("concept_id") for item in concepts if isinstance(item, Mapping)}
     concept_ids.discard(None)

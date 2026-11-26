@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 import uuid
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
@@ -488,6 +489,8 @@ class EventLog:
         self._path = path
         self._max_segment_bytes = max_segment_bytes
         self._next_seq: int | None = None
+        self._index_ready = False
+        self._index_ready_lock = threading.Lock()
 
     @property
     def path(self) -> Path:
@@ -584,6 +587,42 @@ class EventLog:
                        events_json TEXT NOT NULL
                    )"""
             )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS event_offsets (
+                   event_id TEXT PRIMARY KEY,
+                   sequence INTEGER NOT NULL,
+                   filename TEXT NOT NULL,
+                   byte_offset INTEGER NOT NULL,
+                   byte_length INTEGER NOT NULL,
+                   event_type TEXT NOT NULL
+               )"""
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS event_offsets_by_sequence ON event_offsets(sequence)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS event_offsets_by_type_sequence "
+            "ON event_offsets(event_type, sequence DESC)"
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS assertion_status (
+                   assertion_id TEXT PRIMARY KEY,
+                   is_superseded INTEGER NOT NULL DEFAULT 0,
+                   superseded_by TEXT
+               )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS assertion_events (
+                   assertion_id TEXT PRIMARY KEY,
+                   event_id TEXT NOT NULL
+               )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS document_ids (
+                   document_id TEXT PRIMARY KEY,
+                   event_id TEXT NOT NULL
+               )"""
+        )
         return connection
 
     @staticmethod
@@ -637,65 +676,221 @@ class EventLog:
         return result
 
     @staticmethod
-    def _segment_events(
+    def _iter_segment_event_rows(
         path: Path, segments: Iterable[tuple[str, int, int, int]]
-    ) -> list[SemanticEvent]:
-        """Read only the committed byte ranges during metadata migration."""
-        events = []
-        for filename, size, _first, _last in segments:
+    ) -> Iterator[tuple[SemanticEvent, str, int, int]]:
+        """Stream events with their byte offsets inside committed segments."""
+        for filename, size, first, _last in segments:
             with (path.parent / filename).open("rb") as handle:
                 remaining = size
+                byte_offset = 0
+                sequence = first - 1
                 while remaining:
                     raw = handle.readline(remaining)
                     if not raw.endswith(b"\n"):
                         raise ValueError(f"committed event record is truncated in {filename}")
-                    events.append(event_from_dict(json.loads(raw)))
+                    sequence += 1
+                    event = event_from_dict(json.loads(raw))
+                    if event.sequence is not None and event.sequence != sequence:
+                        raise ValueError(
+                            f"sequence discontinuity in {filename}: "
+                            f"record claims {event.sequence}, expected {sequence}"
+                        )
+                    if event.sequence is None:
+                        event = replace(event, sequence=sequence)
+                    yield event, filename, byte_offset, len(raw)
                     remaining -= len(raw)
-        return events
+                    byte_offset += len(raw)
+
+    @staticmethod
+    def _index_domain_events(
+        connection: sqlite3.Connection, events: Iterable[SemanticEvent]
+    ) -> None:
+        """Batch assertion and document lookup indexes into a few SQL calls."""
+        assertion_ids = []
+        assertion_events = []
+        superseded = []
+        retracted = []
+        documents = []
+        for event in events:
+            payload = event.payload
+            if event.event_type == EVENT_TYPE_ASSERTION_MADE:
+                assertion_id = payload.get("assertion_id")
+                if isinstance(assertion_id, str):
+                    assertion_ids.append((assertion_id,))
+                    assertion_events.append((assertion_id, event.event_id))
+                    superseded_id = payload.get("supersedes")
+                    if isinstance(superseded_id, str):
+                        superseded.append((assertion_id, superseded_id))
+            elif event.event_type == EVENT_TYPE_ASSERTION_SUPERSEDED:
+                assertion_id = payload.get("assertion_id")
+                if isinstance(assertion_id, str):
+                    retracted.append((assertion_id,))
+            elif event.event_type == EVENT_TYPE_DOCUMENT_REGISTERED:
+                document_id = payload.get("document_id")
+                if isinstance(document_id, str):
+                    documents.append((document_id, event.event_id))
+        if assertion_ids:
+            connection.executemany(
+                "INSERT OR IGNORE INTO assertion_status(assertion_id) VALUES (?)",
+                assertion_ids,
+            )
+            connection.executemany(
+                "INSERT OR REPLACE INTO assertion_events(assertion_id, event_id) VALUES (?, ?)",
+                assertion_events,
+            )
+        if superseded:
+            connection.executemany(
+                """UPDATE assertion_status SET is_superseded = 1, superseded_by = ?
+                   WHERE assertion_id = ?""",
+                superseded,
+            )
+        if retracted:
+            connection.executemany(
+                "UPDATE assertion_status SET is_superseded = 1 WHERE assertion_id = ?",
+                retracted,
+            )
+        if documents:
+            connection.executemany(
+                "INSERT OR REPLACE INTO document_ids(document_id, event_id) VALUES (?, ?)",
+                documents,
+            )
+
+    @staticmethod
+    def _store_idempotency_group(
+        connection: sqlite3.Connection, group: list[SemanticEvent]
+    ) -> None:
+        """Persist one contiguous idempotent operation during index rebuild."""
+        if not group:
+            return
+        key = group[0].idempotency_key
+        if key is None:
+            return
+        expected_count = group[0].operation_event_count or len(group)
+        fingerprint = group[0].request_fingerprint
+        if len(group) != expected_count or not fingerprint:
+            raise ValueError(f"incomplete idempotency metadata for operation {key!r}")
+        encoded = json.dumps(
+            [event_to_dict(item) for item in group], ensure_ascii=False, sort_keys=True
+        )
+        connection.execute(
+            "INSERT INTO idempotency VALUES (?, ?, ?, ?, ?)",
+            (key, fingerprint, group[0].sequence or 0, group[-1].sequence or 0, encoded),
+        )
 
     def _initialize_index(self, connection: sqlite3.Connection) -> None:
         """Migrate a legacy log once or initialize an empty one."""
-        if connection.execute("SELECT 1 FROM metadata WHERE key='last_sequence'").fetchone():
-            return
-        segments = self._scan_legacy_segments() if self._segments() else []
-        last_sequence = segments[-1][3] if segments else 0
-        connection.execute("BEGIN IMMEDIATE")
-        try:
-            for order_index, row in enumerate(segments):
+        initialized = connection.execute(
+            "SELECT 1 FROM metadata WHERE key='last_sequence'"
+        ).fetchone()
+        if initialized is None:
+            segments = self._scan_legacy_segments() if self._segments() else []
+            last_sequence = segments[-1][3] if segments else 0
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                for order_index, row in enumerate(segments):
+                    connection.execute(
+                        "INSERT INTO segments VALUES (?, ?, ?, ?, ?)",
+                        (order_index, *row),
+                    )
                 connection.execute(
-                    "INSERT INTO segments VALUES (?, ?, ?, ?, ?)",
-                    (order_index, *row),
+                    "INSERT INTO metadata(key, value) VALUES ('last_sequence', ?)",
+                    (str(last_sequence),),
                 )
+                self._rebuild_event_indexes(connection, segments, rebuild_idempotency=True)
+                connection.execute(
+                    "INSERT INTO metadata(key, value) VALUES ('event_offset_index', '2')"
+                )
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+        elif (
             connection.execute(
-                "INSERT INTO metadata(key, value) VALUES ('last_sequence', ?)",
-                (str(last_sequence),),
+                "SELECT 1 FROM metadata WHERE key='event_offset_index' AND value='2'"
+            ).fetchone()
+            is None
+        ):
+            segments = self._segment_rows(connection)
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                self._rebuild_event_indexes(connection, segments, rebuild_idempotency=False)
+                connection.execute(
+                    "INSERT OR REPLACE INTO metadata(key, value) VALUES ('event_offset_index', '2')"
+                )
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+
+    def _rebuild_event_indexes(
+        self,
+        connection: sqlite3.Connection,
+        segments: Iterable[tuple[str, int, int, int]],
+        *,
+        rebuild_idempotency: bool,
+    ) -> None:
+        """Rebuild random-access and assertion status indexes in one pass."""
+        connection.execute("DELETE FROM event_offsets")
+        connection.execute("DELETE FROM assertion_status")
+        connection.execute("DELETE FROM assertion_events")
+        connection.execute("DELETE FROM document_ids")
+        if rebuild_idempotency:
+            connection.execute("DELETE FROM event_ids")
+            connection.execute("DELETE FROM idempotency")
+        group: list[SemanticEvent] = []
+        current_key: str | None = None
+        offset_batch = []
+        event_id_batch = []
+        domain_event_batch = []
+
+        def flush_indexes() -> None:
+            if offset_batch:
+                connection.executemany(
+                    """INSERT INTO event_offsets(
+                           event_id, sequence, filename, byte_offset, byte_length, event_type
+                       ) VALUES (?, ?, ?, ?, ?, ?)""",
+                    offset_batch,
+                )
+                offset_batch.clear()
+            if event_id_batch:
+                connection.executemany(
+                    "INSERT INTO event_ids(event_id, sequence) VALUES (?, ?)", event_id_batch
+                )
+                event_id_batch.clear()
+            if domain_event_batch:
+                self._index_domain_events(connection, domain_event_batch)
+                domain_event_batch.clear()
+
+        for event, filename, byte_offset, byte_length in self._iter_segment_event_rows(
+            self._path, segments
+        ):
+            if rebuild_idempotency:
+                event_id_batch.append((event.event_id, event.sequence or 0))
+            offset_batch.append(
+                (
+                    event.event_id,
+                    event.sequence or 0,
+                    filename,
+                    byte_offset,
+                    byte_length,
+                    event.event_type,
+                )
             )
-            events = self._segment_events(self._path, segments)
-            for event in events:
-                connection.execute(
-                    "INSERT INTO event_ids(event_id, sequence) VALUES (?, ?)",
-                    (event.event_id, event.sequence or 0),
-                )
-            batches: dict[str, list[SemanticEvent]] = {}
-            for event in events:
-                if event.idempotency_key:
-                    batches.setdefault(event.idempotency_key, []).append(event)
-            for key, group in batches.items():
-                expected_count = group[0].operation_event_count or len(group)
-                fingerprint = group[0].request_fingerprint
-                if len(group) != expected_count or not fingerprint:
-                    raise ValueError(f"incomplete idempotency metadata for operation {key!r}")
-                encoded = json.dumps(
-                    [event_to_dict(item) for item in group], ensure_ascii=False, sort_keys=True
-                )
-                connection.execute(
-                    "INSERT INTO idempotency VALUES (?, ?, ?, ?, ?)",
-                    (key, fingerprint, group[0].sequence or 0, group[-1].sequence or 0, encoded),
-                )
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
+            domain_event_batch.append(event)
+            if len(offset_batch) >= 500:
+                flush_indexes()
+            if not rebuild_idempotency:
+                continue
+            if event.idempotency_key != current_key:
+                self._store_idempotency_group(connection, group)
+                group = []
+                current_key = event.idempotency_key
+            if current_key is not None:
+                group.append(event)
+        flush_indexes()
+        if rebuild_idempotency:
+            self._store_idempotency_group(connection, group)
         self._fsync_directory()
 
     @staticmethod
@@ -877,15 +1072,25 @@ class EventLog:
                     )
                 )
 
+            event_id_values = [event.event_id for event in stamped_events]
+            existing_event_ids: set[str] = set()
+            for offset in range(0, len(event_id_values), 500):
+                batch_ids = event_id_values[offset : offset + 500]
+                placeholders = ", ".join("?" for _ in batch_ids)
+                rows = connection.execute(
+                    f"SELECT event_id FROM event_ids WHERE event_id IN ({placeholders})",
+                    batch_ids,
+                ).fetchall()
+                existing_event_ids.update(row[0] for row in rows)
+            if existing_event_ids:
+                duplicate = min(existing_event_ids)
+                raise ValueError(f"event id {duplicate!r} is already committed")
+
             for event in stamped_events:
                 try:
                     event_from_dict(event_to_dict(event))
                 except ValueError as exc:
                     raise ValueError(f"invalid event {event.event_id!r}: {exc}") from exc
-                if connection.execute(
-                    "SELECT 1 FROM event_ids WHERE event_id=?", (event.event_id,)
-                ).fetchone():
-                    raise ValueError(f"event id {event.event_id!r} is already committed")
 
             connection.execute("BEGIN IMMEDIATE")
             planned = [list(row) for row in old_rows]
@@ -911,6 +1116,10 @@ class EventLog:
                     ]
                     archive_name = self._archive_name(max(archive_numbers, default=0) + 1)
                     self._path.rename(self._path.with_name(archive_name))
+                    connection.execute(
+                        "UPDATE event_offsets SET filename = ? WHERE filename = ?",
+                        (archive_name, self._path.name),
+                    )
                     for row in planned:
                         if row[0] == self._path.name:
                             row[0] = archive_name
@@ -919,6 +1128,7 @@ class EventLog:
                 planned = [row for row in planned if row[0] != self._path.name]
                 active_size = 0
 
+            written_positions: list[tuple[SemanticEvent, int, int]] = []
             try:
                 for event in stamped_events:
                     line = (
@@ -930,7 +1140,9 @@ class EventLog:
                         if not self._path.exists():
                             changed_directory = True
                         active_handle = self._path.open("ab")
+                    byte_offset = active_size
                     self._write_bytes(active_handle, line)
+                    written_positions.append((event, byte_offset, len(line)))
                     if not planned or planned[-1][0] != self._path.name:
                         planned.append([self._path.name, 0, event.sequence, event.sequence])
                     active_row = planned[-1]
@@ -946,21 +1158,56 @@ class EventLog:
                 ):
                     self._fsync_directory()
 
-                connection.execute("DELETE FROM segments")
                 for order_index, row in enumerate(planned):
+                    if order_index < len(old_rows) and tuple(row) == old_rows[order_index]:
+                        continue
                     connection.execute(
-                        "INSERT INTO segments VALUES (?, ?, ?, ?, ?)",
-                        (order_index, row[0], row[1], row[2], row[3]),
+                        """INSERT INTO segments (
+                               order_index, filename, committed_bytes,
+                               first_sequence, last_sequence
+                           )
+                           VALUES (?, ?, ?, ?, ?)
+                           ON CONFLICT(order_index) DO UPDATE SET
+                               filename = excluded.filename,
+                               committed_bytes = excluded.committed_bytes,
+                               first_sequence = excluded.first_sequence,
+                               last_sequence = excluded.last_sequence""",
+                        (order_index, *row),
+                    )
+                if len(planned) < len(old_rows):
+                    connection.execute(
+                        "DELETE FROM segments WHERE order_index >= ?", (len(planned),)
                     )
                 connection.execute(
                     "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
                     (str(sequence),),
                 )
-                for event in stamped_events:
-                    connection.execute(
-                        "INSERT INTO event_ids(event_id, sequence) VALUES (?, ?)",
-                        (event.event_id, event.sequence),
+                connection.executemany(
+                    "INSERT INTO event_ids(event_id, sequence) VALUES (?, ?)",
+                    [(event.event_id, event.sequence) for event in stamped_events],
+                )
+                offset_rows = []
+                for event, byte_offset, byte_length in written_positions:
+                    segment_name = next(
+                        row[0] for row in planned if row[2] <= event.sequence <= row[3]
                     )
+                    offset_rows.append(
+                        (
+                            event.event_id,
+                            event.sequence,
+                            segment_name,
+                            byte_offset,
+                            byte_length,
+                            event.event_type,
+                        )
+                    )
+                connection.executemany(
+                    """INSERT INTO event_offsets(
+                           event_id, sequence, filename, byte_offset, byte_length, event_type
+                       ) VALUES (?, ?, ?, ?, ?, ?)""",
+                    offset_rows,
+                )
+                self._index_domain_events(connection, stamped_events)
                 if idempotency_key is not None:
                     encoded = json.dumps(
                         [event_to_dict(event) for event in stamped_events],
@@ -1047,11 +1294,19 @@ class EventLog:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
             lock.close()
 
-    def iter_all(self) -> Iterator[SemanticEvent]:
-        """Yield events inside the durable byte ranges, in sequence order."""
+    def _open_segment_snapshot(
+        self, *, after_sequence: int | None = None
+    ) -> list[tuple[str, int, int, int, Any]]:
+        """Open committed segment inodes under a short shared lock.
+
+        Keeping descriptors open makes an active segment safe to rename while
+        a consumer is processing yielded events. Reads remain bounded by the
+        committed byte counts captured with the descriptors.
+        """
         if not self.index_path.exists():
             self._ensure_index()
         lock = self._read_lock()
+        opened: list[tuple[str, int, int, int, Any]] = []
         try:
             connection = self._connect()
             try:
@@ -1059,27 +1314,243 @@ class EventLog:
                 segments = self._segment_rows(connection)
             finally:
                 connection.close()
-            position = 0
-            for filename, committed_bytes, _first, _last in segments:
+            for filename, committed_bytes, first, last in segments:
+                if after_sequence is not None and last <= after_sequence:
+                    continue
                 segment = self._path.parent / filename
-                with segment.open("rb") as handle:
-                    remaining = committed_bytes
-                    while remaining:
-                        raw = handle.readline(remaining)
-                        if not raw.endswith(b"\n"):
-                            raise ValueError(f"committed event record is truncated in {segment}")
-                        position += 1
-                        try:
-                            event = event_from_dict(json.loads(raw))
-                            if event.sequence is not None and event.sequence != position:
-                                raise ValueError(
-                                    f"sequence discontinuity: record claims {event.sequence}, "
-                                    f"physical position is {position}"
-                                )
-                        except (ValueError, json.JSONDecodeError) as exc:
-                            raise ValueError(f"{segment}:{position}: {exc}") from exc
-                        remaining -= len(raw)
-                        yield event
+                opened.append((filename, committed_bytes, first, last, segment.open("rb")))
+            return opened
+        except BaseException:
+            for *_metadata, handle in opened:
+                handle.close()
+            raise
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+
+    def iter_all(self) -> Iterator[SemanticEvent]:
+        """Yield events inside the durable byte ranges, in sequence order."""
+        segments = self._open_segment_snapshot()
+        try:
+            position = 0
+            for filename, committed_bytes, _first, _last, handle in segments:
+                remaining = committed_bytes
+                while remaining:
+                    raw = handle.readline(remaining)
+                    if not raw.endswith(b"\n"):
+                        raise ValueError(f"committed event record is truncated in {filename}")
+                    position += 1
+                    try:
+                        event = event_from_dict(json.loads(raw))
+                        if event.sequence is not None and event.sequence != position:
+                            raise ValueError(
+                                f"sequence discontinuity: record claims {event.sequence}, "
+                                f"physical position is {position}"
+                            )
+                    except (ValueError, json.JSONDecodeError) as exc:
+                        raise ValueError(f"{filename}:{position}: {exc}") from exc
+                    remaining -= len(raw)
+                    yield event
+        finally:
+            for *_metadata, handle in segments:
+                handle.close()
+
+    def event_by_id(self, event_id: str) -> SemanticEvent | None:
+        """Read one committed event through the byte-offset sidecar index."""
+        self._ensure_offset_index()
+        lock = self._read_lock()
+        handle = None
+        try:
+            connection = self._connect()
+            try:
+                self._initialize_index(connection)
+                row = connection.execute(
+                    """SELECT sequence, filename, byte_offset, byte_length, event_type
+                       FROM event_offsets WHERE event_id = ?""",
+                    (event_id,),
+                ).fetchone()
+            finally:
+                connection.close()
+            if row is None:
+                return None
+            sequence, filename, byte_offset, byte_length, event_type = row
+            handle = (self._path.parent / filename).open("rb")
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+        try:
+            handle.seek(byte_offset)
+            raw = handle.read(byte_length)
+        finally:
+            handle.close()
+        if len(raw) != byte_length or not raw.endswith(b"\n"):
+            raise ValueError(f"indexed event record is truncated in {filename}")
+        event = event_from_dict(json.loads(raw))
+        if event.event_id != event_id or event.event_type != event_type:
+            raise ValueError(f"event index mismatch for {event_id!r}")
+        if event.sequence is not None and event.sequence != sequence:
+            raise ValueError(f"event sequence index mismatch for {event_id!r}")
+        return event if event.sequence is not None else replace(event, sequence=sequence)
+
+    def recent_events(
+        self,
+        *,
+        limit: int,
+        event_types: Iterable[str] | None = None,
+        before_sequence: int | None = None,
+        include_total: bool = True,
+    ) -> tuple[int | None, list[SemanticEvent]]:
+        """Return newest indexed events and the exact matching count."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        selected_types = tuple(sorted(set(event_types))) if event_types is not None else ()
+        if event_types is not None and not selected_types:
+            return 0, []
+
+        self._ensure_offset_index()
+        lock = self._read_lock()
+        handles: dict[str, Any] = {}
+        try:
+            connection = self._connect()
+            try:
+                self._initialize_index(connection)
+                clauses = []
+                parameters: tuple[Any, ...] = ()
+                if event_types is not None:
+                    placeholders = ", ".join("?" for _ in selected_types)
+                    clauses.append(f"event_type IN ({placeholders})")
+                    parameters = selected_types
+                if before_sequence is not None:
+                    clauses.append("sequence < ?")
+                    parameters += (before_sequence,)
+                where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+                total = (
+                    connection.execute(
+                        f"SELECT count(*) FROM event_offsets{where}", parameters
+                    ).fetchone()[0]
+                    if include_total
+                    else None
+                )
+                rows = connection.execute(
+                    f"""SELECT event_id, sequence, filename, byte_offset, byte_length, event_type
+                        FROM event_offsets{where}
+                        ORDER BY sequence DESC LIMIT ?""",
+                    (*parameters, limit),
+                ).fetchall()
+                for filename in dict.fromkeys(row[2] for row in rows):
+                    handles[filename] = (self._path.parent / filename).open("rb")
+            finally:
+                connection.close()
+            events = []
+            for event_id, sequence, filename, byte_offset, byte_length, event_type in rows:
+                handle = handles[filename]
+                handle.seek(byte_offset)
+                raw = handle.read(byte_length)
+                if len(raw) != byte_length or not raw.endswith(b"\n"):
+                    raise ValueError(f"indexed event record is truncated in {filename}")
+                event = event_from_dict(json.loads(raw))
+                if event.event_id != event_id or event.event_type != event_type:
+                    raise ValueError(f"event index mismatch for {event_id!r}")
+                if event.sequence is not None and event.sequence != sequence:
+                    raise ValueError(f"event sequence index mismatch for {event_id!r}")
+                events.append(
+                    event if event.sequence is not None else replace(event, sequence=sequence)
+                )
+            return total, events
+        finally:
+            for handle in handles.values():
+                handle.close()
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+
+    def iter_recent_events(
+        self,
+        *,
+        event_types: Iterable[str] | None = None,
+        batch_size: int = 500,
+    ) -> Iterator[SemanticEvent]:
+        """Stream a stable log snapshot newest-first using bounded sidecar pages."""
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        selected_types = tuple(event_types) if event_types is not None else None
+        snapshot_last_sequence = self.last_sequence
+        if snapshot_last_sequence == 0:
+            return
+        cursor = snapshot_last_sequence + 1
+        while True:
+            _total, page = self.recent_events(
+                limit=batch_size,
+                event_types=selected_types,
+                before_sequence=cursor,
+                include_total=False,
+            )
+            if not page:
+                return
+            yield from page
+            cursor = page[-1].sequence or 0
+
+    def has_assertion(self, assertion_id: str) -> bool:
+        """Return whether an assertion id is present in the durable event log."""
+        row = self._read_index_value(
+            "SELECT 1 FROM assertion_status WHERE assertion_id = ?", (assertion_id,)
+        )
+        return row is not None
+
+    def is_assertion_superseded(self, assertion_id: str) -> bool:
+        """Return assertion status from the rebuildable SQLite sidecar."""
+        row = self._read_index_value(
+            "SELECT is_superseded FROM assertion_status WHERE assertion_id = ?",
+            (assertion_id,),
+        )
+        return bool(row and row[0])
+
+    def document_by_id(self, document_id: str) -> SemanticEvent | None:
+        """Read one DocumentRegistered event by its stable document IRI."""
+        row = self._read_index_value(
+            "SELECT event_id FROM document_ids WHERE document_id = ?", (document_id,)
+        )
+        if row is None:
+            return None
+        event = self.event_by_id(row[0])
+        return (
+            event
+            if event is not None and event.event_type == EVENT_TYPE_DOCUMENT_REGISTERED
+            else None
+        )
+
+    def assertion_event_by_id(self, assertion_id: str) -> SemanticEvent | None:
+        """Read one AssertionMade event by its stable assertion IRI."""
+        row = self._read_index_value(
+            "SELECT event_id FROM assertion_events WHERE assertion_id = ?",
+            (assertion_id,),
+        )
+        if row is None:
+            return None
+        event = self.event_by_id(row[0])
+        return (
+            event if event is not None and event.event_type == EVENT_TYPE_ASSERTION_MADE else None
+        )
+
+    def _ensure_offset_index(self) -> None:
+        """Perform one-time sidecar backfill before fast per-id reads."""
+        if self._index_ready:
+            return
+        with self._index_ready_lock:
+            if not self._index_ready:
+                self._ensure_index()
+                self._index_ready = True
+
+    def _read_index_value(self, query: str, params: tuple[object, ...]):
+        """Run one indexed metadata lookup under the shared log lock."""
+        self._ensure_offset_index()
+        lock = self._read_lock()
+        try:
+            connection = self._connect()
+            try:
+                self._initialize_index(connection)
+                return connection.execute(query, params).fetchone()
+            finally:
+                connection.close()
         finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
             lock.close()
@@ -1100,45 +1571,33 @@ class EventLog:
         """
         if sequence < 0:
             raise ValueError("sequence must be non-negative")
-        if not self.index_path.exists():
-            self._ensure_index()
-        lock = self._read_lock()
+        segments = self._open_segment_snapshot(after_sequence=sequence)
         try:
-            connection = self._connect()
-            try:
-                self._initialize_index(connection)
-                segments = self._segment_rows(connection)
-            finally:
-                connection.close()
-            for filename, committed_bytes, first, last in segments:
-                if last <= sequence:
-                    continue
-                path = self._path.parent / filename
+            for filename, committed_bytes, first, _last, handle in segments:
                 position = first - 1
-                with path.open("rb") as handle:
-                    remaining = committed_bytes
-                    while remaining:
-                        raw = handle.readline(remaining)
-                        if not raw.endswith(b"\n"):
-                            raise ValueError(f"committed event record is truncated in {path}")
-                        position += 1
-                        try:
-                            event = event_from_dict(json.loads(raw))
-                            if event.sequence is not None and event.sequence != position:
-                                raise ValueError(
-                                    f"sequence discontinuity: record claims {event.sequence}, "
-                                    f"physical position is {position}"
-                                )
-                        except (ValueError, json.JSONDecodeError) as exc:
-                            raise ValueError(f"{path}:{position}: {exc}") from exc
-                        remaining -= len(raw)
-                        if position > sequence:
-                            if event.sequence is None:
-                                event = replace(event, sequence=position)
-                            yield event
+                remaining = committed_bytes
+                while remaining:
+                    raw = handle.readline(remaining)
+                    if not raw.endswith(b"\n"):
+                        raise ValueError(f"committed event record is truncated in {filename}")
+                    position += 1
+                    try:
+                        event = event_from_dict(json.loads(raw))
+                        if event.sequence is not None and event.sequence != position:
+                            raise ValueError(
+                                f"sequence discontinuity: record claims {event.sequence}, "
+                                f"physical position is {position}"
+                            )
+                    except (ValueError, json.JSONDecodeError) as exc:
+                        raise ValueError(f"{filename}:{position}: {exc}") from exc
+                    remaining -= len(raw)
+                    if position > sequence:
+                        if event.sequence is None:
+                            event = replace(event, sequence=position)
+                        yield event
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
-            lock.close()
+            for *_metadata, handle in segments:
+                handle.close()
 
     def read_all(self) -> list[SemanticEvent]:
         """Replay the full log into a list for callers that need materialization."""

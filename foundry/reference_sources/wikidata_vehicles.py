@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import urllib.error
@@ -40,6 +41,7 @@ WIKIDATA_SOURCE_VERSION = "wikidata-sparql-live"
 WIKIDATA_CONTENT_TYPE = "application/json"
 # WDQS currently returns 429 to this client when queries are closer than a minute.
 WIKIDATA_MIN_REQUEST_INTERVAL_SECONDS = 60.0
+MAX_RETRY_AFTER_SECONDS = 300.0
 SHIP_TYPE_QID = "Q2235308"
 SHIP_CLASS_QID = "Q559026"
 AIRCRAFT_FAMILY_QID = "Q15056993"
@@ -117,14 +119,23 @@ def _http_get_bytes(url: str, timeout: float) -> bytes:
         if header:
             try:
                 retry_after = max(0.0, float(header))
+                if not math.isfinite(retry_after):
+                    retry_after = None
             except ValueError:
                 try:
                     retry_after = max(
                         0.0,
                         (parsedate_to_datetime(header) - datetime.now(UTC)).total_seconds(),
                     )
+                    if not math.isfinite(retry_after):
+                        retry_after = None
                 except (TypeError, ValueError):
                     retry_after = None
+        if retry_after is not None and retry_after > MAX_RETRY_AFTER_SECONDS:
+            raise WikidataVehicleError(
+                "Wikidata Retry-After exceeds the 300-second refresh limit",
+                retry_after_seconds=retry_after,
+            ) from exc
         if exc.code == 429 and retry_after is None:
             retry_after = 60.0
         raise WikidataVehicleError(
@@ -158,6 +169,13 @@ def _get_with_retry(
             return content
         except WikidataVehicleError as exc:
             last_error = exc
+            if (
+                exc.retry_after_seconds is not None
+                and exc.retry_after_seconds > MAX_RETRY_AFTER_SECONDS
+            ):
+                raise WikidataVehicleError(
+                    "refresh stopped because Retry-After exceeds the 300-second limit"
+                ) from exc
             if pacer is not None and exc.retry_after_seconds:
                 pacer.rate_limited(exc.retry_after_seconds)
             if attempt < retries:

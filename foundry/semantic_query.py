@@ -316,16 +316,43 @@ def _bindings_for(template: dict, question: str) -> tuple[dict, list[str], dict[
 
 
 def _serialize_term(term: object) -> dict[str, str | None]:
-    if isinstance(term, URIRef):
-        return {"kind": "iri", "value": str(term), "datatype": None, "language": None}
-    if isinstance(term, Literal):
+    term_type = type(term).__name__
+    if isinstance(term, URIRef) or term_type == "NamedNode":
+        value = str(term) if isinstance(term, URIRef) else str(term.value)
+        return {"kind": "iri", "value": value, "datatype": None, "language": None}
+    if isinstance(term, Literal) or term_type == "Literal":
+        is_oxigraph = term.__class__.__module__.startswith("pyoxigraph")
+        datatype = term.datatype
+        language = term.language
         return {
             "kind": "literal",
-            "value": str(term),
-            "datatype": str(term.datatype) if term.datatype else None,
-            "language": term.language,
+            "value": str(term.value) if is_oxigraph else str(term),
+            "datatype": str(datatype.value if is_oxigraph else datatype) if datatype else None,
+            "language": language,
         }
-    return {"kind": "blank_node", "value": str(term), "datatype": None, "language": None}
+    value = str(term.value) if term_type == "BlankNode" else str(term)
+    return {"kind": "blank_node", "value": value, "datatype": None, "language": None}
+
+
+def _query_graph(graph, query_text: str, bindings: dict, *, prepared=None):
+    """Run a validated query on RDFLib or a disk-backed PyOxigraph Store."""
+    import re
+
+    from pyoxigraph import Store
+
+    if isinstance(graph, Store):
+        if bindings:
+            if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in bindings):
+                raise ValueError("registered query contains an invalid binding variable")
+            variables = " ".join(f"?{name}" for name in bindings)
+            terms = " ".join(term.n3() for term in bindings.values())
+            if len(bindings) == 1:
+                values = f"VALUES {variables} {{ {terms} }}"
+            else:
+                values = f"VALUES ({variables}) {{ ({terms}) }}"
+            query_text = query_text.replace("WHERE {", f"WHERE {{ {values} ", 1)
+        return graph.query(query_text, use_default_graph_as_union=True)
+    return graph.query(prepared or prepareQuery(query_text), initBindings=bindings)
 
 
 class SemanticQueryService:
@@ -424,19 +451,21 @@ class SemanticQueryService:
         started = time.perf_counter()
         redacted_source_count = 0
         if template["id"] == "CQ-027" and not (source_scope and source_scope.all_sources):
-            source_query = prepareQuery(
-                """
+            source_query_text = """
                 PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
                 SELECT ?source WHERE { ?assertion core:hasSource ?source . }
                 """
+            source_query = prepareQuery(source_query_text)
+            source_result = _query_graph(
+                self._graph,
+                source_query_text,
+                {"assertion": bindings["assertion"]},
+                prepared=source_query,
             )
             source_ids = sorted(
                 {
-                    str(row[0])
-                    for row in self._graph.query(
-                        source_query,
-                        initBindings={"assertion": bindings["assertion"]},
-                    )
+                    str(row[0].value if type(row[0]).__name__ == "NamedNode" else row[0])
+                    for row in source_result
                 }
             )
             visible_sources = [
@@ -477,8 +506,9 @@ class SemanticQueryService:
         if getattr(prepared.algebra, "name", None) != "SelectQuery":
             raise ValueError("registered semantic query must be a SELECT")
 
-        result = self._graph.query(prepared, initBindings=bindings)
-        variables = [str(variable) for variable in result.vars]
+        result = _query_graph(self._graph, bounded_query, bindings, prepared=prepared)
+        result_variables = getattr(result, "vars", None) or getattr(result, "variables", ())
+        variables = [getattr(variable, "value", str(variable)) for variable in result_variables]
         rows = []
         has_more = False
         for row in result:
@@ -488,7 +518,7 @@ class SemanticQueryService:
             rows.append(
                 [
                     _serialize_term(row[variable]) if row[variable] is not None else None
-                    for variable in result.vars
+                    for variable in result_variables
                 ]
             )
         elapsed_ms = round((time.perf_counter() - started) * 1_000, 3)

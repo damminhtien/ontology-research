@@ -140,6 +140,13 @@ def test_ingested_vessel_point_retains_time_specific_identity_evidence(tmp_path)
             "source_id": "urn:source:openwaters-vessels-vn-scs",
         }
     ]
+    bounded = model.geospatial_positions_page(limit=10, offset=0, bbox=(98.0, 5.0, 108.0, 15.0))
+    assert bounded.total == 1
+    assert bounded.items == page.items
+    assert (
+        model.geospatial_positions_page(limit=10, offset=0, bbox=(110.0, -10.0, 115.0, 0.0)).total
+        == 0
+    )
 
 
 def test_position_ingest_does_not_invent_missing_ship_type_scheme(tmp_path):

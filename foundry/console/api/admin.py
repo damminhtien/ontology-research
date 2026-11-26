@@ -305,45 +305,37 @@ def admin_history(
         EVENT_TYPE_REVIEW_QUEUED,
         EVENT_TYPE_ENTITY_CREATED,
     }
-    if log.has_data():
-        for event in log.iter_all():
-            if event.event_type in target_types:
-                payload = dict(event.payload)
-                can_rollback = event.event_type == EVENT_TYPE_ENTITY_MERGED
-                summary = ""
-                if event.event_type == EVENT_TYPE_ENTITY_MERGED:
-                    summary = (
-                        f"Merged {payload.get('duplicate_id')} into {payload.get('survivor_id')}"
-                    )
-                elif event.event_type == EVENT_TYPE_ENTITY_SPLIT:
-                    summary = (
-                        f"Split {payload.get('duplicate_id')} from {payload.get('survivor_id')}"
-                    )
-                elif event.event_type == EVENT_TYPE_EXTERNAL_ID_BOUND:
-                    src = payload.get("external_source")
-                    ext = payload.get("external_id")
-                    cid = payload.get("canonical_id")
-                    summary = f"Bound {src}:{ext} -> {cid}"
-                elif event.event_type == EVENT_TYPE_REVIEW_QUEUED:
-                    summary = (
-                        f"Queued {payload.get('reference_name')} ({payload.get('reason', '')})"
-                    )
-                elif event.event_type == EVENT_TYPE_ENTITY_CREATED:
-                    summary = f"Created {payload.get('entity_type')} '{payload.get('name')}'"
+    total, recent = log.recent_events(limit=limit, event_types=target_types)
+    for event in recent:
+        payload = dict(event.payload)
+        can_rollback = event.event_type == EVENT_TYPE_ENTITY_MERGED
+        summary = ""
+        if event.event_type == EVENT_TYPE_ENTITY_MERGED:
+            summary = f"Merged {payload.get('duplicate_id')} into {payload.get('survivor_id')}"
+        elif event.event_type == EVENT_TYPE_ENTITY_SPLIT:
+            summary = f"Split {payload.get('duplicate_id')} from {payload.get('survivor_id')}"
+        elif event.event_type == EVENT_TYPE_EXTERNAL_ID_BOUND:
+            src = payload.get("external_source")
+            ext = payload.get("external_id")
+            cid = payload.get("canonical_id")
+            summary = f"Bound {src}:{ext} -> {cid}"
+        elif event.event_type == EVENT_TYPE_REVIEW_QUEUED:
+            summary = f"Queued {payload.get('reference_name')} ({payload.get('reason', '')})"
+        elif event.event_type == EVENT_TYPE_ENTITY_CREATED:
+            summary = f"Created {payload.get('entity_type')} '{payload.get('name')}'"
 
-                events.append(
-                    {
-                        "event_id": event.event_id,
-                        "event_type": event.event_type,
-                        "occurred_at": event.occurred_at,
-                        "actor": payload.get("actor") or payload.get("created_by") or "system",
-                        "summary": summary,
-                        "payload": payload,
-                        "can_rollback": can_rollback,
-                    }
-                )
-    events.reverse()
-    return {"total": len(events), "items": events[:limit]}
+        events.append(
+            {
+                "event_id": event.event_id,
+                "event_type": event.event_type,
+                "occurred_at": event.occurred_at,
+                "actor": payload.get("actor") or payload.get("created_by") or "system",
+                "summary": summary,
+                "payload": payload,
+                "can_rollback": can_rollback,
+            }
+        )
+    return {"total": total, "items": events}
 
 
 @router.post("/merge/preview")
@@ -596,26 +588,36 @@ def admin_events_stream(
     """Live stream and filter audit events from the admin log."""
     _check_read_token(authorization, session_token, request)
     log = EventLog(_admin_log_path())
-    items = []
-    if log.has_data():
-        for event in log.iter_all():
-            if event_type and event.event_type != event_type:
+    if not search:
+        event_types = (event_type,) if event_type else None
+        total, recent = log.recent_events(limit=limit, event_types=event_types)
+        events = recent
+        has_more = total is not None and total > len(events)
+    else:
+        events = []
+        has_more = False
+        needle = search.lower()
+        event_types = (event_type,) if event_type else None
+        for event in log.iter_recent_events(event_types=event_types):
+            payload_str = str(event.payload).lower()
+            if needle not in event.event_id.lower() and needle not in payload_str:
                 continue
-            if search:
-                needle = search.lower()
-                payload_str = str(event.payload).lower()
-                if needle not in event.event_id.lower() and needle not in payload_str:
-                    continue
-            items.append(
-                {
-                    "event_id": event.event_id,
-                    "event_type": event.event_type,
-                    "occurred_at": event.occurred_at,
-                    "payload": event.payload,
-                }
-            )
-    items.reverse()
-    return {"total": len(items), "items": items[:limit]}
+            if len(events) == limit:
+                has_more = True
+                break
+            events.append(event)
+        total = None if has_more else len(events)
+
+    items = [
+        {
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "occurred_at": event.occurred_at,
+            "payload": event.payload,
+        }
+        for event in events
+    ]
+    return {"total": total, "has_more": has_more, "items": items}
 
 
 @router.get("/geospatial/features")
@@ -625,10 +627,23 @@ def admin_geospatial_features(
     session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
     limit: Annotated[int, Query(ge=1, le=5000)] = 2000,
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
+    west: Annotated[float | None, Query(ge=-180, le=180)] = None,
+    south: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    east: Annotated[float | None, Query(ge=-180, le=180)] = None,
+    north: Annotated[float | None, Query(ge=-90, le=90)] = None,
 ) -> dict:
     """Return paged source-backed point observations from the read projection."""
     _check_read_token(authorization, session_token, request)
-    page = _read_model().geospatial_positions_page(limit=limit, offset=offset)
+    bounds = (west, south, east, north)
+    if any(value is not None for value in bounds) and any(value is None for value in bounds):
+        raise HTTPException(
+            status_code=400,
+            detail="west, south, east, and north are required together",
+        )
+    if south is not None and north is not None and south > north:
+        raise HTTPException(status_code=400, detail="south must not exceed north")
+    bbox = (west, south, east, north) if all(value is not None for value in bounds) else None
+    page = _read_model().geospatial_positions_page(limit=limit, offset=offset, bbox=bbox)
     features = [
         {
             "type": "Feature",
@@ -664,6 +679,9 @@ def admin_geospatial_features(
         "offset": page.offset,
         "has_more": page.has_more,
         "latest_observed_at": latest_observed_at,
+        "bbox": dict(zip(("west", "south", "east", "north"), bbox, strict=True))
+        if bbox is not None
+        else None,
     }
 
 

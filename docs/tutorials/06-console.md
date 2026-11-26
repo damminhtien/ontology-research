@@ -91,7 +91,7 @@ website, còn pipeline hiện tại không cần thay connector bằng nó.
 
 ## Bản đồ dữ liệu không gian
 
-Tab bản đồ (`#/map`) hiển thị các vị trí có tọa độ CRS84 trong assertion được liên kết với source ID. Mỗi thực thể chỉ hiện quan sát mới nhất; nếu có nhiều tọa độ ở cùng thời điểm, bản đồ giữ các vị trí đó và đánh dấu xung đột. Popup hiển thị thời điểm nguồn quan sát, thời điểm ghi nhận, source IDs và assertion IDs.
+Tab bản đồ (`#/map`) gửi viewport bounds để PostgreSQL lọc candidate qua coordinate index trước khi đọc provenance. Mỗi thực thể chỉ hiện quan sát mới nhất; nếu có nhiều tọa độ ở cùng thời điểm, bản đồ giữ các vị trí đó và đánh dấu xung đột. Popup hiển thị thời điểm nguồn quan sát, thời điểm ghi nhận, source IDs và assertion IDs. Kết quả giới hạn ở 5.000 feature mỗi lượt; khi vượt giới hạn, giao diện yêu cầu phóng to bản đồ.
 
 Các điểm là **quan sát được báo cáo lần cuối**, không phải telemetry trực tiếp. Giao diện không dựng trạng thái tàu, tốc độ, hướng đi, lịch sử di chuyển, căn cứ, vùng EEZ hay hành lang hàng hải khi projection không có dữ liệu nguồn tương ứng. Khi không có tọa độ đủ provenance, bản đồ để trống và báo trạng thái đó.
 
@@ -155,7 +155,10 @@ và endpoint bằng `FOUNDRY_OLLAMA_BASE_URL`.
 
 Để chạy trên RDF projection, đặt `FOUNDRY_SEMANTIC_QUERY_DATA` thành một file
 RDF hoặc thư mục chứa file RDF trước khi khởi động Console. Endpoint chỉ đọc
-projection đã cấu hình; nó không tự replay event log vào graph trong RAM.
+projection đã cấu hình; các file được nạp streaming vào Oxigraph store trên đĩa,
+không tạo object graph RDFLib giữ toàn bộ projection trong RAM. Cache tạm nằm ở
+thư mục hệ thống tạm thời; đặt `FOUNDRY_SEMANTIC_QUERY_CACHE_DIR` để chuyển nó
+sang volume khác.
 Không cấu hình biến này thì tab vẫn hiển thị catalog và báo projection chưa
 được cấu hình khi chạy câu hỏi.
 

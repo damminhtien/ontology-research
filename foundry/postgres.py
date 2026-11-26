@@ -6,7 +6,10 @@ that can be rebuilt by ``tools/project_events.py``.
 
 from __future__ import annotations
 
+import atexit
 import json
+import threading
+import weakref
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -29,25 +32,53 @@ MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations" / "postgres"
 
 
 class PostgresDatabase:
-    """Small psycopg connection manager with nested transaction support."""
+    """Bounded psycopg connection pool with nested transaction support."""
 
-    def __init__(self, dsn: str) -> None:
-        """Bind the adapter to a libpq connection string."""
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        min_connections: int = 1,
+        max_connections: int = 16,
+        pool_timeout: float = 30.0,
+    ) -> None:
+        """Bind a bounded connection pool to one libpq connection string."""
         if not dsn.strip():
             raise ValueError("PostgreSQL DSN must be non-empty")
+        if min_connections < 0 or max_connections < max(1, min_connections):
+            raise ValueError("invalid PostgreSQL connection pool bounds")
+        if pool_timeout <= 0:
+            raise ValueError("pool_timeout must be positive")
+        try:
+            from psycopg_pool import ConnectionPool
+        except ImportError as exc:
+            raise RuntimeError(
+                "PostgreSQL storage requires psycopg_pool; install project requirements"
+            ) from exc
         self.dsn = dsn
+        self._pool_timeout = pool_timeout
+        self._pool = ConnectionPool(
+            conninfo=dsn,
+            min_size=min_connections,
+            max_size=max_connections,
+            timeout=pool_timeout,
+            open=False,
+        )
+        self._pool_open_lock = threading.Lock()
+        self._pool_opened = False
+        self._pool_finalizer = weakref.finalize(self, self._pool.close)
         self._current: ContextVar[Connection | None] = ContextVar(
             f"foundry_pg_connection_{id(self)}", default=None
         )
 
-    def _connect(self) -> Connection:
-        try:
-            import psycopg
-        except ImportError as exc:
-            raise RuntimeError(
-                "PostgreSQL storage requires psycopg; install project requirements"
-            ) from exc
-        return psycopg.connect(self.dsn)
+    def _open_pool(self) -> None:
+        """Start the pool once, when the first connection is requested."""
+        if self._pool_opened:
+            return
+        with self._pool_open_lock:
+            if not self._pool_opened:
+                self._pool.open(wait=False)
+                self._pool_opened = True
 
     @contextmanager
     def connection(self) -> Iterator[Connection]:
@@ -56,7 +87,8 @@ class PostgresDatabase:
         if active is not None:
             yield active
             return
-        with self._connect() as connection:
+        self._open_pool()
+        with self._pool.connection(timeout=self._pool_timeout) as connection:
             yield connection
 
     @contextmanager
@@ -66,12 +98,18 @@ class PostgresDatabase:
         if active is not None:
             yield active
             return
-        with self._connect() as connection:
+        self._open_pool()
+        with self._pool.connection(timeout=self._pool_timeout) as connection:
             token: Token[Connection | None] = self._current.set(connection)
             try:
                 yield connection
             finally:
                 self._current.reset(token)
+
+    def close(self) -> None:
+        """Close pooled connections when the owning process or test is done."""
+        if self._pool_finalizer.alive:
+            self._pool_finalizer()
 
     def migrate(self) -> None:
         """Apply each ordered SQL migration once and record its completion."""
@@ -105,7 +143,8 @@ class PostgresDatabase:
         with self.transaction() as connection:
             connection.execute(
                 """TRUNCATE TABLE projection_events, projection_source_freshness,
-                   read_tracks, read_assertions, read_entity_names, read_entities,
+                   read_current_positions, read_tracks, read_assertions,
+                   read_entity_names, read_entities,
                    identity_cannot_links, identity_source_records, identity_merges,
                    identity_external_ids, identity_alias_tokens, identity_aliases,
                    identity_entities"""
@@ -140,6 +179,32 @@ class PostgresDatabase:
                 and applied_count == actual_applied
             ),
         }
+
+
+_shared_database_lock = threading.Lock()
+_shared_databases: dict[str, PostgresDatabase] = {}
+
+
+def shared_database(dsn: str) -> PostgresDatabase:
+    """Reuse one bounded pool per DSN within the current process."""
+    with _shared_database_lock:
+        database = _shared_databases.get(dsn)
+        if database is None:
+            database = PostgresDatabase(dsn)
+            _shared_databases[dsn] = database
+        return database
+
+
+def close_shared_databases() -> None:
+    """Close process-wide pools during application or interpreter shutdown."""
+    with _shared_database_lock:
+        databases = tuple(_shared_databases.values())
+        _shared_databases.clear()
+    for database in databases:
+        database.close()
+
+
+atexit.register(close_shared_databases)
 
 
 class PostgresIdentityStore(IdentityStore):
@@ -340,6 +405,36 @@ class PostgresIdentityStore(IdentityStore):
             external_ids=external_ids,
         )
 
+    def get_many(self, entity_ids: Iterable[str]) -> dict[str, IdentityRecord]:
+        """Fetch identity records and their aliases with three bounded queries."""
+        requested = set(entity_ids)
+        if not requested:
+            return {}
+        with self.database.connection() as connection:
+            entity_rows = connection.execute(
+                "SELECT entity_id, entity_type FROM identity_entities WHERE entity_id = ANY(%s)",
+                (list(requested),),
+            ).fetchall()
+            alias_rows = connection.execute(
+                "SELECT entity_id, surface FROM identity_aliases "
+                "WHERE entity_id = ANY(%s) ORDER BY entity_id, surface",
+                (list(requested),),
+            ).fetchall()
+            external_rows = connection.execute(
+                """SELECT entity_id, namespace, external_id FROM identity_external_ids
+                   WHERE entity_id = ANY(%s) ORDER BY entity_id, namespace, external_id""",
+                (list(requested),),
+            ).fetchall()
+        records = {
+            entity_id: IdentityRecord(entity_type=entity_type)
+            for entity_id, entity_type in entity_rows
+        }
+        for entity_id, surface in alias_rows:
+            records[entity_id].aliases.add(surface)
+        for entity_id, namespace, external_id in external_rows:
+            records[entity_id].external_ids.setdefault(namespace, set()).add(external_id)
+        return records
+
     def entity_ids(self) -> Iterable[str]:
         """List canonical and merged entity ids."""
         with self.database.connection() as connection:
@@ -405,6 +500,23 @@ class PostgresIdentityStore(IdentityStore):
                 (alias_norm,),
             ).fetchall()
         return {row[0] for row in rows}
+
+    def alias_owners_many(self, aliases: Iterable[str]) -> dict[str, set[str]]:
+        """Fetch owner sets for a batch of normalized aliases in one query."""
+        requested = set(aliases)
+        if not requested:
+            return {}
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """SELECT normalized_alias, entity_id FROM identity_aliases
+                   WHERE normalized_alias = ANY(%s)
+                   GROUP BY normalized_alias, entity_id""",
+                (list(requested),),
+            ).fetchall()
+        result = {alias: set() for alias in requested}
+        for alias, entity_id in rows:
+            result[alias].add(entity_id)
+        return result
 
     def bind_external(self, entity_id: str, source: str, external_id: str) -> None:
         """Add a namespace-scoped external identifier binding."""
@@ -491,6 +603,19 @@ class PostgresIdentityStore(IdentityStore):
         with self.database.connection() as connection:
             rows = connection.execute(
                 "SELECT duplicate_id, survivor_id FROM identity_merges ORDER BY duplicate_id"
+            ).fetchall()
+        return dict(rows)
+
+    def merge_targets(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Fetch redirects for only the requested entity ids."""
+        requested = set(entity_ids)
+        if not requested:
+            return {}
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """SELECT duplicate_id, survivor_id FROM identity_merges
+                   WHERE duplicate_id = ANY(%s)""",
+                (list(requested),),
             ).fetchall()
         return dict(rows)
 

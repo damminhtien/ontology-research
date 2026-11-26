@@ -50,7 +50,10 @@ Console có thêm query ngữ nghĩa tùy chọn: `/api/v1/semantic/query` chọ
 đã đăng ký trong regional profile, bind tham số kiểu IRI/dateTime rồi chạy
 SPARQL `SELECT` trên RDF projection được cấu hình bằng
 `FOUNDRY_SEMANTIC_QUERY_DATA`. Request không nhận SPARQL do client gửi và
-không dựng graph từ event log mỗi lần gọi. Planner mặc định dùng
+không dựng graph từ event log mỗi lần gọi. Projection được nạp streaming vào
+Oxigraph store trên đĩa; cache tạm được dọn sau khi truy vấn đang dùng snapshot
+cũ kết thúc. Có thể đặt `FOUNDRY_SEMANTIC_QUERY_CACHE_DIR` để chọn volume cache.
+Planner mặc định dùng
 `LlmIntentSelector` với Qwen `qwen3.5:35b-mlx` qua Ollama trên máy local; model
 chỉ chọn CQ ID trong allowlist. Khi Ollama lỗi, planner dùng phrase map
 offline. Có thể đổi model bằng `FOUNDRY_SEMANTIC_QUERY_MODEL`. Đây là đường đọc
@@ -213,11 +216,16 @@ legacy location events khi đọc; byte trong log không bị ghi lại.
 
 - `lake_query` build view **từ manifest entries** (danh sách file đóng), không
   glob filesystem. File chưa flush không tồn tại với query.
+- Manifest v2 giữ baseline trong `manifest.json`, ghi file additions/removals vào
+  `manifest.jsonl`, và materialize file metadata trong SQLite index có thể rebuild.
+  Mỗi flush chỉ append các delta mới; không đọc, hash hoặc rewrite toàn bộ danh sách
+  file. `LakeWriter.read_manifest()` là API để đọc danh sách hiện hành.
 - `event_id` là unique key: persist lại event cũ → skip (idempotent), không sinh
   row trùng.
 - **Compaction**: tool gộp các file nhỏ theo partition, ghi file mới + cập nhật
-  manifest atomically (write manifest.tmp → rename), xoá file cũ sau khi manifest
-  mới đã rename.
+  journal trong lock, xoá file cũ sau khi các replacement và removal đã được ghi.
+  Nếu tiến trình dừng sau khi append journal, SQLite index được rebuild từ
+  baseline và các delta đã sync xuống đĩa.
 - Writer lấy cùng flock discipline với log — một writer tại một thời điểm.
 
 ### 4.5 Identity: persistent PostgreSQL indexes + durable review queue + un-merge (sửa D7)
@@ -304,8 +312,9 @@ review được cùng `.impact.json`, gồm các data item nhắc tới term đ�
 JSON/JSONL hoặc Parquet và consumer trong ontology, SHACL, event contract, API,
 read model/index, query và migration cũ. Đây là impact leads để review; lexical
 match không thay thế SHACL hoặc validation theo application. Thư mục lake có
-`manifest.json` chỉ scan các Parquet file đã đăng ký; file mồ côi không tham
-gia. Report ghi rõ các nguồn đã scan. SHA-256 trong report gắn kết quả preflight
+Manifest v1/v2 chỉ scan các Parquet file đã đăng ký; v2 kết hợp snapshot
+`manifest.json` với journal `manifest.jsonl`, còn file mồ côi không tham gia.
+Report ghi rõ các nguồn đã scan. SHA-256 trong report gắn kết quả preflight
 với nội dung migration script; nếu script đổi thì `release --migration-script`
 từ chối report cũ.
 
@@ -363,7 +372,8 @@ Toàn bộ thiết kế trong tài liệu này **đã triển khai**:
 D1–D12 và các sửa đổi assertion, observation, identity, query và workload đã
 được triển khai. Query API giới hạn provenance theo source-ID scope; request
 không có token nhận danh sách source rỗng. PostgreSQL backend đã có; scale ladder
-và đo recovery ở quy mô lớn vẫn còn trong backlog tại `roadmap.md`.
+L1 hiện đạt projection SLO trên workload synthetic; L2 post-COPY, L3–L4 và đo
+recovery ở quy mô lớn vẫn còn trong backlog tại `roadmap.md`.
 
 ## 7. Rủi ro đã ghi nhận trong quá trình triển khai
 

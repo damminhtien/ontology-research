@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -14,6 +13,7 @@ sys.path.insert(0, (REPO_ROOT / "tools").as_posix())
 import measure_wikidata  # noqa: E402
 
 from foundry import wikidata as wd  # noqa: E402
+from foundry.lake import LakeWriter  # noqa: E402
 
 
 def _fake_fetcher(url: str, timeout: float = 30.0) -> dict:
@@ -62,8 +62,7 @@ class TestRunBatch:
         measure_wikidata.run_batch("Q43229", 10, tmp_path, fetcher=_fake_fetcher)
         parquet_files = list((tmp_path / "lake").rglob("*.parquet"))
         assert len(parquet_files) == 1
-        manifest = json.loads((tmp_path / "lake" / "manifest.json").read_text())
-        assert manifest["files"][0]["rows"] == 2
+        assert LakeWriter(tmp_path / "lake").read_manifest()[0].rows == 2
 
 
 class TestCountClass:

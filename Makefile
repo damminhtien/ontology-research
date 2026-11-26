@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-status vehicle-reference-specs postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -175,6 +175,13 @@ vehicle-reference-check:
 
 vehicle-reference-refresh:
 	$(PY) tools/refresh_vehicle_reference.py $(REFERENCE_REFRESH_ARGS)
+
+vehicle-reference-update:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} \
+		$(PY) tools/run_vehicle_reference_update.py $(REFERENCE_UPDATE_ARGS)
+
+vehicle-reference-schedule:
+	$(PY) tools/manage_vehicle_reference_schedule.py $(REFERENCE_SCHEDULE_ARGS)
 
 vehicle-reference-status:
 	$(PY) tools/vehicle_reference_status.py $(REFERENCE_STATUS_ARGS)

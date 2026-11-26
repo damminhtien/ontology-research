@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -67,9 +69,11 @@ class PostgresVehicleReferenceReadModel:
                 record.license_id,
                 record.license_url,
                 record.retrieved_at,
+                _record_fingerprint(record),
             )
             for record in source_records
         ]
+        source_record_keys = [record.source_record_key for record in source_records]
         with self.database.transaction() as connection:
             current = connection.execute(
                 "SELECT snapshot_id, content_sha256 FROM reference_snapshot_state "
@@ -79,19 +83,81 @@ class PostgresVehicleReferenceReadModel:
             if current == (info.id, info.content_sha256):
                 return False
 
-            connection.execute(
-                "DELETE FROM reference_source_records WHERE source_id = %s", (info.source_id,)
+            existing_hashes = dict(
+                connection.execute(
+                    """SELECT source_record_key, record_sha256 FROM reference_source_records
+                       WHERE source_id = %s""",
+                    (info.source_id,),
+                ).fetchall()
             )
+            changed_record_keys = {
+                row[1] for row in typed_rows if existing_hashes.get(row[1]) != row[8]
+            }
+            if source_record_keys:
+                connection.execute(
+                    """DELETE FROM reference_source_records
+                       WHERE source_id = %s AND source_record_key <> ALL(%s)""",
+                    (info.source_id, source_record_keys),
+                )
+            else:
+                connection.execute(
+                    "DELETE FROM reference_source_records WHERE source_id = %s",
+                    (info.source_id,),
+                )
             with connection.cursor() as cursor:
                 if typed_rows:
                     cursor.executemany(
                         """INSERT INTO reference_source_records(
                                source_id, source_record_key, snapshot_id, record_type,
-                               source_version, license_id, license_url, retrieved_at
-                           ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                               source_version, license_id, license_url, retrieved_at,
+                               record_sha256
+                           ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                           ON CONFLICT (source_id, source_record_key) DO UPDATE SET
+                               snapshot_id = EXCLUDED.snapshot_id,
+                               record_type = EXCLUDED.record_type,
+                               source_version = EXCLUDED.source_version,
+                               license_id = EXCLUDED.license_id,
+                               license_url = EXCLUDED.license_url,
+                               retrieved_at = EXCLUDED.retrieved_at,
+                               record_sha256 = EXCLUDED.record_sha256
+                           WHERE (reference_source_records.snapshot_id,
+                                  reference_source_records.record_type,
+                                  reference_source_records.source_version,
+                                  reference_source_records.license_id,
+                                  reference_source_records.license_url,
+                                  reference_source_records.retrieved_at,
+                                  reference_source_records.record_sha256)
+                             IS DISTINCT FROM
+                                 (EXCLUDED.snapshot_id, EXCLUDED.record_type,
+                                  EXCLUDED.source_version, EXCLUDED.license_id,
+                                  EXCLUDED.license_url, EXCLUDED.retrieved_at,
+                                  EXCLUDED.record_sha256)""",
                         typed_rows,
                     )
-                if snapshot.concepts:
+                if changed_record_keys:
+                    changed_keys = list(changed_record_keys)
+                    for table in (
+                        "reference_concepts",
+                        "reference_entities",
+                        "reference_assertions",
+                    ):
+                        connection.execute(
+                            f"DELETE FROM {table} WHERE source_id = %s "
+                            "AND source_record_key = ANY(%s)",
+                            (info.source_id, changed_keys),
+                        )
+                changed_concepts = [
+                    row for row in snapshot.concepts if row.source_record_key in changed_record_keys
+                ]
+                changed_entities = [
+                    row for row in snapshot.entities if row.source_record_key in changed_record_keys
+                ]
+                changed_assertions = [
+                    row
+                    for row in snapshot.assertions
+                    if row.source_record_key in changed_record_keys
+                ]
+                if changed_concepts:
                     cursor.executemany(
                         """INSERT INTO reference_concepts(
                                source_id, source_record_key, concept_id, scheme_id, code,
@@ -107,10 +173,10 @@ class PostgresVehicleReferenceReadModel:
                                 Jsonb([asdict(label) for label in row.labels]),
                                 list(row.broader_ids),
                             )
-                            for row in snapshot.concepts
+                            for row in changed_concepts
                         ],
                     )
-                if snapshot.entities:
+                if changed_entities:
                     cursor.executemany(
                         """INSERT INTO reference_entities(
                                source_id, source_record_key, entity_id, entity_kind,
@@ -136,7 +202,7 @@ class PostgresVehicleReferenceReadModel:
                                     ]
                                 ),
                             )
-                            for row in snapshot.entities
+                            for row in changed_entities
                         ],
                     )
                     cursor.executemany(
@@ -151,7 +217,7 @@ class PostgresVehicleReferenceReadModel:
                                 identifier.scheme_id,
                                 identifier.identifier,
                             )
-                            for row in snapshot.entities
+                            for row in changed_entities
                             for identifier in row.external_ids
                         ],
                     )
@@ -167,11 +233,11 @@ class PostgresVehicleReferenceReadModel:
                                 relation.predicate_iri,
                                 _relation_target_iri(row, relation.target_id),
                             )
-                            for row in snapshot.entities
+                            for row in changed_entities
                             for relation in row.relations
                         ],
                     )
-                if snapshot.assertions:
+                if changed_assertions:
                     cursor.executemany(
                         """INSERT INTO reference_assertions(
                                source_id, source_record_key, subject_id, predicate_iri,
@@ -197,7 +263,7 @@ class PostgresVehicleReferenceReadModel:
                                 row.evidence_text,
                                 Jsonb([asdict(qualifier) for qualifier in row.qualifiers]),
                             )
-                            for row in snapshot.assertions
+                            for row in changed_assertions
                         ],
                     )
             connection.execute(
@@ -349,18 +415,83 @@ class PostgresVehicleReferenceReadModel:
         self, model_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
         """Page source records, direct assertions and crosswalk candidates."""
+        evidence_query = """SELECT 'entity'::text AS record_type, e.source_record_key AS sort_key,
+                                  e.source_id, e.source_record_key, NULL::text AS crosswalk_id
+                           FROM reference_entities e
+                           WHERE e.entity_id = %s AND e.entity_kind = 'vehicle_model'
+                           UNION ALL
+                           SELECT 'assertion', a.source_record_key, a.source_id,
+                                  a.source_record_key, NULL::text
+                           FROM reference_assertions a WHERE a.subject_id = %s
+                           UNION
+                           SELECT 'crosswalk', a.subject_id, NULL::text, NULL::text,
+                                  a.subject_id
+                           FROM reference_assertions a
+                           WHERE a.predicate_iri = %s AND a.object_id = %s"""
+        params = (model_id, model_id, VEHICLE_TARGET_ENTITY, model_id)
         with self.database.connection() as connection:
-            model_rows = connection.execute(
+            total = connection.execute(
+                f"SELECT count(*) FROM ({evidence_query}) AS evidence", params
+            ).fetchone()[0]
+            page_rows = connection.execute(
+                f"""SELECT record_type, sort_key, source_id, source_record_key, crosswalk_id
+                    FROM ({evidence_query}) AS evidence
+                    ORDER BY record_type, sort_key, source_id NULLS FIRST,
+                             source_record_key NULLS FIRST
+                    LIMIT %s OFFSET %s""",
+                (*params, limit, offset),
+            ).fetchall()
+
+        entity_keys = [(row[2], row[3]) for row in page_rows if row[0] == "entity"]
+        assertion_keys = [(row[2], row[3]) for row in page_rows if row[0] == "assertion"]
+        entity_records = self._entity_evidence_rows(entity_keys)
+        assertion_records = self._assertion_evidence_rows(assertion_keys)
+        crosswalk_records = {
+            row["crosswalk_id"]: row
+            for row in self._crosswalk_rows([row[4] for row in page_rows if row[0] == "crosswalk"])
+        }
+        evidence = []
+        for record_type, _, source_id, record_key, crosswalk_id in page_rows:
+            if record_type == "entity":
+                record = entity_records[(source_id, record_key)]
+            elif record_type == "assertion":
+                record = assertion_records[(source_id, record_key)]
+            else:
+                record = crosswalk_records[crosswalk_id]
+            evidence.append({"record_type": record_type, "record": record})
+        return _page(tuple(evidence), total, limit, offset)
+
+    def _entity_evidence_rows(self, keys: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+        """Hydrate only the model source records selected for one evidence page."""
+        rows = self._select_reference_entity_records(keys)
+        return {(row[5], row[6]): _combined_entity_rows(row[0], [row]) for row in rows}
+
+    def _select_reference_entity_records(self, keys: list[tuple[str, str]]) -> list[tuple]:
+        if not keys:
+            return []
+        source_ids, record_keys = zip(*keys, strict=True)
+        with self.database.connection() as connection:
+            return connection.execute(
                 """SELECT e.entity_id, e.entity_kind, e.names, e.external_ids, e.relations,
                           s.source_id, s.source_record_key, s.source_version, s.license_id,
                           s.license_url, s.retrieved_at
                    FROM reference_entities e JOIN reference_source_records s
                    USING (source_id, source_record_key)
-                   WHERE e.entity_id = %s AND e.entity_kind = 'vehicle_model'
-                   ORDER BY source_id, source_record_key""",
-                (model_id,),
+                   WHERE (e.source_id, e.source_record_key) IN (
+                       SELECT source_id, source_record_key
+                       FROM unnest(%s::text[], %s::text[])
+                         AS requested(source_id, source_record_key)
+                   )""",
+                (list(source_ids), list(record_keys)),
             ).fetchall()
-            assertion_rows = connection.execute(
+
+    def _assertion_evidence_rows(self, keys: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+        """Hydrate only the assertion source records selected for one evidence page."""
+        if not keys:
+            return {}
+        source_ids, record_keys = zip(*keys, strict=True)
+        with self.database.connection() as connection:
+            rows = connection.execute(
                 """SELECT a.source_id, a.source_record_key, a.subject_id, a.predicate_iri,
                           a.object_kind, a.object_id, a.literal_value, a.datatype_iri,
                           a.language, a.unit_iri, a.valid_from, a.valid_until,
@@ -368,35 +499,14 @@ class PostgresVehicleReferenceReadModel:
                           s.source_version, s.license_id, s.license_url, s.retrieved_at
                    FROM reference_assertions a JOIN reference_source_records s
                    USING (source_id, source_record_key)
-                   WHERE a.subject_id = %s ORDER BY a.predicate_iri, a.source_id""",
-                (model_id,),
+                   WHERE (a.source_id, a.source_record_key) IN (
+                       SELECT source_id, source_record_key
+                       FROM unnest(%s::text[], %s::text[])
+                         AS requested(source_id, source_record_key)
+                   )""",
+                (list(source_ids), list(record_keys)),
             ).fetchall()
-            crosswalk_ids = connection.execute(
-                """SELECT DISTINCT subject_id FROM reference_assertions
-                   WHERE predicate_iri = %s AND object_id = %s ORDER BY subject_id""",
-                (VEHICLE_TARGET_ENTITY, model_id),
-            ).fetchall()
-        evidence = [
-            {
-                "record_type": "entity",
-                "record": _combined_entity_rows(row[0], [row]),
-            }
-            for row in model_rows
-        ]
-        evidence.extend(
-            {"record_type": "assertion", "record": _assertion_row(row)} for row in assertion_rows
-        )
-        evidence.extend(
-            {"record_type": "crosswalk", "record": row}
-            for row in self._crosswalk_rows([row[0] for row in crosswalk_ids])
-        )
-        evidence.sort(
-            key=lambda item: (
-                item["record_type"],
-                item["record"].get("source_record_key", item["record"].get("crosswalk_id", "")),
-            )
-        )
-        return _page(evidence[offset : offset + limit], len(evidence), limit, offset)
+        return {(row[0], row[1]): _assertion_row(row) for row in rows}
 
     def vehicle_crosswalks_page(
         self, *, status: str | None, limit: int, offset: int
@@ -489,6 +599,26 @@ def _record_type(record: object) -> str:
             return "assertion"
         case _:
             raise TypeError(f"unsupported reference record {type(record).__name__}")
+
+
+def _record_fingerprint(record: object) -> str:
+    """Hash semantic record content separately from snapshot freshness metadata."""
+    payload = asdict(record)
+    for metadata_key in (
+        "source_record_key",
+        "source_version",
+        "license_id",
+        "license_url",
+        "retrieved_at",
+    ):
+        payload.pop(metadata_key, None)
+    canonical = json.dumps(
+        {"record_type": _record_type(record), "content": payload},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _optional_filter(*fields: tuple[str, str | None]) -> tuple[str, list[str]]:

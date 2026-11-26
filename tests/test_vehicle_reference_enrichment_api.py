@@ -19,7 +19,11 @@ from foundry.reference import (
 )
 from foundry.reference_resolution import propose_vehicle_model_crosswalks
 from foundry.reference_sources.icao_doc8643 import ICAO_SCHEME_ID
-from foundry.vehicle_enrichment import vehicle_reference_enrichment
+from foundry.vehicle_enrichment import (
+    VEHICLE_HAS_MODEL,
+    VEHICLE_REPORTED_CLASSIFICATION_CODE,
+    vehicle_reference_enrichment,
+)
 
 FEED_SOURCE = normalize_source_id("aircraft-feed")
 TYPE_SOURCE = normalize_source_id("icao-doc8643")
@@ -411,3 +415,67 @@ def test_explicit_normalized_code_suppresses_duplicate_unscoped_report():
     assert len(result["classifications"]) == 1
     assert result["classifications"][0]["code"] == "01"
     assert result["classifications"][0]["scheme_id"] == "urn:vehicle:scheme:ais:test"
+
+
+def test_vehicle_reference_enrichment_batches_repeated_reference_lookups():
+    class CountingLookup:
+        identifier_calls = 0
+        model_calls = 0
+
+        def vehicle_identifier(self, scheme_id: str, code: str) -> dict:
+            self.identifier_calls += 1
+            return {
+                "concepts": [{"concept_id": "urn:test:concept"}],
+                "crosswalks": [
+                    {
+                        "crosswalk_id": "urn:test:crosswalk",
+                        "target_entity": "urn:test:model",
+                        "match_status": "candidate",
+                    }
+                ],
+            }
+
+        def vehicle_model(self, model_id: str) -> dict | None:
+            self.model_calls += 1
+            return {"entity_id": model_id, "names": ["Example Model"]}
+
+    lookup = CountingLookup()
+    assertions = []
+    for index in range(2):
+        assertions.extend(
+            [
+                {
+                    "assertion_id": f"urn:test:classification:{index}",
+                    "predicate_iri": VEHICLE_REPORTED_CLASSIFICATION_CODE,
+                    "object": {"kind": "literal", "value": "A320"},
+                    "valid_from": "2026-11-23T12:00:00Z",
+                    "source_ids": [FEED_SOURCE],
+                    "evidence": [
+                        {
+                            "source_id": FEED_SOURCE,
+                            "reported_classifications": [
+                                {
+                                    "field": "aircraft_type",
+                                    "scheme_id": "https://example.org/aircraft-scheme",
+                                    "code": "A320",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "assertion_id": f"urn:test:model:{index}",
+                    "predicate_iri": VEHICLE_HAS_MODEL,
+                    "object": {"kind": "entity", "value": "urn:test:model"},
+                    "valid_from": "2026-11-23T12:00:00Z",
+                },
+            ]
+        )
+
+    result = vehicle_reference_enrichment(assertions, lookup)
+
+    assert lookup.identifier_calls == 1
+    assert lookup.model_calls == 1
+    assert len(result["classifications"]) == 2
+    assert result["asserted_models"][0]["model"] == result["asserted_models"][1]["model"]
+    assert result["asserted_models"][0]["model"] is not result["asserted_models"][1]["model"]

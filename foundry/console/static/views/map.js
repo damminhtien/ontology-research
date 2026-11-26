@@ -5,6 +5,7 @@ let mapInstance = null;
 let currentFeatures = [];
 let activeFeatures = [];
 let latestObservedAt = null;
+let currentTotal = 0;
 const identityLookups = new Map();
 const layers = { positions: null, ontologyOsm: null };
 const OSM_OVERVIEW_LAYER = "foundry_osm:ontology_overview";
@@ -19,6 +20,7 @@ export async function renderMap(view) {
   currentFeatures = [];
   activeFeatures = [];
   latestObservedAt = null;
+  currentTotal = 0;
   if (mapInstance) {
     mapInstance.remove();
     mapInstance = null;
@@ -103,16 +105,36 @@ export async function renderMap(view) {
   });
   const geoserverStatus = updateGeoServerStatus(localSessionReady);
 
-  try {
-    const geoData = await get("/api/admin/geospatial/features?limit=5000");
-    currentFeatures = geoData.features || [];
-    activeFeatures = currentFeatures;
-    latestObservedAt = geoData.latest_observed_at;
-    renderFeaturesOnMap(currentFeatures, latestObservedAt);
-  } catch (error) {
-    const status = view.querySelector("#map-data-status");
-    if (status) status.textContent = `Could not load source-backed positions: ${error.message}`;
-  }
+  let positionLoadSequence = 0;
+  const loadPositions = async () => {
+    const requestSequence = ++positionLoadSequence;
+    const bounds = mapInstance.getBounds();
+    const wrapLongitude = (value) => ((value + 180) % 360 + 360) % 360 - 180;
+    const longitudeSpan = bounds.getEast() - bounds.getWest();
+    const west = longitudeSpan >= 360 ? -180 : wrapLongitude(bounds.getWest());
+    const east = longitudeSpan >= 360 ? 180 : wrapLongitude(bounds.getEast());
+    const params = new URLSearchParams({
+      limit: "5000",
+      west: String(west),
+      south: String(Math.max(-90, bounds.getSouth())),
+      east: String(east),
+      north: String(Math.min(90, bounds.getNorth())),
+    });
+    try {
+      const geoData = await get(`/api/admin/geospatial/features?${params}`);
+      if (requestSequence !== positionLoadSequence) return;
+      currentFeatures = geoData.features || [];
+      currentTotal = geoData.total || 0;
+      latestObservedAt = geoData.latest_observed_at;
+      activeFeatures = filterPositionFeatures(currentFeatures);
+      renderFeaturesOnMap(activeFeatures, latestObservedAt);
+    } catch (error) {
+      if (requestSequence !== positionLoadSequence) return;
+      const status = view.querySelector("#map-data-status");
+      if (status) status.textContent = `Could not load source-backed positions: ${error.message}`;
+    }
+  };
+  await loadPositions();
 
   const geoserverAvailable = await geoserverStatus;
   if (geoserverAvailable && view.querySelector("#toggle-ontology-osm")?.checked) {
@@ -120,7 +142,7 @@ export async function renderMap(view) {
   }
   const ontologyToggle = view.querySelector("#toggle-ontology-osm");
   if (ontologyToggle) ontologyToggle.disabled = !geoserverAvailable;
-  setupEventListeners(view, geoserverAvailable);
+  setupEventListeners(view, geoserverAvailable, loadPositions);
 }
 
 function sourceColor(props) {
@@ -153,7 +175,9 @@ function renderFeaturesOnMap(features, latestObservedAt = null) {
   const status = document.getElementById("map-data-status");
   if (status) {
     status.textContent = positioned.length
-      ? `Showing ${positioned.length} source-backed positions. Nearby positions are grouped when zoomed out; these are last reported observations, not live telemetry.`
+      ? currentTotal > currentFeatures.length
+        ? `Showing ${positioned.length} of ${currentTotal} source-backed positions in this viewport. Zoom in to narrow a dense area; these are last reported observations, not live telemetry.`
+        : `Showing ${positioned.length} source-backed positions in this viewport. Nearby positions are grouped when zoomed out; these are last reported observations, not live telemetry.`
       : currentFeatures.length
         ? "No source observations match this search."
         : "No source-backed coordinate assertions are available; no sample positions are shown.";
@@ -410,7 +434,7 @@ function closeDrawer() {
   document.getElementById("map-drawer")?.classList.add("closed");
 }
 
-function setupEventListeners(view, localSessionReady) {
+function setupEventListeners(view, localSessionReady, loadPositions) {
   view.querySelector("#drawer-close")?.addEventListener("click", closeDrawer);
   view.querySelector("#toggle-positions")?.addEventListener("change", (event) => {
     if (event.target.checked) mapInstance.addLayer(layers.positions);
@@ -422,24 +446,41 @@ function setupEventListeners(view, localSessionReady) {
   });
   mapInstance.on("click", identifyOntologyFeature);
   mapInstance.on("zoomend", () => renderFeaturesOnMap(activeFeatures, latestObservedAt));
+  let positionLoadTimer = null;
+  mapInstance.on("moveend", () => {
+    if (positionLoadTimer) clearTimeout(positionLoadTimer);
+    positionLoadTimer = setTimeout(loadPositions, 250);
+  });
+  view._cleanup = (() => {
+    const previousCleanup = view._cleanup;
+    return () => {
+      if (positionLoadTimer) clearTimeout(positionLoadTimer);
+      previousCleanup?.();
+    };
+  })();
   view.querySelector("#map-reset-view")?.addEventListener("click", () => {
     mapInstance.setView([14.0, 111.0], 6);
   });
 
   const searchInput = view.querySelector("#map-search");
   searchInput?.addEventListener("input", () => {
-    const query = searchInput.value.trim().toLowerCase();
-    const filtered = !query ? currentFeatures : currentFeatures.filter((feature) => {
-      const props = feature.properties || {};
-      return [props.name, props.entity_id, ...(props.source_ids || [])]
-        .some((value) => String(value || "").toLowerCase().includes(query));
-    });
+    const filtered = filterPositionFeatures(currentFeatures, searchInput.value);
     activeFeatures = filtered;
     renderFeaturesOnMap(filtered, latestObservedAt);
     if (filtered.length === 1 && filtered[0].geometry?.coordinates) {
       const [longitude, latitude] = filtered[0].geometry.coordinates;
       mapInstance.flyTo([latitude, longitude], 10);
     }
+  });
+}
+
+function filterPositionFeatures(features, rawQuery = document.getElementById("map-search")?.value || "") {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return features;
+  return features.filter((feature) => {
+    const props = feature.properties || {};
+    return [props.name, props.entity_id, ...(props.source_ids || [])]
+      .some((value) => String(value || "").toLowerCase().includes(query));
   });
 }
 

@@ -1,6 +1,6 @@
 # OSINT Scale Ladder
 
-## Latest runs (2026-11-19)
+## Latest runs (2026-11-26)
 
 All runs use seed 42, PostgreSQL 18.7, Python 3.13.16, macOS 27.2.1 on an
 Apple M2 Max (12 logical CPUs, 64 GiB RAM), and the same
@@ -8,6 +8,9 @@ Apple M2 Max (12 logical CPUs, 64 GiB RAM), and the same
 workload is deterministic synthetic data, not crawled OSINT or a manually
 adjudicated gold set. The pre-COPY runs used commit
 `35c5cfbdd10e4318e0b4959d0c8a305b5fafb42b`; the reports record a dirty worktree.
+The 2026-11-26 L1 retest used the same hardware/software environment at base
+commit `d483daac70160b2e04adc66bfc9fb9ce0ff7dd85`; it also records a dirty
+worktree and pins the benchmark runner SHA-256 in its report.
 
 | Level | Projection events | Time | Throughput | First / second half | Query p95 gates | Checkpoint |
 |---|---:|---:|---:|---:|---|---|
@@ -15,19 +18,23 @@ adjudicated gold set. The pre-COPY runs used commit
 | L1 before ledger COPY: 100K / 1M | 1.1M | 120.63 s | 9,119 events/s | 9,315 / 9,080 (-2.52%) | All passed at concurrency 1/8/32 | Consistent through 1,100,100 after tail append |
 | L2 before ledger COPY: 1M / 10M | 11M | 1,881.48 s | 5,846 events/s | 7,420 / 5,213 (-29.74%) | All passed at concurrency 1/8/32 | Consistent through 11,000,100 after tail append |
 | L1 after ledger COPY: 100K / 1M | 1.1M | 115.10 s | 9,557 events/s | 9,797 / 9,494 (-3.09%) | All passed at concurrency 1/8/32 | Consistent through 1,100,100 after tail append |
+| L1 after hot-path changes: 100K / 1M | 1.1M | 72.85 s | 15,101 events/s | 15,459 / 15,086 (-2.41%) | All passed at concurrency 1/8/32 | Consistent through 1,100,100 after tail append |
 
-L0 cleared the 10,000 events/s projection minimum by 2.4%, with a 13.33%
-second-half slowdown. The first L1 run stayed 8.8% under that minimum; the
-post-COPY L1 retest improved 4.8% to 9,557 events/s but still missed by 4.4%.
-The pre-COPY L2 run reached 5,846 events/s and slowed 29.74% in its second half.
-All runs matched event-ledger count, projection count and final checkpoint; all
-recorded query p95s were within their configured limits at concurrency 1/8/32.
+The 2026-11-26 L1 retest cleared the 10,000 events/s projection minimum by
+51.0% and ran 58.0% faster than the 2026-11-19 post-COPY L1 retest. Its
+second-half rate was 2.41% below the first half. The first two L1 runs remain
+historical results below the minimum; the pre-COPY L2 run reached 5,846
+events/s and slowed 29.74% in its second half. All runs matched event-ledger
+count, projection count and final checkpoint; all recorded query p95s were
+within their configured limits at concurrency 1/8/32.
 The Python high-water RSS was 162.0 MB at L0, 406.2 MB at L1, and 414.2 MB at
 L2; these values exclude PostgreSQL and other system processes. Database/event-
 log footprints were 169.9/129.6 MB at L0, 1.611/1.296 GB at the first L1,
-1.611/1.296 GB at the post-COPY L1, and 16.008/12.973 GB at pre-COPY L2.
-Restart plus checkpoint verification took 0.145 s, 0.192 s, 0.180 s and
-0.625 s respectively. L2 index rebuild took 270.57 s.
+1.611/1.296 GB at the post-COPY L1, 1.654/1.296 GB at the latest L1, and
+16.008/12.973 GB at pre-COPY L2. The latest L1 Python high-water RSS was
+282.7 MB. Its largest p95 was 46.82 ms for traversal at concurrency 32.
+Restart plus checkpoint verification took 0.145 s, 0.192 s, 0.180 s, 0.197 s
+and 0.625 s respectively in table order. L2 index rebuild took 270.57 s.
 
 At pre-COPY L2, projection batch latency increased from 0.96 s for the first
 10K-event batch to 2.47 s for the last. The read assertion table and indexes
@@ -42,7 +49,7 @@ A 10-second Python sample spent 6,196 of 8,433 samples in psycopg polling; a
 concurrent PostgreSQL activity snapshot caught an assertion insert waiting on
 `DataFileExtend`, with autovacuum active. This points to database write and file
 growth costs, but does not prove that either alone explains the full L2 decline.
-The post-COPY code has not been rerun at L2.
+L2 has not been rerun after ledger COPY and the latest hot-path changes.
 
 The report files and generated logs remain outside Git:
 
@@ -50,6 +57,7 @@ The report files and generated logs remain outside Git:
 - L1: `/Users/macbook/Data/ontology-research/evaluations/osint-scale-ladder-v1/20261119T080018Z-0b961589/l1/scale-report.json`
 - L2: `/Users/macbook/Data/ontology-research/evaluations/osint-scale-ladder-v1/20261119T081041Z-4f98b094/l2/scale-report.json`
 - L1 after ledger COPY: `/Users/macbook/Data/ontology-research/evaluations/osint-scale-ladder-v1/20261119T103315Z-f1ee4318/l1/scale-report.json`
+- L1 after hot-path changes: `/Users/macbook/Data/ontology-research/evaluations/osint-scale-ladder-v1/20261126T051555Z-c0f2ac90/l1/scale-report.json`
 - Diagnostic profiles: `/Users/macbook/Data/ontology-research/evaluations/osint-scale-ladder-v1/20261119T081041Z-4f98b094/l2/profile-prefix-1.1m.json`, `profile-prefix-1.1m-copy-ledger.json`, and `python-profile-prefix-1.1m.txt`
 
 Reproduce either level with the same options and change only `--level`:
@@ -62,10 +70,12 @@ FOUNDRY_DATABASE_URL="<PostgreSQL admin DSN>" \
   --data-root /Users/macbook/Data/ontology-research
 ```
 
-L0 meets the projection rate threshold only narrowly. Both L1 runs and the
-pre-COPY L2 run miss it; post-COPY L2 has not been measured. L3–L4 remain
-unmeasured, so the current evidence does not qualify production-scale traffic or
-multi-writer use.
+The latest measured L1 run clears the projection rate threshold. The old L0,
+pre-COPY L2, and L1 runs remain historical and were not rerun after the current
+changes. Post-COPY L2 and L3–L4 remain unmeasured, so the current evidence does
+not qualify production-scale traffic or multi-writer use. The latest L1 run
+generated data and its report in 183 seconds total; projection alone took
+72.85 seconds.
 
 ## Historical baseline (2026-11-18)
 

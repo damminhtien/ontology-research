@@ -18,6 +18,7 @@ same gate.
 from __future__ import annotations
 
 import json
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -138,6 +139,33 @@ class DocumentIngestResult:
     assertion_results: tuple[IngestResult, ...]
 
 
+class _KnownAssertionIds(Collection[str]):
+    """Lazy, indexed view of assertion identifiers in the event log."""
+
+    def __init__(self, log: EventLog, cache: dict[str, SemanticEvent]) -> None:
+        """Bind the view to the event index and the pipeline's hot cache."""
+        self._log = log
+        self._cache = cache
+
+    def __contains__(self, assertion_id: object) -> bool:
+        """Check the local cache, then the durable assertion status index."""
+        return isinstance(assertion_id, str) and (
+            assertion_id in self._cache or self._log.has_assertion(assertion_id)
+        )
+
+    def __iter__(self) -> Iterator[str]:
+        """Stream all assertion ids only if a caller explicitly iterates."""
+        return (
+            event.payload["assertion_id"]
+            for event in self._log.iter_all()
+            if event.event_type == EVENT_TYPE_ASSERTION_MADE
+        )
+
+    def __len__(self) -> int:
+        """Count assertion ids only if a caller explicitly asks for the size."""
+        return sum(1 for _ in self)
+
+
 class IngestionPipeline:
     """Canonical ingestion pipeline with a SHACL validation gate.
 
@@ -177,7 +205,9 @@ class IngestionPipeline:
         # also added incrementally via ``register_document``.
         self._documents: dict[str, SemanticEvent] = {}
         self._assertion_events: dict[str, SemanticEvent] = {}
+        self._known_assertion_ids = _KnownAssertionIds(log, self._assertion_events)
         self._assertion_context_loaded = False
+        self._assertion_ontology_graph: Graph | None = None
         # sensor-gate context (Phase 4): SensorRegistered events keyed by
         # canonical sensor id, so an observation gate graph carries the
         # sensor's mountedOn platform (sensor:SensorShape needs it)
@@ -506,7 +536,7 @@ class IngestionPipeline:
             evidence=list(normalized_evidence),
             model_score=score,
             evidence_quality=evidence_quality,
-            known_assertions=frozenset(self._assertion_events),
+            known_assertions=self._known_assertion_ids,
         )
         data_graph = self._build_assertion_graph(event)
         conforms, _, results_text = validate(
@@ -649,17 +679,8 @@ class IngestionPipeline:
             supersedes=supersedes,
             literal_datatype_iri=literal_datatype_iri,
             literal_language=literal_language,
-            known_assertions=frozenset(self._assertion_events),
+            known_assertions=self._known_assertion_ids,
         )
-        graph = self._build_assertion_graph(event)
-        conforms, _, results_text = validate(
-            data_graph=graph,
-            shacl_graph=self._shapes,
-            inference="none",
-            advanced=True,
-        )
-        if not conforms:
-            return _reject(subject_id, f"SHACL violation: {results_text.strip()}")
         operation_key = (
             f"assertion-status:{supersedes}" if supersedes is not None else idempotency_key
         )
@@ -675,6 +696,16 @@ class IngestionPipeline:
                 return _accept(subject_id, committed, is_new=False, replayed=True)
         if supersedes is not None and is_superseded(self._log, supersedes):
             return _reject(subject_id, f"supersedes target {supersedes!r} is already superseded")
+
+        graph = self._build_assertion_graph(event)
+        conforms, _, results_text = validate(
+            data_graph=graph,
+            shacl_graph=self._shapes,
+            inference="none",
+            advanced=True,
+        )
+        if not conforms:
+            return _reject(subject_id, f"SHACL violation: {results_text.strip()}")
         if operation_key is not None:
             committed = self._log.commit(
                 [event],
@@ -1115,7 +1146,7 @@ class IngestionPipeline:
         """Populate the sensor registration cache from the log (once per run)."""
         if self._sensor_context_loaded:
             return
-        for event in self._log.read_all():
+        for event in self._log.iter_all():
             if event.event_type == "SensorRegistered":
                 self._sensor_events[event.payload["sensor_entity_id"]] = event
         self._sensor_context_loaded = True
@@ -1124,22 +1155,17 @@ class IngestionPipeline:
         """Populate the observation cache from the log (once per run)."""
         if self._observation_events:
             return
-        for event in self._log.read_all():
+        for event in self._log.iter_all():
             if event.event_type == "ObservationRecorded":
                 self._observation_events[event.payload["observation_id"]] = event
 
     def _load_assertion_context(self) -> None:
-        """Load document/assertion context from the log once per run.
+        """Keep context lazy; the event index resolves referenced ids on demand.
 
-        Assertions may also be written by other tools between pipeline runs;
-        the lazily built cache reflects the log as of the first
-        ``ingest_assertion`` call of this run.
+        Only cited documents and correction targets enter the local cache. The
+        existing assertion history is not materialized for each pipeline run.
         """
-        if self._assertion_context_loaded:
-            return
         self._assertion_context_loaded = True
-        for event in self._log.read_all():
-            self._remember_context_event(event)
 
     def _remember_context_event(self, event: SemanticEvent) -> None:
         """Cache one DocumentRegistered/AssertionMade event for the gate."""
@@ -1158,8 +1184,12 @@ class IngestionPipeline:
         observation gate: ``sh:class`` constraints and NamedThingShape need
         typed, named nodes in the gate graph).
         """
+        if self._assertion_ontology_graph is None:
+            ontology = Graph()
+            ontology.parse(self._ontology_path.as_posix(), format="turtle")
+            self._assertion_ontology_graph = ontology
         graph = Graph()
-        graph.parse(self._ontology_path.as_posix(), format="turtle")
+        graph += self._assertion_ontology_graph
 
         stack: list[tuple[SemanticEvent, str | None]] = [(event, None)]
         visited: set[str] = set()
@@ -1173,11 +1203,21 @@ class IngestionPipeline:
             self._type_and_name(graph, current)
             for source_id in current.payload.get("source_ids") or ():
                 document = self._documents.get(source_id)
+                if document is None:
+                    document = self._log.document_by_id(source_id)
+                    if document is not None:
+                        self._documents[source_id] = document
                 if document is not None:
                     document_to_rdf(graph, document)
             target_id = current.payload.get("supersedes")
-            if target_id is not None and target_id in self._assertion_events:
-                stack.append((self._assertion_events[target_id], "superseded"))
+            if target_id is not None and target_id in self._known_assertion_ids:
+                target_event = self._assertion_events.get(target_id)
+                if target_event is None:
+                    target_event = self._log.assertion_event_by_id(target_id)
+                    if target_event is not None:
+                        self._assertion_events[target_id] = target_event
+                if target_event is not None:
+                    stack.append((target_event, "superseded"))
 
         materialize_type_closure(graph)
         return graph

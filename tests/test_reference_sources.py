@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import zipfile
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlparse
 from xml.etree import ElementTree
 
@@ -33,6 +35,8 @@ from foundry.reference_sources.raw import (
 from foundry.reference_sources.wikidata_vehicles import (
     WIKIDATA_SOURCE_VERSION,
     WikidataVehicleError,
+    _get_with_retry,
+    _http_get_bytes,
     _RequestPacer,
     build_vehicle_query,
     collect_wikidata_maritime_records,
@@ -268,6 +272,43 @@ def test_wikidata_request_pacer_spaces_queries_by_a_minute(monkeypatch) -> None:
     pacer.before_request()
 
     assert sleeps == [60.0]
+
+
+def test_wikidata_rejects_unbounded_retry_after(monkeypatch) -> None:
+    import foundry.reference_sources.wikidata_vehicles as wikidata
+
+    headers = Message()
+    headers["Retry-After"] = "301"
+
+    def limited_request(*_args, **_kwargs):
+        raise HTTPError("https://query.wikidata.org/sparql", 429, "rate limited", headers, None)
+
+    monkeypatch.setattr(wikidata.urllib.request, "urlopen", limited_request)
+
+    with pytest.raises(WikidataVehicleError, match="300-second refresh limit"):
+        _http_get_bytes("https://query.wikidata.org/sparql", timeout=1)
+
+
+def test_wikidata_retry_after_above_limit_fails_without_sleep(monkeypatch) -> None:
+    import foundry.reference_sources.wikidata_vehicles as wikidata
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(wikidata.time, "sleep", lambda seconds: sleeps.append(seconds))
+    pacer = _RequestPacer(minimum_interval=0)
+
+    def rate_limited(_url: str, _timeout: float) -> bytes:
+        raise WikidataVehicleError("rate limited", retry_after_seconds=301)
+
+    with pytest.raises(WikidataVehicleError, match="300-second limit"):
+        _get_with_retry(
+            "https://query.wikidata.org/sparql",
+            timeout=1,
+            retries=2,
+            backoff=0,
+            fetcher=rate_limited,
+            pacer=pacer,
+        )
+    assert sleeps == []
 
 
 def test_wikidata_collector_advances_between_keyset_pages(tmp_path: Path) -> None:

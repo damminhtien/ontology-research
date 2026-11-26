@@ -19,9 +19,11 @@ from foundry.reference_monitoring import append_refresh_event  # noqa: E402
 
 
 def main() -> int:
-    """Run the selected maritime or aviation source builder."""
+    """Run one vehicle reference builder and record its outcome."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--builder", choices=("maritime", "aviation"), required=True)
+    parser.add_argument(
+        "--builder", choices=("maritime", "aviation", "specifications"), required=True
+    )
     parser.add_argument("--root", type=Path, default=default_reference_root())
     parser.add_argument(
         "builder_args",
@@ -34,7 +36,12 @@ def main() -> int:
         parser.error("pass --root to this wrapper before --; do not override the refresh root")
 
     root = args.root.expanduser().resolve()
-    builder_path = REPO_ROOT / "tools" / f"build_{args.builder}_reference.py"
+    builder_names = {
+        "maritime": "build_maritime_reference.py",
+        "aviation": "build_aviation_reference.py",
+        "specifications": "build_vehicle_specifications.py",
+    }
+    builder_path = REPO_ROOT / "tools" / builder_names[args.builder]
     command = [sys.executable, str(builder_path), *forwarded, "--root", str(root)]
     attempt_id = str(uuid.uuid4())
     started_at = datetime.now(UTC).isoformat()

@@ -150,6 +150,12 @@ hành nằm trong file `VERSION` ở gốc repo; source code đọc qua
 - Parquet + zstd, partition theo `event_date` (Hive-style), manifest v1 với
   `lake_version` trong `manifest.json`.
 
+### 2 — 2026-11-26
+
+- Manifest v2 giữ snapshot gốc trong `manifest.json`, ghi add/remove deltas
+  append-only vào `manifest.jsonl`, và dùng SQLite index có thể rebuild để tra
+  cứu file cùng event ID mà không rewrite hoặc hash toàn bộ manifest ở mỗi flush.
+
 ## Quy tắc bump phiên bản
 
 1. Sửa file `VERSION` (key tương ứng).

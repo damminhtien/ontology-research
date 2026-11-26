@@ -96,7 +96,7 @@ còn số đo latency không được xem là engine-only comparison.
 
 | # | Việc | Ghi chú |
 |---|------|---------|
-| 1 | **Scale ladder** 10M entity / 100M edge → 100M / 1B | L0 đạt 10,243 events/s; L1 sau COPY ledger đạt 9,557, vẫn dưới gate 10,000. L2 pre-COPY đạt 5,846 và giảm 29.74% giữa hai nửa; chưa đo lại trên code mới. Query/recovery/checkpoint gates đạt ở các run. L3–L4 chưa đo; assertion write vẫn chiếm 45.1% profile prefix. Xem `requirements/scale_targets.md`. |
+| 1 | **Scale ladder** 10M entity / 100M edge → 100M / 1B | L1 retest ngày 2026-11-26 đạt 15,101 events/s (72.85 s cho 1.1M event), vượt gate 10,000; half-rate drift −2.41%, checkpoint nhất quán sau tail append. L2 post-COPY, L3–L4 chưa đo; kết quả L2 pre-COPY vẫn lịch sử, assertion write chiếm 45.1% trong profile prefix. Xem `requirements/scale_targets.md`. |
 | 2 | **Federation** theo domain KG và query layer | Nhiều domain KG cùng tuân thủ `core`, `middle` và semantic contracts |
 | 3 | **Multi-writer log** | Chưa triển khai; chỉ thiết kế khi benchmark cho thấy single-writer là giới hạn |
 | 4 | **Vector candidate generation** | Có thể bổ sung candidate generation; mọi match vẫn cần evidence và review policy hiện hành |
@@ -634,10 +634,10 @@ Sau khi chứng minh semantic correctness:
 
 Chưa cần Kafka hoặc distributed graph cluster ở giai đoạn này.
 
-**Implementation update (2026-11-24):** normalized snapshots remain immutable and
+**Implementation update (2026-11-25):** normalized snapshots remain immutable and
 idempotent by source version and content hash. `tools/refresh_vehicle_reference.py`
-wraps the existing maritime/aviation builders and records start, success,
-failure or interrupted attempts under the external reference root without
+wraps the maritime, aviation and specification builders and records start,
+success, failure or interrupted attempts under the external reference root without
 logging source payloads or arguments. `tools/diff_vehicle_reference.py` reports
 added, removed and changed stable record keys with hashes. The project command
 now validates snapshot provenance and candidate source/target links, runs all
@@ -647,8 +647,14 @@ PostgreSQL. Each source projection still promotes in its own idempotent
 transaction and writes an ontology-hash receipt. The status CLI reports source
 freshness against a caller-provided threshold, refresh failures, stale
 crosswalks, pending projections and ontology changes since the latest receipt.
-Refresh remains operator-invoked; no source schedule is configured without an
-agreed cadence.
+`tools/run_vehicle_reference_update.py` now composes weekly bounded Wikidata
+refreshes, up to 25 model specification refreshes, candidate crosswalk
+regeneration, snapshot diff reports, publication and a final status report. ITU
+remains edition-driven and is not fetched weekly; ICAO is remapped only from an
+existing authorized snapshot. A file lock prevents overlapping runs.
+`tools/manage_vehicle_reference_schedule.py` can install or remove a per-user
+macOS LaunchAgent for Monday 03:15 local time; the job does not run immediately
+when installed. Embedded database passwords are rejected.
 
 **Status audit (2026-11-24):** `make vehicle-reference-check` passed with 51
 competency queries, SHACL and dependency DAG checks. The status report shows

@@ -23,7 +23,7 @@ from foundry.console.api.provenance_access import (
     visible_source_ids,
 )
 from foundry.events import EventLog
-from foundry.postgres import PostgresDatabase
+from foundry.postgres import shared_database
 from foundry.postgres_readmodel import PostgresReadModelStore
 from foundry.projector import Projector, replay_log
 from foundry.query_service import DEFAULT_TIMEOUT_MS, QueryPage, QueryService
@@ -79,7 +79,7 @@ def _read_model() -> ReadModelStore:
     global _model_cache, _model_log_fingerprint
     dsn = os.environ.get("FOUNDRY_DATABASE_URL")
     if dsn:
-        return PostgresReadModelStore(PostgresDatabase(dsn))
+        return PostgresReadModelStore(shared_database(dsn))
     with _model_lock:
         path = event_log_path()
         log = EventLog(path)
@@ -125,8 +125,9 @@ def _read_model() -> ReadModelStore:
         )
         if grew and not metrics_missing:
             # append-only growth: fold in only what came after the checkpoint
-            events = log.read_all()  # validates the entire log
-            Projector(model).replay(events, after_sequence=checkpoint)
+            Projector(model).replay_in_order(
+                log.iter_after_sequence(checkpoint), after_sequence=checkpoint
+            )
         else:
             model, _stats = replay_log(log)
 

@@ -194,13 +194,24 @@ class TestAdminSplitAndReview:
 
 
 class TestAdminExtendedFeatures:
-    def test_admin_history(self, client):
+    def test_admin_history_uses_event_type_index(self, client, monkeypatch):
         c, _tmp, _s, _d = client
+
+        monkeypatch.setattr(
+            EventLog,
+            "iter_all",
+            lambda _log: pytest.fail("admin history must use the indexed event page"),
+        )
         res = c.get("/api/admin/history", headers=_auth())
         assert res.status_code == 200
         data = res.json()
-        assert "total" in data
-        assert "items" in data
+        assert data["total"] >= 2
+        assert len(data["items"]) <= 50
+        assert all(
+            item["event_type"] in {"EntityCreated", "EntityMerged", "EntitySplit"}
+            or item["event_type"] in {"ExternalIdBound", "ResolutionReviewQueued"}
+            for item in data["items"]
+        )
 
     def test_merge_preview(self, client):
         c, _tmp, survivor, duplicate = client
@@ -262,13 +273,53 @@ class TestAdminExtendedFeatures:
         assert res2.status_code == 200
         assert res2.json()["status"] == "replayed"
 
-    def test_events_stream(self, client):
+    def test_events_stream_uses_recent_event_index(self, client, monkeypatch):
         c, _tmp, _s, _d = client
+
+        monkeypatch.setattr(
+            EventLog,
+            "iter_all",
+            lambda _log: pytest.fail("unfiltered event stream must use the recent index"),
+        )
         res = c.get("/api/admin/events/stream?limit=10", headers=_auth())
         assert res.status_code == 200
         data = res.json()
         assert "items" in data
         assert data["total"] >= 1
+
+    def test_event_search_streams_newest_matches_and_stops_after_limit(self, client, monkeypatch):
+        c, tmp, _s, _d = client
+        log = EventLog(tmp / "production.jsonl")
+        log.extend(
+            make_event("EntityCreated", {"search_marker": marker})
+            for marker in ("needle-old", "needle-middle", "needle-new")
+        )
+        monkeypatch.setattr(
+            EventLog,
+            "iter_all",
+            lambda _log: pytest.fail("audit search must use the indexed recent-event stream"),
+        )
+
+        bounded = c.get(
+            "/api/admin/events/stream?limit=2&event_type=EntityCreated&search=needle",
+            headers=_auth(),
+        )
+        assert bounded.status_code == 200
+        bounded_data = bounded.json()
+        assert [item["payload"]["search_marker"] for item in bounded_data["items"]] == [
+            "needle-new",
+            "needle-middle",
+        ]
+        assert bounded_data["total"] is None
+        assert bounded_data["has_more"] is True
+
+        exact = c.get(
+            "/api/admin/events/stream?limit=2&event_type=EntityCreated&search=needle-old",
+            headers=_auth(),
+        )
+        exact_data = exact.json()
+        assert exact_data["total"] == 1
+        assert exact_data["has_more"] is False
 
     def test_geospatial_features_are_source_backed(self, client):
         c, tmp, survivor, duplicate = client
@@ -341,6 +392,23 @@ class TestAdminExtendedFeatures:
                 "source_id": "urn:source:opensky",
             }
         ]
+        bounded = c.get(
+            "/api/admin/geospatial/features?west=109&south=15&east=111&north=17",
+            headers=_auth(),
+        )
+        assert bounded.status_code == 200
+        assert bounded.json()["total"] == 1
+        assert len(bounded.json()["features"]) == 1
+
+        outside = c.get(
+            "/api/admin/geospatial/features?west=109&south=17&east=111&north=20",
+            headers=_auth(),
+        )
+        assert outside.status_code == 200
+        assert outside.json()["total"] == 0
+
+        incomplete_bounds = c.get("/api/admin/geospatial/features?west=109", headers=_auth())
+        assert incomplete_bounds.status_code == 400
 
     def test_geospatial_identity_lookup_uses_exact_aircraft_identifier(self, client, monkeypatch):
         from foundry.console.api import admin

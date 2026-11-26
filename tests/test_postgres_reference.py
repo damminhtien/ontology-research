@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from foundry.postgres import PostgresDatabase
-from foundry.postgres_reference import PostgresVehicleReferenceReadModel
+from foundry.postgres_reference import PostgresVehicleReferenceReadModel, _record_fingerprint
 from foundry.provenance import normalize_source_id, stable_source_record_key
 from foundry.query_service import QueryService
 from foundry.readmodel import ReadModel
@@ -30,6 +31,25 @@ SCHEME_ID = "urn:test:vehicle-reference-scheme"
 WIKIDATA_SCHEME = "https://www.wikidata.org/"
 VEHICLE_NS = "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#"
 AT = "2026-11-24T00:00:00Z"
+
+
+def test_reference_record_fingerprint_ignores_retrieval_metadata():
+    record = ReferenceEntity(
+        source_record_key=stable_source_record_key(MODEL_SOURCE_ID, "model:Q999"),
+        source_id=MODEL_SOURCE_ID,
+        source_version="test-v1",
+        license_id="CC0-1.0",
+        license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+        retrieved_at=AT,
+        entity_kind="vehicle_model",
+        names=(ReferenceLabel("en", "Example Model"),),
+    )
+
+    refreshed = replace(record, retrieved_at="2026-11-25T00:00:00Z", source_version="test-v2")
+    renamed = replace(record, names=(ReferenceLabel("en", "Changed Model"),))
+
+    assert _record_fingerprint(refreshed) == _record_fingerprint(record)
+    assert _record_fingerprint(renamed) != _record_fingerprint(record)
 
 
 @pytest.fixture()
@@ -159,6 +179,45 @@ def test_postgres_reference_projection_is_atomic_and_idempotent(reference_read_m
         "candidate"
     )
     assert query.vehicle_crosswalks(status="candidate").total == 1
+    evidence_first = query.vehicle_model_evidence("Q900", limit=2, offset=0)
+    evidence_second = query.vehicle_model_evidence("Q900", limit=2, offset=2)
+    assert evidence_first.total == evidence_second.total
+    assert evidence_first.has_more
+    assert evidence_first.items + evidence_second.items
     assert any(
-        item["record_type"] == "crosswalk" for item in query.vehicle_model_evidence("Q900").items
+        item["record_type"] == "crosswalk" for item in evidence_first.items + evidence_second.items
     )
+
+    model_snapshot = snapshots[1]
+    refreshed_snapshot = replace(
+        model_snapshot,
+        info=replace(
+            model_snapshot.info,
+            id=f"{model_snapshot.info.id}-metadata-refresh",
+            source_version="test-v2",
+            content_sha256="a" * 64,
+        ),
+        entities=tuple(
+            replace(
+                row,
+                source_version="test-v2",
+                retrieved_at="2026-11-25T00:00:00Z",
+            )
+            for row in model_snapshot.entities
+        ),
+    )
+    entity_key = model_snapshot.entities[0].source_record_key
+    with adapter.database.connection() as connection:
+        before_fingerprint = connection.execute(
+            """SELECT xmin::text FROM reference_entities
+               WHERE source_id = %s AND source_record_key = %s""",
+            (MODEL_SOURCE_ID, entity_key),
+        ).fetchone()[0]
+    assert adapter.replace_snapshot(refreshed_snapshot) is True
+    with adapter.database.connection() as connection:
+        after_fingerprint = connection.execute(
+            """SELECT xmin::text FROM reference_entities
+               WHERE source_id = %s AND source_record_key = %s""",
+            (MODEL_SOURCE_ID, entity_key),
+        ).fetchone()[0]
+    assert after_fingerprint == before_fingerprint

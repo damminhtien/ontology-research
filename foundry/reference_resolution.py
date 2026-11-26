@@ -260,12 +260,20 @@ def propose_reference_concept_crosswalks(
 
     sources = tuple(source_concepts)
     targets = tuple(target_concepts)
-    target_labels = [
-        (target, label.language, _normalized_label(label.value))
-        for target in targets
-        for label in target.labels
-        if _normalized_label(label.value)
-    ]
+    target_labels: list[tuple[ReferenceConcept, str, str, frozenset[str]]] = []
+    exact_index: dict[tuple[str, str], set[int]] = {}
+    token_index: dict[tuple[str, str], set[int]] = {}
+    for target in targets:
+        for label in target.labels:
+            normalized = _normalized_label(label.value)
+            if not normalized:
+                continue
+            index = len(target_labels)
+            tokens = frozenset(normalized.split())
+            target_labels.append((target, label.language, normalized, tokens))
+            exact_index.setdefault((label.language, normalized), set()).add(index)
+            for token in tokens:
+                token_index.setdefault((label.language, token), set()).add(index)
     retrieval_time = retrieved_at or _latest_retrieval_time((*sources, *targets))
     candidates: dict[tuple[str, str], ReferenceConceptCrosswalkCandidate] = {}
     for source in sources:
@@ -274,15 +282,18 @@ def propose_reference_concept_crosswalks(
             for label in source.labels
             if _normalized_label(label.value)
         }
-        for target, language, normalized_target in target_labels:
-            if source.source_id == target.source_id:
-                continue
-            matching_scores: list[tuple[float, str, str]] = []
-            for source_language, normalized_source in source_labels:
-                if source_language != language:
+        matching_by_target: dict[int, list[tuple[float, str, str]]] = {}
+        for source_language, normalized_source in source_labels:
+            source_tokens = frozenset(normalized_source.split())
+            possible_targets = set(exact_index.get((source_language, normalized_source), ()))
+            for token in source_tokens:
+                possible_targets.update(token_index.get((source_language, token), ()))
+            for target_index in possible_targets:
+                target, _, normalized_target, target_tokens = target_labels[target_index]
+                if source.source_id == target.source_id:
                     continue
                 if normalized_source == normalized_target:
-                    matching_scores.append(
+                    matching_by_target.setdefault(target_index, []).append(
                         (
                             1.0,
                             "exact_normalized_label",
@@ -290,21 +301,19 @@ def propose_reference_concept_crosswalks(
                         )
                     )
                     continue
-                source_tokens = set(normalized_source.split())
-                target_tokens = set(normalized_target.split())
                 shared_tokens = source_tokens & target_tokens
                 union_tokens = source_tokens | target_tokens
                 similarity = len(shared_tokens) / len(union_tokens) if union_tokens else 0.0
                 if len(shared_tokens) >= 2 and similarity >= minimum_similarity:
-                    matching_scores.append(
+                    matching_by_target.setdefault(target_index, []).append(
                         (
                             similarity,
                             "token_jaccard",
                             "shared normalized language-tagged label tokens; candidate only",
                         )
                     )
-            if not matching_scores:
-                continue
+        for target_index, matching_scores in matching_by_target.items():
+            target = target_labels[target_index][0]
             score, method, basis = max(matching_scores, key=lambda item: (item[0], item[1]))
             key = (source.source_record_key, target.source_record_key)
             current = candidates.get(key)

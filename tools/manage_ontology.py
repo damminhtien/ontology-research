@@ -771,7 +771,8 @@ def scan_data_impact(term_iris: list[str], data_paths: list[str | Path]) -> dict
     """Count data items mentioning changed terms from supplied sources.
 
     Supports RDF graph files, JSON/JSONL records, and Foundry Parquet lake
-    files. A lake directory with ``manifest.json`` is manifest-authoritative.
+    files. Lake v1 uses ``manifest.json``; v2 applies its ``manifest.jsonl``
+    journal to that baseline snapshot.
     Every authoritative data source must be supplied explicitly; the lexical
     scan intentionally reports candidates and does not claim SHACL or
     application-level validity.
@@ -790,13 +791,7 @@ def scan_data_impact(term_iris: list[str], data_paths: list[str | Path]) -> dict
             raise ValueError(f"historical data source does not exist: {path}")
         sources.append(str(path))
         if path.is_dir() and (path / "manifest.json").is_file():
-            try:
-                manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"invalid lake manifest: {path / 'manifest.json'}") from exc
-            if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), list):
-                raise ValueError(f"invalid lake manifest files list: {path / 'manifest.json'}")
-            entries = manifest["files"]
+            entries = _lake_manifest_entries(path)
             candidates = []
             for entry in entries:
                 if (
@@ -900,6 +895,70 @@ def scan_data_impact(term_iris: list[str], data_paths: list[str | Path]) -> dict
         "counted_unit": "RDF triple, JSON item, non-empty JSONL record, or Parquet row",
         "matching_method": "term IRI or delimiter-bounded local-name search",
     }
+
+
+def _lake_manifest_entries(lake_root: Path) -> list[dict]:
+    """Read registered files from a v1 snapshot or v2 snapshot plus journal."""
+    manifest_path = lake_root / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid lake manifest: {manifest_path}") from exc
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), list):
+        raise ValueError(f"invalid lake manifest files list: {manifest_path}")
+    entries = {}
+    for entry in manifest["files"]:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("path"), str)
+            or not entry["path"]
+        ):
+            raise ValueError(f"invalid lake manifest path entry: {entry!r}")
+        entries[entry["path"]] = entry
+    manifest_format = manifest.get("manifest_format", 1)
+    if not isinstance(manifest_format, int) or manifest_format not in (1, 2):
+        raise ValueError(f"unsupported lake manifest format: {manifest_format}")
+    if manifest_format == 1:
+        return list(entries.values())
+
+    journal_name = manifest.get("journal_file")
+    journal_relative = Path(journal_name) if isinstance(journal_name, str) else Path()
+    if (
+        not isinstance(journal_name, str)
+        or journal_relative.is_absolute()
+        or ".." in journal_relative.parts
+    ):
+        raise ValueError(f"invalid lake manifest journal path: {journal_name!r}")
+    journal_path = lake_root / journal_relative
+    if not journal_path.exists():
+        raise ValueError(f"lake manifest journal is missing: {journal_path}")
+    try:
+        with journal_path.open(encoding="utf-8") as journal:
+            for line_number, line in enumerate(journal, start=1):
+                try:
+                    change = json.loads(line)
+                    if change["op"] == "add":
+                        entry = change["file"]
+                        if (
+                            not isinstance(entry, dict)
+                            or not isinstance(entry.get("path"), str)
+                            or not entry["path"]
+                        ):
+                            raise ValueError("add operation requires a file path")
+                        entries[entry["path"]] = entry
+                    elif change["op"] == "remove":
+                        if not isinstance(change.get("path"), str):
+                            raise ValueError("remove operation requires a file path")
+                        entries.pop(change["path"], None)
+                    else:
+                        raise ValueError(f"unknown operation {change['op']!r}")
+                except (KeyError, TypeError, json.JSONDecodeError, ValueError) as exc:
+                    raise ValueError(
+                        f"invalid lake manifest journal record at line {line_number}"
+                    ) from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"invalid lake manifest journal: {journal_path}") from exc
+    return list(entries.values())
 
 
 def build_impact_report(
@@ -1625,7 +1684,7 @@ def main() -> int:
         metavar="PATH",
         help=(
             "historical RDF/JSON/JSONL/Parquet file or directory; repeat for every "
-            "authoritative source (lake directories use manifest.json)"
+            "authoritative source (lake v2 uses manifest.json plus manifest.jsonl)"
         ),
     )
     migrate_parser.set_defaults(func=cmd_migrate)

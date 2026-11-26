@@ -322,12 +322,58 @@ normalized snapshots and reports if any taxonomy/model input was refreshed
 after the crosswalk snapshot. The status report also compares each latest
 normalized snapshot with the projection receipt to surface a pending or stale
 read model.
-Ontology fingerprints are compared with the latest projection receipt.
-Refresh commands are operator-invoked; no recurring schedule is configured
-until each source has an agreed update cadence.
+Ontology fingerprints are compared with the latest projection receipt. The
+weekly pipeline and per-source cadence are described below.
 
 The status report marks an attempt with no finish event or a negative signal
 exit code as `interrupted`; a positive nonzero exit code is `failed`.
+
+### Weekly update pipeline
+
+The bounded public-source refresh runs weekly on Monday at 03:15 in the
+machine's local timezone. It refreshes maritime and aviation Wikidata records,
+refreshes up to 25 vehicle-model specification records, rebuilds the AIS to
+Wikidata candidate crosswalk, and also rebuilds ICAO candidates when an
+authorized `icao-doc8643` snapshot exists. It writes record-key/hash diffs and
+a latest status report under `<reference-root>/reports/vehicle-reference/`.
+The pipeline then runs the existing snapshot validation, 51 competency queries,
+SHACL fixtures and DAG check before PostgreSQL projection. A failed refresh,
+crosswalk build, publication preflight or status check stops the run; source
+snapshots already fetched remain visible as pending until a successful retry.
+The whole scheduled run has a two-hour deadline by default
+(`--pipeline-timeout-seconds` accepts up to 24 hours). Expiry stops the command
+and its child process group, so a stalled fetch or builder cannot leave an
+overlapping weekly job running. Each HTTP request also has its own timeout;
+Wikidata retry delays above 300 seconds fail the run and wait for a later
+scheduled attempt.
+
+The ITU AIS vocabulary is edition-driven and is not fetched every week. Add a
+new normalized ITU snapshot when an authorized standard edition changes; the
+next weekly pipeline run will rebuild its candidate crosswalk. ICAO DOC 8643
+is likewise only remapped from an existing authorized snapshot. The schedule
+does not fetch ICAO data or mark candidate mappings accepted.
+
+Preview the exact commands without network or database writes, then inspect the
+LaunchAgent configuration:
+
+```bash
+make vehicle-reference-update REFERENCE_UPDATE_ARGS='--dry-run'
+make vehicle-reference-schedule
+```
+
+Install or remove the per-user macOS LaunchAgent with:
+
+```bash
+make vehicle-reference-schedule REFERENCE_SCHEDULE_ARGS='--install'
+make vehicle-reference-schedule REFERENCE_SCHEDULE_ARGS='--uninstall'
+```
+
+Installation uses the project's `.venv` interpreter and the local
+`postgresql:///ontology_research` socket DSN by default. It refuses DSNs with
+embedded passwords. The job runs only in the user's LaunchAgent session; logs
+are written to `~/Library/Logs/SemanticFoundry/`. Installation does not run a
+refresh immediately. The schedule can be adjusted with `--weekday`, `--hour`
+and `--minute` when invoking the schedule tool.
 
 Before a PostgreSQL write, run the standalone publication gate:
 

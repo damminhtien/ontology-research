@@ -13,6 +13,12 @@ Vehicle Reference CQs use an isolated graph to preserve legacy aggregate
 results. Query adapters return projected variable names and rows so the same
 expected-result check can run independently of FastAPI.
 
+The optional FastAPI semantic endpoint uses a disk-backed PyOxigraph store for
+configured RDF files. It streams source files into a temporary index, caches it
+by source-file fingerprint, and retires an old index after its active requests
+finish. `FOUNDRY_SEMANTIC_QUERY_CACHE_DIR` selects the cache volume; operational
+reads still use PostgreSQL `QueryService`.
+
 ## OSINT Workload
 
 | ID | Question | Service path | Adapter operation | Bounds |

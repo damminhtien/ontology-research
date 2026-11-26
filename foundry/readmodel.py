@@ -15,6 +15,8 @@ Design contract (ADR-0004):
 from __future__ import annotations
 
 import pickle
+from bisect import bisect_right
+from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -254,6 +256,14 @@ class ReadModelStore(Protocol):
         """Look up one canonical entity."""
         ...
 
+    def get_entities(self, entity_ids: Iterable[str]) -> dict[str, EntityView]:
+        """Look up a bounded set of canonical entities."""
+        ...
+
+    def merged_into_many(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return direct merge targets for a bounded set of ids."""
+        ...
+
     def query_timeout(self, timeout_ms: int) -> AbstractContextManager[object]:
         """Apply a backend query timeout for one service operation."""
         ...
@@ -359,7 +369,13 @@ class ReadModelStore(Protocol):
         """List tracks assigned to one entity."""
         ...
 
-    def geospatial_positions_page(self, *, limit: int, offset: int) -> QueryPage[dict]:
+    def geospatial_positions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> QueryPage[dict]:
         """Page each entity's latest source-backed coordinate observation."""
         ...
 
@@ -671,9 +687,25 @@ class ReadModel:
             last_event_time=record.last_event_time,
         )
 
+    def get_entities(self, entity_ids: Iterable[str]) -> dict[str, EntityView]:
+        """Look up several live entities in memory."""
+        return {
+            entity_id: view
+            for entity_id in set(entity_ids)
+            if (view := self.get_entity(entity_id)) is not None
+        }
+
     def merged_into(self, entity_id: str) -> str | None:
         """Survivor id when ``entity_id`` was merged away, else ``None``."""
         return self._merged_into.get(entity_id)
+
+    def merged_into_many(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return direct merge targets for several ids."""
+        return {
+            entity_id: self._merged_into[entity_id]
+            for entity_id in set(entity_ids)
+            if entity_id in self._merged_into
+        }
 
     def find_by_name(self, name: str) -> list[EntityView]:
         """Exact-name lookup (case-insensitive) - used by the demo query API."""
@@ -863,67 +895,71 @@ class ReadModel:
             has_more=offset + len(items) < total,
         )
 
-    def geospatial_positions_page(self, *, limit: int, offset: int) -> QueryPage[dict]:
+    def geospatial_positions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> QueryPage[dict]:
         """Return latest source-backed coordinates without implying they are live.
 
         Expired observations remain visible with their source timestamp. Conflicting
         coordinates at the same latest observation time remain separate records.
         """
-        latest_by_entity: dict[str, datetime] = {}
         locations_by_entity: dict[str, dict[str, dict]] = {}
         now = datetime.now(UTC)
 
-        for assertion_id, assertion in self._assertions.items():
-            if (
-                assertion.predicate_iri != CORE_LOCATED_AT
-                or assertion.object.get("kind") != "location"
-                or assertion.status != "asserted"
-                or assertion.subject_status != "resolved"
-                or not assertion.source_ids
-            ):
-                continue
-            location_uri = assertion.object.get("value")
-            coordinates = (
-                parse_crs84_location(location_uri) if isinstance(location_uri, str) else None
-            )
-            if coordinates is None:
-                continue
-
-            observed_at = parse_instant(assertion.valid_from)
-            if observed_at > now:
-                continue
-            entity_id = self._canonical_id(assertion.subject_id)
+        for entity_id, history in self._location_history.items():
             entity = self.get_entity(entity_id)
             if entity is None:
                 continue
-
-            latest = latest_by_entity.get(entity_id)
-            if latest is None or observed_at > latest:
-                latest_by_entity[entity_id] = observed_at
-                locations_by_entity[entity_id] = {}
-            elif observed_at < latest:
-                continue
-
-            location = locations_by_entity[entity_id].setdefault(
-                location_uri,
-                {
-                    "entity_id": entity_id,
-                    "name": entity.name,
-                    "entity_type": entity.entity_type,
-                    "location_uri": location_uri,
-                    "latitude": coordinates[0],
-                    "longitude": coordinates[1],
-                    "observed_at": format_instant(observed_at),
-                    "recorded_at": assertion.recorded_at,
-                    "source_ids": set(),
-                    "assertion_ids": set(),
-                    "identity_reports": {},
-                },
-            )
-            location["source_ids"].update(assertion.source_ids)
-            location["assertion_ids"].add(assertion_id)
-            for report in _identity_reports(assertion.evidence):
-                location["identity_reports"][tuple(sorted(report.items()))] = report
+            index = bisect_right(history, now, key=lambda item: item.valid_from) - 1
+            while index >= 0:
+                observed_at = history[index].valid_from
+                same_time_start = index
+                while (
+                    same_time_start > 0 and history[same_time_start - 1].valid_from == observed_at
+                ):
+                    same_time_start -= 1
+                valid_entries = []
+                for entry in history[same_time_start : index + 1]:
+                    assertion = self._assertions.get(entry.assertion_id)
+                    coordinates = parse_crs84_location(entry.location_uri)
+                    if (
+                        assertion is not None
+                        and assertion.status == "asserted"
+                        and assertion.subject_status == "resolved"
+                        and entry.source_ids
+                        and coordinates is not None
+                    ):
+                        valid_entries.append((entry, assertion, coordinates))
+                if valid_entries:
+                    entity_locations: dict[str, dict] = {}
+                    for entry, assertion, coordinates in valid_entries:
+                        location = entity_locations.setdefault(
+                            entry.location_uri,
+                            {
+                                "entity_id": entity_id,
+                                "name": entity.name,
+                                "entity_type": entity.entity_type,
+                                "location_uri": entry.location_uri,
+                                "latitude": coordinates[0],
+                                "longitude": coordinates[1],
+                                "observed_at": format_instant(observed_at),
+                                "recorded_at": assertion.recorded_at,
+                                "source_ids": set(),
+                                "assertion_ids": set(),
+                                "identity_reports": {},
+                            },
+                        )
+                        location["source_ids"].update(assertion.source_ids)
+                        location["assertion_ids"].add(entry.assertion_id)
+                        for report in _identity_reports(assertion.evidence):
+                            location["identity_reports"][tuple(sorted(report.items()))] = report
+                    locations_by_entity[entity_id] = entity_locations
+                    break
+                index = same_time_start - 1
 
         positions = []
         for locations in locations_by_entity.values():
@@ -949,6 +985,18 @@ class ReadModel:
             ),
             reverse=True,
         )
+        if bbox is not None:
+            west, south, east, north = bbox
+            positions = [
+                item
+                for item in positions
+                if south <= item["latitude"] <= north
+                and (
+                    west <= item["longitude"] <= east
+                    if west <= east
+                    else item["longitude"] >= west or item["longitude"] <= east
+                )
+            ]
         total = len(positions)
         items = tuple(positions[offset : offset + limit])
         return QueryPage(

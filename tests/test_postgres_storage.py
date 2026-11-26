@@ -44,6 +44,8 @@ def test_migrations_are_applied_once(postgres_database):
         ("002_assertion_surface_lookup.sql",),
         ("003_projection_health_metrics.sql",),
         ("004_vehicle_reference_read_model.sql",),
+        ("005_geospatial_position_projection.sql",),
+        ("006_reference_record_fingerprints.sql",),
     ]
 
 
@@ -604,18 +606,46 @@ def test_postgres_geospatial_positions_include_reported_identity(postgres_databa
                     "evidence_quality": "primary",
                 },
             ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:assertion:geospatial-conflict",
+                    "subject_id": entity_id,
+                    "predicate_iri": CORE_LOCATED_AT,
+                    "object": {"kind": "location", "value": "urn:osint:crs84:40.7:-74.0"},
+                    "valid_from": "2026-11-18T11:55:47Z",
+                    "valid_until": None,
+                    "recorded_at": "2026-11-22T00:00:00Z",
+                    "source_ids": ["openwaters-vessels-vn-scs"],
+                    "evidence": [],
+                    "confidence": 0.8,
+                    "evidence_quality": "primary",
+                },
+            ),
         ]
     )
     identity = IdentityService(PostgresIdentityStore(postgres_database))
     model = PostgresReadModelStore(postgres_database)
-    assert project_once(log, identity, model)["applied"] == 2
+    assert project_once(log, identity, model)["applied"] == 3
 
     page = model.geospatial_positions_page(limit=10, offset=0)
 
-    assert page.items[0]["identity_reports"] == [
+    vietnam_position = next(
+        item for item in page.items if item["location_uri"] == "urn:osint:crs84:10.8:106.7"
+    )
+    assert vietnam_position["identity_reports"] == [
         {
             "reported_name": "NAM THINH 26",
             "country_code": "VN",
-            "source_id": "openwaters-vessels-vn-scs",
+            "source_id": "urn:source:openwaters-vessels-vn-scs",
         }
     ]
+    assert vietnam_position["location_conflict"] is True
+    assert (
+        model.geospatial_positions_page(limit=10, offset=0, bbox=(98.0, 5.0, 108.0, 15.0)).total
+        == 1
+    )
+    assert (
+        model.geospatial_positions_page(limit=10, offset=0, bbox=(110.0, -10.0, 115.0, 0.0)).total
+        == 0
+    )

@@ -28,8 +28,10 @@ make oxigraph-cq JENA_HOME=/path/to/apache-jena-6.2.0
 ```
 
 The Make targets create an isolated Python 3.13 environment with
-`pyoxigraph==0.5.13`; the project environment and `requirements.txt` stay
-unchanged. The evaluation downloads and checksum-verifies Apache Jena 6.2.0,
+`pyoxigraph==0.5.13`; those evaluation environments do not modify the active
+project environment. The console's optional disk-backed semantic query path also
+uses `pyoxigraph==0.5.13`, declared in `requirements.txt`. The evaluation
+downloads and checksum-verifies Apache Jena 6.2.0,
 checks all 51 competency queries against RDFLib, Oxigraph, and Jena ARQ using
 separate legacy and Vehicle Reference fixture graphs, then builds 10K and 100K
 entity logs with ten assertions per entity using

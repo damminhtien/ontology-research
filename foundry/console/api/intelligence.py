@@ -180,14 +180,37 @@ def _scope_allows_source(scope: ProvenanceScope, source_id: str) -> bool:
         return False
 
 
-def _relationship_payload(assertion: dict, model: ReadModelStore, scope: ProvenanceScope) -> dict:
+def _relationship_target_context(assertions: list[dict], model: ReadModelStore):
+    """Resolve all relationship targets in two bounded batch reads."""
+    target_ids = {
+        target_id
+        for assertion in assertions
+        if isinstance((target_id := assertion.get("object", {}).get("value")), str)
+    }
+    if not target_ids:
+        return {}, {}
+    with model.query_timeout(DEFAULT_TIMEOUT_MS):
+        merged_targets = model.merged_into_many(target_ids)
+        canonical_ids = {merged_targets.get(target_id, target_id) for target_id in target_ids}
+        target_views = model.get_entities(canonical_ids)
+    return merged_targets, target_views
+
+
+def _relationship_payload(
+    assertion: dict,
+    model: ReadModelStore,
+    scope: ProvenanceScope,
+    target_context=None,
+) -> dict:
     """Enrich an entity-valued assertion with a bounded target profile."""
     target_id = assertion.get("object", {}).get("value")
     target = None
     if isinstance(target_id, str):
-        canonical_target = model.merged_into(target_id) or target_id
-        with model.query_timeout(DEFAULT_TIMEOUT_MS):
-            target_view = model.get_entity(canonical_target)
+        merged_targets, target_views = target_context or _relationship_target_context(
+            [assertion], model
+        )
+        canonical_target = merged_targets.get(target_id, target_id)
+        target_view = target_views.get(canonical_target)
         if target_view is not None:
             target = {
                 "entity_id": target_view.entity_id,
@@ -196,6 +219,14 @@ def _relationship_payload(assertion: dict, model: ReadModelStore, scope: Provena
                 "requested_entity_id": target_id,
             }
     return {**_visible_with_counts(assertion, scope), "target": target}
+
+
+def _relationship_payloads(
+    assertions: list[dict], model: ReadModelStore, scope: ProvenanceScope
+) -> list[dict]:
+    """Enrich a bounded assertion page without per-target database queries."""
+    context = _relationship_target_context(assertions, model)
+    return [_relationship_payload(item, model, scope, context) for item in assertions]
 
 
 def _page_response(page: QueryPage, key: str, items: list[dict]) -> dict:
@@ -307,17 +338,19 @@ def get_entity_vehicle_reference(
     assertions = [_visible_with_counts(item, scope) for item in page.items]
     enrichment = vehicle_reference_enrichment(assertions, reference_query_service())
     enrichment = visible_reference_provenance(enrichment, scope)
+    relationship_assertions = [*operator_page.items, *owner_page.items]
+    relationship_payloads = _relationship_payloads(relationship_assertions, model, scope)
+    operator_payloads = relationship_payloads[: len(operator_page.items)]
+    owner_payloads = relationship_payloads[len(operator_page.items) :]
     return {
         "entity_id": entity_id,
         **enrichment,
         "operator_history": {
-            "assertions": [
-                _relationship_payload(item, model, scope) for item in operator_page.items
-            ],
+            "assertions": operator_payloads,
             **_page_payload(operator_page),
         },
         "owner_history": {
-            "assertions": [_relationship_payload(item, model, scope) for item in owner_page.items],
+            "assertions": owner_payloads,
             **_page_payload(owner_page),
         },
         "total_assertions": page.total,
@@ -381,7 +414,7 @@ def get_entity_relations(
                 offset=offset,
                 timeout_ms=timeout_ms,
             )
-            relations = [_relationship_payload(assertion, model, scope) for assertion in page.items]
+            relations = _relationship_payloads(list(page.items), model, scope)
             return {
                 "entity_id": entity_id,
                 "at": instant.isoformat(),
@@ -400,12 +433,12 @@ def get_entity_relations(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    flattened_assertions = [assertion for path in page.items for assertion in path.assertions]
+    flattened_payloads = iter(_relationship_payloads(flattened_assertions, model, scope))
     paths = [
         {
             "nodes": list(path.nodes),
-            "assertions": [
-                _relationship_payload(assertion, model, scope) for assertion in path.assertions
-            ],
+            "assertions": [next(flattened_payloads) for _ in path.assertions],
         }
         for path in page.items
     ]

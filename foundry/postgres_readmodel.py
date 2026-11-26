@@ -16,7 +16,6 @@ from foundry.readmodel import (
     LocationResolution,
     _identity_reports,
     format_instant,
-    parse_crs84_location,
     parse_instant,
 )
 
@@ -390,7 +389,7 @@ class PostgresReadModelStore:
     def _resolve_pending_references(self, normalized_surface: str) -> None:
         with self.database.connection() as connection:
             rows = connection.execute(
-                """SELECT assertion_id, subject_ref, subject_id
+                """SELECT assertion_id, subject_ref, subject_id, predicate_iri
                    FROM read_assertions WHERE subject_ref_surface_norm = %s""",
                 (normalized_surface,),
             ).fetchall()
@@ -402,25 +401,89 @@ class PostgresReadModelStore:
                 (normalized_surface,),
             ).fetchall()
         owner_ids = {self._canonical_id(owner[0]) for owner in owner_rows}
-        for assertion_id, subject_ref, _previous_subject in rows:
+        owner_records = self.get_entities(owner_ids)
+        updates = []
+        changed_position_entities = set()
+        for assertion_id, subject_ref, previous_subject, predicate_iri in rows:
             expected_type = subject_ref.get("entity_type") if subject_ref else None
             owners = {
                 owner_id
                 for owner_id in owner_ids
                 if expected_type is None
                 or (
-                    (view := self.get_entity(owner_id)) is not None
+                    (view := owner_records.get(owner_id)) is not None
                     and view.entity_type == expected_type
                 )
             }
             subject_id = next(iter(owners)) if len(owners) == 1 else ""
             status = "resolved" if subject_id else "ambiguous" if owners else "unresolved"
+            updates.append((subject_id, status, assertion_id))
+            if predicate_iri == CORE_LOCATED_AT:
+                changed_position_entities.update(
+                    entity_id for entity_id in (previous_subject, subject_id) if entity_id
+                )
+        if updates:
             with self.database.connection() as connection:
-                connection.execute(
+                connection.cursor().executemany(
                     """UPDATE read_assertions SET subject_id = %s, subject_status = %s
                        WHERE assertion_id = %s""",
-                    (subject_id, status, assertion_id),
+                    updates,
                 )
+        self._refresh_geospatial_positions(changed_position_entities)
+
+    def _refresh_geospatial_positions(self, entity_ids: Iterable[str]) -> None:
+        """Rebuild compact latest-location candidates for changed entities."""
+        requested = {entity_id for entity_id in entity_ids if entity_id}
+        if not requested:
+            return
+        candidates = r"""WITH candidate AS (
+                           SELECT a.assertion_id, a.subject_id AS entity_id, a.valid_from,
+                                  split_part(a.object->>'value', ':', 4)::double precision
+                                    AS latitude,
+                                  split_part(a.object->>'value', ':', 5)::double precision
+                                    AS longitude
+                           FROM read_assertions AS a
+                           JOIN read_entities AS e
+                             ON e.entity_id = a.subject_id AND e.merged_into IS NULL
+                           WHERE a.subject_id = ANY(%s) AND a.predicate_iri = %s
+                             AND a.status = 'asserted' AND a.subject_status = 'resolved'
+                             AND jsonb_array_length(a.source_ids) > 0
+                             AND a.object->>'kind' = 'location'
+                             AND a.object->>'value' ~
+                               '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
+                             AND CASE
+                                   WHEN a.object->>'value' ~
+                                     '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
+                                   THEN split_part(a.object->>'value', ':', 4)::numeric
+                                        BETWEEN -90 AND 90
+                                   ELSE FALSE
+                                 END
+                             AND CASE
+                                   WHEN a.object->>'value' ~
+                                     '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
+                                   THEN split_part(a.object->>'value', ':', 5)::numeric
+                                        BETWEEN -180 AND 180
+                                   ELSE FALSE
+                                 END
+                       ), latest_past AS (
+                           SELECT entity_id, max(valid_from) AS valid_from
+                           FROM candidate WHERE valid_from <= now() GROUP BY entity_id
+                       )"""
+        with self.database.transaction() as connection:
+            connection.execute(
+                "DELETE FROM read_current_positions WHERE entity_id = ANY(%s)",
+                (list(requested),),
+            )
+            connection.execute(
+                candidates
+                + """ INSERT INTO read_current_positions(
+                        assertion_id, entity_id, valid_from, latitude, longitude
+                     )
+                     SELECT c.assertion_id, c.entity_id, c.valid_from, c.latitude, c.longitude
+                     FROM candidate AS c LEFT JOIN latest_past AS p USING (entity_id)
+                     WHERE c.valid_from > now() OR c.valid_from = p.valid_from""",
+                (list(requested), CORE_LOCATED_AT),
+            )
 
     @property
     def pending_count(self) -> int:
@@ -449,6 +512,7 @@ class PostgresReadModelStore:
             ).fetchall()
         for (surface,) in surfaces:
             self._resolve_pending_references(surface)
+        self._refresh_geospatial_positions({survivor_id, duplicate_id})
         self.touch(event_time)
 
     def unmerge_entities(self, survivor_id: str, duplicate_id: str, event_time: datetime) -> None:
@@ -473,6 +537,7 @@ class PostgresReadModelStore:
             ).fetchall()
         for (surface,) in surfaces:
             self._resolve_pending_references(surface)
+        self._refresh_geospatial_positions({survivor_id, duplicate_id})
         self.touch(event_time)
 
     def is_applied_event(self, event_id: str) -> bool:
@@ -538,7 +603,22 @@ class PostgresReadModelStore:
                 )
             )
 
+        changed_assertion_ids = [
+            *(
+                payload["assertion_id"]
+                for payload in assertions
+                if payload["predicate_iri"] == CORE_LOCATED_AT
+            ),
+            *(superseded_id for _, superseded_id in supersessions),
+        ]
+        changed_position_entities: set[str] = set()
         with self.database.connection() as connection:
+            previous_positions = connection.execute(
+                """SELECT DISTINCT subject_id FROM read_assertions
+                   WHERE assertion_id = ANY(%s) AND predicate_iri = %s AND subject_id <> ''""",
+                (changed_assertion_ids, CORE_LOCATED_AT),
+            ).fetchall()
+            changed_position_entities.update(row[0] for row in previous_positions)
             connection.execute(
                 """CREATE TEMP TABLE IF NOT EXISTS assertion_projection_stage (
                        assertion_id text NOT NULL,
@@ -572,7 +652,7 @@ class PostgresReadModelStore:
             ) as copy:
                 for row in staged_rows:
                     copy.write_row(row)
-            connection.execute(
+            projected = connection.execute(
                 """WITH RECURSIVE lineage(start_id, entity_id, merged_into, depth) AS (
                        SELECT subjects.original_subject_id, entity.entity_id,
                               entity.merged_into, 0
@@ -632,8 +712,10 @@ class PostgresReadModelStore:
                        evidence = EXCLUDED.evidence,
                        model_score = EXCLUDED.model_score,
                        evidence_quality = EXCLUDED.evidence_quality,
-                       status = 'asserted', superseded_by = NULL, superseded_reason = NULL"""
+                       status = 'asserted', superseded_by = NULL, superseded_reason = NULL
+                     RETURNING subject_id"""
             )
+            changed_position_entities.update(row[0] for row in projected.fetchall() if row[0])
             if supersessions:
                 connection.cursor().executemany(
                     """UPDATE read_assertions SET status = 'superseded',
@@ -642,17 +724,36 @@ class PostgresReadModelStore:
                 )
         for surface in dict.fromkeys(surfaces):
             self._resolve_pending_references(surface)
+        changed_position_entities.update(
+            self._position_subjects_for_assertions(changed_assertion_ids)
+        )
+        self._refresh_geospatial_positions(changed_position_entities)
 
     def supersede_assertion(self, assertion_id: str, reason: str = "") -> None:
         """Retract an assertion without deleting its history."""
         with self.database.connection() as connection:
-            cursor = connection.execute(
+            row = connection.execute(
                 """UPDATE read_assertions SET status = 'retracted', superseded_reason = %s
-                   WHERE assertion_id = %s""",
+                   WHERE assertion_id = %s RETURNING subject_id, predicate_iri""",
                 (reason, assertion_id),
-            )
-        if cursor.rowcount == 0:
+            ).fetchone()
+        if row is None:
             raise ValueError(f"assertion {assertion_id!r} not in ledger; log is corrupt")
+        if row and row[1] == CORE_LOCATED_AT:
+            self._refresh_geospatial_positions({row[0]})
+
+    def _position_subjects_for_assertions(self, assertion_ids: Iterable[str]) -> set[str]:
+        """Read current subjects for changed location assertion ids in one query."""
+        requested = set(assertion_ids)
+        if not requested:
+            return set()
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """SELECT DISTINCT subject_id FROM read_assertions
+                   WHERE assertion_id = ANY(%s) AND predicate_iri = %s AND subject_id <> ''""",
+                (list(requested), CORE_LOCATED_AT),
+            ).fetchall()
+        return {row[0] for row in rows}
 
     @staticmethod
     def _assertion(row: tuple) -> dict:
@@ -839,6 +940,20 @@ class PostgresReadModelStore:
             ).fetchone()
         return EntityView(*row) if row else None
 
+    def get_entities(self, entity_ids: Iterable[str]) -> dict[str, EntityView]:
+        """Look up several live entities with one indexed query."""
+        requested = set(entity_ids)
+        if not requested:
+            return {}
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """SELECT entity_id, entity_type, name, first_seen, last_event_time
+                   FROM read_entities
+                   WHERE entity_id = ANY(%s) AND merged_into IS NULL""",
+                (list(requested),),
+            ).fetchall()
+        return {row[0]: EntityView(*row) for row in rows}
+
     def merged_into(self, entity_id: str) -> str | None:
         """Return the direct survivor of a merged-away entity."""
         with self.database.connection() as connection:
@@ -846,6 +961,19 @@ class PostgresReadModelStore:
                 "SELECT merged_into FROM read_entities WHERE entity_id = %s", (entity_id,)
             ).fetchone()
         return row[0] if row else None
+
+    def merged_into_many(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return direct merge targets for several entities in one query."""
+        requested = set(entity_ids)
+        if not requested:
+            return {}
+        with self.database.connection() as connection:
+            rows = connection.execute(
+                """SELECT entity_id, merged_into FROM read_entities
+                   WHERE entity_id = ANY(%s) AND merged_into IS NOT NULL""",
+                (list(requested),),
+            ).fetchall()
+        return dict(rows)
 
     def find_by_name(self, name: str) -> list[EntityView]:
         """Find live entities by case-folded primary name."""
@@ -1087,105 +1215,126 @@ class PostgresReadModelStore:
             has_more=offset + len(items) < total,
         )
 
-    def geospatial_positions_page(self, *, limit: int, offset: int) -> QueryPage[dict]:
-        """Page latest source-backed coordinates with conflicts left visible."""
+    def geospatial_positions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> QueryPage[dict]:
+        """Page compact latest-location candidates, preserving coordinate conflicts."""
         now = datetime.now(UTC)
-        ctes = r"""WITH candidate AS (
-                       SELECT a.assertion_id, a.subject_id,
-                              a.object->>'value' AS location_uri,
-                              a.valid_from, a.recorded_at, a.source_ids, a.evidence
-                       FROM read_assertions AS a
-                       JOIN read_entities AS e ON e.entity_id = a.subject_id
-                       WHERE a.predicate_iri = %s AND a.status = 'asserted'
-                         AND a.subject_status = 'resolved' AND e.merged_into IS NULL
-                         AND a.object->>'kind' = 'location'
-                         AND jsonb_array_length(a.source_ids) > 0
-                         AND a.valid_from <= %s
-                         AND a.object->>'value' ~
-                             '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
-                         AND CASE
-                               WHEN a.object->>'value' ~
-                                 '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
-                               THEN split_part(a.object->>'value', ':', 4)::numeric
-                                    BETWEEN -90 AND 90
-                               ELSE FALSE
-                             END
-                         AND CASE
-                               WHEN a.object->>'value' ~
-                                 '^urn:osint:crs84:-?[0-9]+(\.[0-9]+)?:-?[0-9]+(\.[0-9]+)?$'
-                               THEN split_part(a.object->>'value', ':', 5)::numeric
-                                    BETWEEN -180 AND 180
-                               ELSE FALSE
-                             END
-                     ), latest AS (
-                       SELECT subject_id, max(valid_from) AS observed_at
-                       FROM candidate GROUP BY subject_id
+        spatial_cte = ""
+        spatial_params: list[float | datetime] = []
+        if bbox is not None:
+            west, south, east, north = bbox
+            longitude_clause = (
+                "longitude BETWEEN %s AND %s"
+                if west <= east
+                else "(longitude >= %s OR longitude <= %s)"
+            )
+            spatial_cte = f"""spatial_entities AS (
+                              SELECT DISTINCT entity_id
+                              FROM read_current_positions
+                              WHERE valid_from <= %s AND latitude BETWEEN %s AND %s
+                                AND {longitude_clause}
+                            ), """
+            spatial_params = [now, south, north, west, east]
+            candidate_source = (
+                "FROM spatial_entities AS spatial "
+                "JOIN read_current_positions AS p USING (entity_id)"
+            )
+        else:
+            candidate_source = "FROM read_current_positions AS p"
+
+        ctes = f"""WITH {spatial_cte}candidate AS (
+                       SELECT p.assertion_id, p.entity_id, p.valid_from,
+                              p.latitude, p.longitude, a.object->>'value' AS location_uri,
+                              a.recorded_at, a.source_ids, a.evidence
+                       {candidate_source}
+                       JOIN read_assertions AS a ON a.assertion_id = p.assertion_id
+                       JOIN read_entities AS e ON e.entity_id = p.entity_id
+                       WHERE p.valid_from <= %s AND a.predicate_iri = %s
+                         AND a.status = 'asserted' AND a.subject_status = 'resolved'
+                         AND e.merged_into IS NULL
                      ), grouped AS (
                        SELECT e.entity_id, e.name, e.entity_type, c.location_uri,
-                              max(c.valid_from) AS observed_at,
+                              c.latitude, c.longitude, max(c.valid_from) AS observed_at,
                               max(c.recorded_at) AS recorded_at,
                               array_agg(DISTINCT source.source_id) AS source_ids,
                               array_agg(DISTINCT c.assertion_id) AS assertion_ids,
                               jsonb_agg(c.evidence) AS evidence
                        FROM candidate AS c
-                       JOIN latest AS l
-                         ON l.subject_id = c.subject_id AND l.observed_at = c.valid_from
-                       JOIN read_entities AS e ON e.entity_id = c.subject_id
+                       JOIN read_entities AS e ON e.entity_id = c.entity_id
                        CROSS JOIN LATERAL jsonb_array_elements_text(c.source_ids)
                          AS source(source_id)
                        WHERE e.merged_into IS NULL
-                       GROUP BY e.entity_id, e.name, e.entity_type, c.location_uri
+                       GROUP BY e.entity_id, e.name, e.entity_type, c.location_uri,
+                                c.latitude, c.longitude
                      ), features AS (
                        SELECT grouped.*,
                               count(*) OVER (PARTITION BY entity_id) > 1 AS location_conflict
                        FROM grouped
                      )"""
+        bbox_sql = ""
+        bbox_params: list[float] = []
+        if bbox is not None:
+            west, south, east, north = bbox
+            longitude_clause = (
+                "longitude BETWEEN %s AND %s"
+                if west <= east
+                else "(longitude >= %s OR longitude <= %s)"
+            )
+            bbox_sql = f" WHERE latitude BETWEEN %s AND %s AND {longitude_clause}"
+            bbox_params = [south, north, west, east]
+        base_params = (now, CORE_LOCATED_AT)
+        query_params = (*spatial_params, *base_params, *bbox_params)
         with self.database.connection() as connection:
-            count_row = connection.execute(
-                ctes + " SELECT count(*) FROM features",
-                (CORE_LOCATED_AT, now),
-            ).fetchone()
             rows = connection.execute(
                 ctes
-                + """ SELECT entity_id, name, entity_type, location_uri, observed_at,
-                             recorded_at, source_ids, assertion_ids, location_conflict,
-                             evidence
-                      FROM features
-                      ORDER BY observed_at DESC, entity_id, location_uri
-                      LIMIT %s OFFSET %s""",
-                (CORE_LOCATED_AT, now, limit, offset),
+                + f""" SELECT entity_id, name, entity_type, location_uri, latitude,
+                              longitude, observed_at, recorded_at, source_ids, assertion_ids,
+                              location_conflict, evidence, count(*) OVER() AS total
+                       FROM features{bbox_sql}
+                       ORDER BY observed_at DESC, entity_id, location_uri
+                       LIMIT %s OFFSET %s""",
+                (*query_params, limit, offset),
             ).fetchall()
+            if rows:
+                total = rows[0][12]
+            else:
+                total = connection.execute(
+                    ctes + f" SELECT count(*) FROM features{bbox_sql}",
+                    query_params,
+                ).fetchone()[0]
 
-        items = []
-        for row in rows:
-            coordinates = parse_crs84_location(row[3])
-            if coordinates is None:
-                continue
-            items.append(
-                {
-                    "entity_id": row[0],
-                    "name": row[1],
-                    "entity_type": row[2],
-                    "location_uri": row[3],
-                    "latitude": coordinates[0],
-                    "longitude": coordinates[1],
-                    "observed_at": format_instant(row[4]),
-                    "recorded_at": row[5],
-                    "source_ids": row[6],
-                    "assertion_ids": row[7],
-                    "location_conflict": row[8],
-                    "identity_reports": _identity_reports(
+        items = [
+            {
+                "entity_id": row[0],
+                "name": row[1],
+                "entity_type": row[2],
+                "location_uri": row[3],
+                "latitude": row[4],
+                "longitude": row[5],
+                "observed_at": format_instant(row[6]),
+                "recorded_at": row[7],
+                "source_ids": row[8],
+                "assertion_ids": row[9],
+                "location_conflict": row[10],
+                "identity_reports": list(
+                    _identity_reports(
                         tuple(
                             evidence
-                            for assertion_evidence in row[9]
+                            for assertion_evidence in row[11]
                             if isinstance(assertion_evidence, list)
                             for evidence in assertion_evidence
                             if isinstance(evidence, dict)
                         )
-                    ),
-                }
-            )
-        total = count_row[0] if count_row else 0
+                    )
+                ),
+            }
+            for row in rows
+        ]
         return QueryPage(
             items=tuple(items),
             total=total,
