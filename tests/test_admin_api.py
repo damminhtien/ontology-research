@@ -321,6 +321,31 @@ class TestAdminExtendedFeatures:
         assert exact_data["total"] == 1
         assert exact_data["has_more"] is False
 
+    def test_event_search_has_a_bounded_scan_budget(self, client, monkeypatch):
+        c, _tmp, _s, _d = client
+        from foundry.console.api import admin
+
+        scanned = 0
+        event = make_event("EntityCreated", {"search_marker": "no-match"})
+
+        def recent_events(_log, *, event_types=None, batch_size=500):
+            nonlocal scanned
+            for _ in range(admin.ADMIN_EVENT_SEARCH_SCAN_LIMIT + 5):
+                scanned += 1
+                yield event
+
+        monkeypatch.setattr(EventLog, "iter_recent_events", recent_events)
+        response = c.get("/api/admin/events/stream?search=missing", headers=_auth())
+
+        assert response.status_code == 200
+        data = response.json()
+        assert scanned == admin.ADMIN_EVENT_SEARCH_SCAN_LIMIT + 1
+        assert data["total"] is None
+        assert data["has_more"] is False
+        assert data["truncated"] is True
+        assert data["scan_limit"] == admin.ADMIN_EVENT_SEARCH_SCAN_LIMIT
+        assert data["items"] == []
+
     def test_geospatial_features_are_source_backed(self, client):
         c, tmp, survivor, duplicate = client
         observed_at = datetime.now(UTC) - timedelta(minutes=1)

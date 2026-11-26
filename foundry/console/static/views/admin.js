@@ -516,13 +516,26 @@ async function loadAuditStream(authToken) {
 
     const data = await get(url, authToken);
     const items = data.items || [];
+    const notices = [];
+    if (data.has_more) {
+      notices.push("More matching events exist; narrow the filters to refine the results.");
+    }
+    if (data.truncated) {
+      notices.push(
+        `Search stopped after ${Number(data.scan_limit).toLocaleString()} recent events; older matches may exist.`,
+      );
+    }
+    const notice = notices.length
+      ? `<p class="view-sub">${notices.map(esc).join(" ")}</p>`
+      : "";
 
     if (!items.length) {
-      container.innerHTML = '<p class="empty">No matching audit events found.</p>';
+      container.innerHTML = `${notice}<p class="empty">No matching audit events found in the scanned events.</p>`;
       return;
     }
 
     container.innerHTML = `
+      ${notice}
       <table class="data">
         <thead>
           <tr>

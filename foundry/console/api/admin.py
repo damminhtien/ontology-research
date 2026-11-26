@@ -69,6 +69,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 TOKEN_ENV = "FOUNDRY_CONSOLE_TOKEN"
 LOG_ENV = "FOUNDRY_ADMIN_LOG"
 DEFAULT_LOG = production_event_log_path()
+ADMIN_EVENT_SEARCH_SCAN_LIMIT = 10_000
 
 
 def _admin_log_path() -> Path:
@@ -593,12 +594,17 @@ def admin_events_stream(
         total, recent = log.recent_events(limit=limit, event_types=event_types)
         events = recent
         has_more = total is not None and total > len(events)
+        truncated = False
     else:
         events = []
         has_more = False
+        truncated = False
         needle = search.lower()
         event_types = (event_type,) if event_type else None
-        for event in log.iter_recent_events(event_types=event_types):
+        for scanned, event in enumerate(log.iter_recent_events(event_types=event_types), start=1):
+            if scanned > ADMIN_EVENT_SEARCH_SCAN_LIMIT:
+                truncated = True
+                break
             payload_str = str(event.payload).lower()
             if needle not in event.event_id.lower() and needle not in payload_str:
                 continue
@@ -606,7 +612,7 @@ def admin_events_stream(
                 has_more = True
                 break
             events.append(event)
-        total = None if has_more else len(events)
+        total = None if has_more or truncated else len(events)
 
     items = [
         {
@@ -617,7 +623,13 @@ def admin_events_stream(
         }
         for event in events
     ]
-    return {"total": total, "has_more": has_more, "items": items}
+    return {
+        "total": total,
+        "has_more": has_more,
+        "truncated": truncated,
+        "scan_limit": ADMIN_EVENT_SEARCH_SCAN_LIMIT if truncated else None,
+        "items": items,
+    }
 
 
 @router.get("/geospatial/features")

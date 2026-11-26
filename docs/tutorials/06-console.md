@@ -182,6 +182,11 @@ curl -s 'http://127.0.0.1:8787/api/projection/lookup?name=Patrol+Vessel+01'
 Kết quả có canonical ID, entity type và name của từng match; ID và danh sách
 match thay đổi theo event log.
 
+Admin audit stream trả event mới nhất qua index của event log. Tìm kiếm payload
+đọc tối đa 10.000 event gần nhất; response đặt `truncated=true` và trả
+`scan_limit` nếu chạm giới hạn. Khi đó các match cũ hơn có thể chưa được quét;
+thu hẹp bằng event type hoặc từ khóa để giảm phạm vi.
+
 ## Quyền xem provenance
 
 Read API trả dữ liệu projection; provenance bị ẩn khi request không có token
