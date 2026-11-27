@@ -20,6 +20,7 @@ from foundry.reference_resolution import (
     REFERENCE_RESOLUTION_SOURCE_ID,
     VEHICLE_MATCH_STATUS,
     VEHICLE_TARGET_ENTITY,
+    _concept_candidate_target_indexes,
     propose_reference_concept_crosswalks,
     propose_vehicle_model_crosswalks,
 )
@@ -195,6 +196,24 @@ def test_concept_crosswalk_ignores_single_shared_generic_token() -> None:
     target = _reference_concept("Q500", "liquefied gas tanker")
 
     assert propose_reference_concept_crosswalks([source], [target]) == ()
+
+
+def test_common_single_token_does_not_expand_crosswalk_candidate_set() -> None:
+    common_targets = set(range(5_000))
+    exact_target = 5_000
+    candidates = _concept_candidate_target_indexes(
+        "en",
+        "cargo vessel",
+        frozenset({"cargo", "vessel"}),
+        {},
+        {
+            ("en", "vessel"): common_targets | {exact_target},
+            ("en", "cargo"): {exact_target},
+        },
+        {("en", "vessel")},
+    )
+
+    assert candidates == {exact_target}
 
 
 def test_candidate_assertions_round_trip_idempotently(tmp_path: Path) -> None:

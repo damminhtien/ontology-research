@@ -6,6 +6,7 @@ import hashlib
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import combinations
 from urllib.parse import quote
 
 from foundry.identity import (
@@ -40,6 +41,7 @@ VEHICLE_MATCH_STATUS = f"{VEHICLE_NS}matchStatus"
 VEHICLE_MAPPING_BASIS = f"{VEHICLE_NS}mappingBasis"
 VEHICLE_FROM_SOURCE = f"{VEHICLE_NS}fromSource"
 VEHICLE_TO_SOURCE = f"{VEHICLE_NS}toSource"
+_COMMON_TOKEN_POSTING_LIMIT = 256
 
 
 @dataclass(frozen=True)
@@ -274,6 +276,9 @@ def propose_reference_concept_crosswalks(
             exact_index.setdefault((label.language, normalized), set()).add(index)
             for token in tokens:
                 token_index.setdefault((label.language, token), set()).add(index)
+    common_tokens = {
+        key for key, posting in token_index.items() if len(posting) > _COMMON_TOKEN_POSTING_LIMIT
+    }
     retrieval_time = retrieved_at or _latest_retrieval_time((*sources, *targets))
     candidates: dict[tuple[str, str], ReferenceConceptCrosswalkCandidate] = {}
     for source in sources:
@@ -285,9 +290,14 @@ def propose_reference_concept_crosswalks(
         matching_by_target: dict[int, list[tuple[float, str, str]]] = {}
         for source_language, normalized_source in source_labels:
             source_tokens = frozenset(normalized_source.split())
-            possible_targets = set(exact_index.get((source_language, normalized_source), ()))
-            for token in source_tokens:
-                possible_targets.update(token_index.get((source_language, token), ()))
+            possible_targets = _concept_candidate_target_indexes(
+                source_language,
+                normalized_source,
+                source_tokens,
+                exact_index,
+                token_index,
+                common_tokens,
+            )
             for target_index in possible_targets:
                 target, _, normalized_target, target_tokens = target_labels[target_index]
                 if source.source_id == target.source_id:
@@ -328,6 +338,39 @@ def propose_reference_concept_crosswalks(
                     retrieved_at=retrieval_time,
                 )
     return tuple(candidates[key] for key in sorted(candidates))
+
+
+def _concept_candidate_target_indexes(
+    language: str,
+    normalized_source: str,
+    source_tokens: frozenset[str],
+    exact_index: dict[tuple[str, str], set[int]],
+    token_index: dict[tuple[str, str], set[int]],
+    common_tokens: set[tuple[str, str]],
+) -> set[int]:
+    """Retrieve exact and two-token candidates without expanding hot postings.
+
+    Rare-token postings are bounded by a fixed fanout. Hot-token candidates
+    enter only through a pair posting, which is necessary for the existing
+    two-shared-token fuzzy-match rule. Exact labels are always retained.
+    """
+    candidates = set(exact_index.get((language, normalized_source), ()))
+    ordered_tokens = sorted(source_tokens)
+    for token in ordered_tokens:
+        token_key = (language, token)
+        if token_key not in common_tokens:
+            candidates.update(token_index.get(token_key, ()))
+    for left, right in combinations(ordered_tokens, 2):
+        left_posting = token_index.get((language, left), set())
+        right_posting = token_index.get((language, right), set())
+        if (
+            ((language, left) in common_tokens or (language, right) in common_tokens)
+            and left_posting
+            and right_posting
+        ):
+            smaller, larger = sorted((left_posting, right_posting), key=len)
+            candidates.update(index for index in smaller if index in larger)
+    return candidates
 
 
 def _search_names(concept: ReferenceConcept) -> tuple[str, ...]:
