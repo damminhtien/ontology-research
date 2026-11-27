@@ -26,8 +26,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
+import tempfile
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -472,55 +475,139 @@ def _source_dir(root: Path, source_id: str) -> Path:
     return root / "sources" / digest
 
 
-def _group_reference_records(
-    records: Iterable[ReferenceConcept | ReferenceEntity | ReferenceAssertion],
-) -> dict[str, list[ReferenceConcept | ReferenceEntity | ReferenceAssertion]]:
-    """Group records by contract and collapse exact duplicate source keys."""
-    groups: dict[str, list[ReferenceConcept | ReferenceEntity | ReferenceAssertion]] = {
-        "concepts": [],
-        "entities": [],
-        "assertions": [],
-    }
+@contextmanager
+def _stage_reference_records(
+    records: Iterable[ReferenceConcept | ReferenceEntity | ReferenceAssertion], *, root: Path
+) -> Iterator[tuple[sqlite3.Connection, tuple[str, str, str, str | None]]]:
+    """Deduplicate normalized rows on disk, keeping Python memory bounded."""
+    root.mkdir(parents=True, exist_ok=True)
     record_types = {
         ReferenceConcept: "concepts",
         ReferenceEntity: "entities",
         ReferenceAssertion: "assertions",
     }
-    by_key: dict[str, dict[str, ReferenceConcept | ReferenceEntity | ReferenceAssertion]] = {
-        name: {} for name in groups
-    }
-    for record in records:
-        group = record_types.get(type(record))
-        if group is None:
-            raise ReferenceError(
-                f"unsupported normalized reference record: {type(record).__name__}"
-            )
-        previous = by_key[group].get(record.source_record_key)
-        if previous is not None and previous != record:
-            raise ReferenceError(
-                f"conflicting {group} rows for source_record_key {record.source_record_key!r}"
-            )
-        by_key[group][record.source_record_key] = record
-    for group, records_by_key in by_key.items():
-        groups[group] = [records_by_key[key] for key in sorted(records_by_key)]
-    if not any(groups.values()):
-        raise ReferenceError("refusing to write an empty reference snapshot")
-    return groups
-
-
-def _snapshot_metadata(
-    groups: dict[str, list[ReferenceConcept | ReferenceEntity | ReferenceAssertion]],
-) -> tuple[str, str, str, str | None]:
-    records = [record for rows in groups.values() for record in rows]
-    metadata = {
-        (record.source_id, record.source_version, record.license_id, record.license_url)
-        for record in records
-    }
-    if len(metadata) != 1:
-        raise ReferenceError(
-            "all records in a reference snapshot must share source, version, and license metadata"
+    source_metadata: tuple[str, str, str, str | None] | None = None
+    total_rows = 0
+    with tempfile.TemporaryDirectory(prefix=".reference-stage-", dir=root) as temporary:
+        connection = sqlite3.connect(Path(temporary) / "records.sqlite3")
+        connection.execute("PRAGMA journal_mode=OFF")
+        connection.execute("PRAGMA synchronous=OFF")
+        connection.execute(
+            """CREATE TABLE records (
+                   record_type TEXT NOT NULL,
+                   source_record_key TEXT NOT NULL,
+                   payload TEXT NOT NULL,
+                   PRIMARY KEY (record_type, source_record_key)
+               )"""
         )
-    return next(iter(metadata))
+        try:
+            for record in records:
+                group = record_types.get(type(record))
+                if group is None:
+                    raise ReferenceError(
+                        f"unsupported normalized reference record: {type(record).__name__}"
+                    )
+                metadata = (
+                    record.source_id,
+                    record.source_version,
+                    record.license_id,
+                    record.license_url,
+                )
+                if source_metadata is None:
+                    source_metadata = metadata
+                elif metadata != source_metadata:
+                    raise ReferenceError(
+                        "all records in a reference snapshot must share source, version, "
+                        "and license metadata"
+                    )
+                payload = json.dumps(
+                    asdict(record), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                )
+                inserted = connection.execute(
+                    "INSERT INTO records VALUES (?, ?, ?) "
+                    "ON CONFLICT(record_type, source_record_key) DO NOTHING",
+                    (group, record.source_record_key, payload),
+                ).rowcount
+                if inserted:
+                    total_rows += 1
+                    continue
+                previous = connection.execute(
+                    "SELECT payload FROM records WHERE record_type = ? AND source_record_key = ?",
+                    (group, record.source_record_key),
+                ).fetchone()
+                if previous is None or previous[0] != payload:
+                    raise ReferenceError(
+                        f"conflicting {group} rows for source_record_key "
+                        f"{record.source_record_key!r}"
+                    )
+            if total_rows == 0 or source_metadata is None:
+                raise ReferenceError("refusing to write an empty reference snapshot")
+            connection.commit()
+            yield connection, source_metadata
+        finally:
+            connection.close()
+
+
+def _staged_snapshot_fingerprint(connection: sqlite3.Connection) -> str:
+    """Hash staged records in the same canonical order as snapshot_fingerprint."""
+    digest = hashlib.sha256()
+    digest.update(b"{")
+    for group_index, group in enumerate(("assertions", "concepts", "entities")):
+        if group_index:
+            digest.update(b",")
+        digest.update(json.dumps(group).encode("utf-8"))
+        digest.update(b":[")
+        first = True
+        cursor = connection.execute(
+            "SELECT payload FROM records WHERE record_type = ? ORDER BY source_record_key",
+            (group,),
+        )
+        for (payload,) in cursor:
+            if not first:
+                digest.update(b",")
+            digest.update(payload.encode("utf-8"))
+            first = False
+        digest.update(b"]")
+    digest.update(b"}")
+    return digest.hexdigest()
+
+
+def _staged_row_counts(connection: sqlite3.Connection) -> dict[str, int]:
+    """Return typed table counts without loading staged records into memory."""
+    return {
+        group: connection.execute(
+            "SELECT COUNT(*) FROM records WHERE record_type = ?", (group,)
+        ).fetchone()[0]
+        for group in ("concepts", "entities", "assertions")
+    }
+
+
+def _write_staged_parquet(
+    connection: sqlite3.Connection,
+    *,
+    group: str,
+    schema,
+    output_path: Path,
+    batch_size: int = 1_000,
+) -> int:
+    """Write one typed Parquet table a bounded number of records at a time."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    count = 0
+    writer = pq.ParquetWriter(output_path, schema, compression="zstd")
+    try:
+        cursor = connection.execute(
+            "SELECT payload FROM records WHERE record_type = ? ORDER BY source_record_key",
+            (group,),
+        )
+        while rows := cursor.fetchmany(batch_size):
+            table = pa.Table.from_pylist([json.loads(row[0]) for row in rows], schema=schema)
+            writer.write_table(table)
+            count += table.num_rows
+    finally:
+        writer.close()
+    return count
 
 
 def _snapshot_info(entry: dict[str, object], *, created: bool = True) -> ReferenceSnapshotInfo:
@@ -587,75 +674,76 @@ def write_reference_snapshot(
     Repeating identical records from the same source version returns the
     existing snapshot instead of creating a duplicate logical snapshot.
     """
-    groups = _group_reference_records(records)
-    source_id, source_version, license_id, license_url = _snapshot_metadata(groups)
-    fingerprint = snapshot_fingerprint(groups)
-    manifest_path, existing = _normalized_manifest(root, source_id)
-    previous_entries = [dict(entry) for entry in existing["snapshots"]] if existing else []
-    for entry in previous_entries:
-        if (
-            entry.get("content_sha256") == fingerprint
-            and entry.get("source_version") == source_version
-            and entry.get("license_id") == license_id
-            and entry.get("license_url") == license_url
-        ):
-            return _snapshot_info(entry, created=False)
+    with _stage_reference_records(records, root=root) as (connection, metadata):
+        source_id, source_version, license_id, license_url = metadata
+        fingerprint = _staged_snapshot_fingerprint(connection)
+        manifest_path, existing = _normalized_manifest(root, source_id)
+        previous_entries = [dict(entry) for entry in existing["snapshots"]] if existing else []
+        for entry in previous_entries:
+            if (
+                entry.get("content_sha256") == fingerprint
+                and entry.get("source_version") == source_version
+                and entry.get("license_id") == license_id
+                and entry.get("license_url") == license_url
+            ):
+                return _snapshot_info(entry, created=False)
 
-    import pyarrow as pa
-    import pyarrow.parquet as pq
+        created_at = datetime.now(UTC)
+        snap_id = _snapshot_id(created_at)
+        source_dir = _source_dir(root, source_id)
+        snap_dir = source_dir / snap_id
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        schemas = arrow_schemas(REFERENCE_SCHEMA_VERSION)
+        paths: dict[str, str] = {}
+        row_counts = _staged_row_counts(connection)
+        for table_name, schema in schemas.items():
+            relative_path = (snap_dir / f"{table_name}.parquet").relative_to(root).as_posix()
+            row_count = _write_staged_parquet(
+                connection,
+                group=table_name,
+                schema=schema,
+                output_path=root / relative_path,
+            )
+            if row_count != row_counts[table_name]:
+                raise ReferenceError(f"staged row count changed while writing {table_name}")
+            paths[table_name] = relative_path
 
-    created_at = datetime.now(UTC)
-    snap_id = _snapshot_id(created_at)
-    source_dir = _source_dir(root, source_id)
-    snap_dir = source_dir / snap_id
-    snap_dir.mkdir(parents=True, exist_ok=True)
-    schemas = arrow_schemas(REFERENCE_SCHEMA_VERSION)
-    paths: dict[str, str] = {}
-    row_counts: dict[str, int] = {}
-    for table_name, schema in schemas.items():
-        relative_path = (snap_dir / f"{table_name}.parquet").relative_to(root).as_posix()
-        table_rows = [asdict(record) for record in groups[table_name]]
-        table = pa.Table.from_pylist(table_rows, schema=schema)
-        pq.write_table(table, root / relative_path, compression="zstd")
-        paths[table_name] = relative_path
-        row_counts[table_name] = table.num_rows
-
-    info = ReferenceSnapshotInfo(
-        id=snap_id,
-        created_at=created_at.isoformat(),
-        source_id=source_id,
-        source_version=source_version,
-        license_id=license_id,
-        license_url=license_url,
-        paths=paths,
-        rows=row_counts,
-        content_sha256=fingerprint,
-    )
-    entry = {
-        "id": info.id,
-        "created_at": info.created_at,
-        "format_version": REFERENCE_SCHEMA_VERSION,
-        "source_id": info.source_id,
-        "source_version": info.source_version,
-        "license_id": info.license_id,
-        "license_url": info.license_url,
-        "paths": info.paths,
-        "rows": info.rows,
-        "content_sha256": info.content_sha256,
-    }
-    snapshots = [*previous_entries, entry]
-    payload = {
-        "schema_version": REFERENCE_SCHEMA_VERSION,
-        "source_id": source_id,
-        "updated_at": datetime.now(UTC).isoformat(),
-        "snapshots": snapshots,
-        "latest": info.id,
-    }
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = manifest_path.with_name(f"{MANIFEST_NAME}.tmp")
-    temp_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-    temp_path.replace(manifest_path)
-    return info
+        info = ReferenceSnapshotInfo(
+            id=snap_id,
+            created_at=created_at.isoformat(),
+            source_id=source_id,
+            source_version=source_version,
+            license_id=license_id,
+            license_url=license_url,
+            paths=paths,
+            rows=row_counts,
+            content_sha256=fingerprint,
+        )
+        entry = {
+            "id": info.id,
+            "created_at": info.created_at,
+            "format_version": REFERENCE_SCHEMA_VERSION,
+            "source_id": info.source_id,
+            "source_version": info.source_version,
+            "license_id": info.license_id,
+            "license_url": info.license_url,
+            "paths": info.paths,
+            "rows": info.rows,
+            "content_sha256": info.content_sha256,
+        }
+        snapshots = [*previous_entries, entry]
+        payload = {
+            "schema_version": REFERENCE_SCHEMA_VERSION,
+            "source_id": source_id,
+            "updated_at": datetime.now(UTC).isoformat(),
+            "snapshots": snapshots,
+            "latest": info.id,
+        }
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = manifest_path.with_name(f"{MANIFEST_NAME}.tmp")
+        temp_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        temp_path.replace(manifest_path)
+        return info
 
 
 def read_reference_manifest(root: Path, source_id: str) -> dict[str, object]:

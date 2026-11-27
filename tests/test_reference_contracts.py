@@ -87,7 +87,7 @@ def _assertion() -> ReferenceAssertion:
 def test_normalized_records_round_trip_through_typed_parquet(tmp_path: Path):
     records = [_concept(), _entity(), _assertion()]
 
-    info = write_reference_snapshot(records, root=tmp_path)
+    info = write_reference_snapshot((record for record in records), root=tmp_path)
     replayed = read_reference_snapshot(tmp_path, SOURCE_ID, info.id)
 
     assert replayed.info == info
@@ -98,6 +98,45 @@ def test_normalized_records_round_trip_through_typed_parquet(tmp_path: Path):
     manifest = read_reference_manifest(tmp_path, SOURCE_ID)
     assert manifest["schema_version"] == 2
     assert manifest["latest"] == info.id
+
+
+def test_reference_snapshot_writer_uses_bounded_parquet_batches(tmp_path: Path, monkeypatch):
+    import pyarrow.parquet as pq
+
+    row_counts = []
+    original_writer = pq.ParquetWriter
+
+    class TrackingWriter:
+        def __init__(self, *args, **kwargs):
+            self._writer = original_writer(*args, **kwargs)
+
+        def write_table(self, table):
+            row_counts.append(table.num_rows)
+            self._writer.write_table(table)
+
+        def close(self):
+            self._writer.close()
+
+    monkeypatch.setattr(pq, "ParquetWriter", TrackingWriter)
+
+    def records():
+        for index in range(2_001):
+            yield ReferenceEntity(
+                entity_kind="vehicle_model",
+                external_ids=(ReferenceIdentifier("wikidata", f"Q{index + 1}"),),
+                names=(ReferenceLabel("en", f"Example model {index}"),),
+                source_record_key=stable_source_record_key(SOURCE_ID, f"Q{index + 1}"),
+                source_id=SOURCE_ID,
+                source_version=SOURCE_VERSION,
+                license_id=LICENSE_ID,
+                license_url=LICENSE_URL,
+                retrieved_at=RETRIEVED_AT,
+            )
+
+    info = write_reference_snapshot(records(), root=tmp_path)
+
+    assert info.rows["entities"] == 2_001
+    assert row_counts == [1_000, 1_000, 1]
 
 
 def test_repeated_normalized_snapshot_is_idempotent(tmp_path: Path):
