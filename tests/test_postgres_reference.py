@@ -181,6 +181,14 @@ def reference_read_model(tmp_path: Path):
 def test_postgres_reference_projection_is_atomic_and_idempotent(reference_read_model):
     adapter, query, snapshots, resolution = reference_read_model
 
+    with adapter.database.connection() as connection:
+        statistics = connection.execute(
+            """SELECT 1 FROM pg_statistic_ext
+               WHERE stxname = 'reference_assertions_predicate_status_mcv'
+                 AND stxrelid = 'public.reference_assertions'::regclass"""
+        ).fetchone()
+    assert statistics is not None
+
     for snapshot in snapshots:
         assert adapter.replace_snapshot(snapshot) is True
         assert adapter.replace_snapshot(snapshot) is False
