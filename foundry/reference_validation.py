@@ -107,6 +107,19 @@ def validate_reference_snapshot_batch(snapshots: Iterable[ReferenceSnapshot]) ->
         if not assertion.evidence_locator or not assertion.evidence_locator.strip():
             errors.append(f"assertion {assertion.source_record_key} has no evidence locator")
 
+    typed_crosswalk_ids = {
+        assertion.subject
+        for assertion in all_assertions
+        if assertion.predicate == RDF_TYPE and assertion.object_id == VEHICLE_CROSSWALK
+    }
+    status_subject_ids = {
+        assertion.subject
+        for assertion in all_assertions
+        if assertion.predicate == VEHICLE_MATCH_STATUS
+    }
+    for subject_id in sorted(status_subject_ids - typed_crosswalk_ids):
+        errors.append(f"matchStatus assertion {subject_id} is not attached to a typed crosswalk")
+
     for crosswalk_id, rows in _index_crosswalks(all_assertions).items():
         by_predicate: dict[str, list[ReferenceAssertion]] = defaultdict(list)
         for row in rows:

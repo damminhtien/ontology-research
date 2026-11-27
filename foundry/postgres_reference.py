@@ -512,27 +512,22 @@ class PostgresVehicleReferenceReadModel:
         self, *, status: str | None, limit: int, offset: int
     ) -> QueryPage[dict]:
         """Page crosswalk records, optionally filtered by exact review status."""
-        status_filter = ""
+        predicate = "predicate_iri = %s AND object_id = %s"
         params: list[object] = [RDF_TYPE, VEHICLE_CROSSWALK]
         if status is not None:
-            status_filter = (
-                " AND a.subject_id IN (SELECT subject_id FROM reference_assertions "
-                "WHERE predicate_iri = %s AND literal_value = %s)"
-            )
-            params.extend((VEHICLE_MATCH_STATUS, status))
-        predicate = (
-            "SELECT DISTINCT a.subject_id FROM reference_assertions a "
-            "WHERE a.predicate_iri = %s AND a.object_id = %s"
-        )
+            # Snapshot preflight requires matchStatus assertions to belong to a
+            # typed crosswalk, so this selective index can serve the whole query.
+            predicate = "predicate_iri = %s AND literal_value = %s"
+            params = [VEHICLE_MATCH_STATUS, status]
         with self.database.connection() as connection:
             total = connection.execute(
-                f"SELECT count(*) FROM ({predicate}{status_filter}) AS crosswalk_ids",
+                f"SELECT count(DISTINCT subject_id) FROM reference_assertions WHERE {predicate}",
                 params,
             ).fetchone()[0]
             ids = connection.execute(
-                f"""SELECT DISTINCT a.subject_id FROM reference_assertions a
-                    WHERE a.predicate_iri = %s AND a.object_id = %s{status_filter}
-                    ORDER BY a.subject_id LIMIT %s OFFSET %s""",
+                f"""SELECT DISTINCT subject_id FROM reference_assertions
+                    WHERE {predicate}
+                    ORDER BY subject_id LIMIT %s OFFSET %s""",
                 [*params, limit, offset],
             ).fetchall()
         items = tuple(self._crosswalk_rows([row[0] for row in ids]))

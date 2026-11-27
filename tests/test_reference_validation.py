@@ -165,3 +165,12 @@ def test_crosswalk_cannot_be_promoted_as_accepted_mapping():
         validate_reference_snapshot_batch(
             [_snapshot([_concept()]), _snapshot([_model()]), _snapshot(assertions)]
         )
+
+
+def test_crosswalk_status_must_belong_to_a_typed_crosswalk():
+    assertions = [row for row in _candidate_assertions() if not row.predicate.endswith("#type")]
+
+    with pytest.raises(ReferenceValidationError, match="not attached to a typed crosswalk"):
+        validate_reference_snapshot_batch(
+            [_snapshot([_concept()]), _snapshot([_model()]), _snapshot(assertions)]
+        )
