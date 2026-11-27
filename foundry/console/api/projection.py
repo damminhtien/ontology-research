@@ -50,7 +50,9 @@ def projection_benchmark() -> dict:
 
 _model_cache: ReadModel | None = None
 _model_log_fingerprint: tuple[tuple[str, int, int], ...] | None = None
+_model_snapshot_sequence: int | None = None
 _model_lock = threading.Lock()
+SNAPSHOT_CHECKPOINT_INTERVAL = 10_000
 
 
 def _snapshot_paths(log_path: Path) -> tuple[Path, Path]:
@@ -76,7 +78,7 @@ def _read_model() -> ReadModelStore:
     3. anything missing or corrupt degrades to a full replay — the snapshot is
        a cache, never a source of truth (ADR-0002/0004).
     """
-    global _model_cache, _model_log_fingerprint
+    global _model_cache, _model_log_fingerprint, _model_snapshot_sequence
     dsn = os.environ.get("FOUNDRY_DATABASE_URL")
     if dsn:
         return PostgresReadModelStore(shared_database(dsn))
@@ -87,64 +89,120 @@ def _read_model() -> ReadModelStore:
         if not fingerprint:
             _model_cache = ReadModel()
             _model_log_fingerprint = None
+            _model_snapshot_sequence = None
             return _model_cache
 
         if _model_cache is not None and _model_log_fingerprint == fingerprint:
             return _model_cache
 
         snapshot_path, meta_path = _snapshot_paths(path)
-        model = ReadModel.load_snapshot(snapshot_path)
-        meta: dict = {}
-        if model is not None and snapshot_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                meta = {}
-
-        checkpoint = model.checkpoint_sequence if model is not None else None
-        metrics_missing = model is not None and not hasattr(model, "_source_last_event_time")
-        previous_segments = meta.get("segments")
         current_segments = [list(segment) for segment in fingerprint]
-        active_grew = (
-            isinstance(previous_segments, list)
-            and len(previous_segments) == len(current_segments)
-            and bool(current_segments)
-            and previous_segments[:-1] == current_segments[:-1]
-            and isinstance(previous_segments[-1], list)
-            and len(previous_segments[-1]) == 3
-            and previous_segments[-1][0] == path.as_posix()
-            and current_segments[-1][0] == path.as_posix()
-            and isinstance(previous_segments[-1][1], int)
-            and current_segments[-1][1] > previous_segments[-1][1]
-        )
-        grew = (
-            model is not None
-            and checkpoint is not None
-            and meta.get("checkpoint_sequence") == checkpoint
-            and active_grew
-        )
-        if grew and not metrics_missing:
-            # append-only growth: fold in only what came after the checkpoint
+        persist_snapshot = False
+        if (
+            _model_cache is not None
+            and _model_log_fingerprint is not None
+            and _fingerprint_is_append_only_extension(_model_log_fingerprint, fingerprint, path)
+        ):
+            # Continue from the live process checkpoint. This avoids reloading
+            # the older disk checkpoint on every request while the log grows.
+            model = _model_cache
+            previous_sequence = model.checkpoint_sequence or 0
             Projector(model).replay_in_order(
-                log.iter_after_sequence(checkpoint), after_sequence=checkpoint
+                log.iter_after_sequence(previous_sequence), after_sequence=previous_sequence
+            )
+            persisted_sequence = _model_snapshot_sequence
+            persist_snapshot = (
+                persisted_sequence is None
+                or (model.checkpoint_sequence or 0) - persisted_sequence
+                >= SNAPSHOT_CHECKPOINT_INTERVAL
             )
         else:
-            model, _stats = replay_log(log)
+            model = ReadModel.load_snapshot(snapshot_path)
+            meta: dict = {}
+            if model is not None and snapshot_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    meta = {}
 
-        model.save_snapshot(snapshot_path)
-        meta_path.write_text(
-            json.dumps(
-                {
-                    "checkpoint_sequence": model.checkpoint_sequence,
-                    "segments": current_segments,
-                }
+            checkpoint = model.checkpoint_sequence if model is not None else None
+            valid_snapshot = (
+                model is not None
+                and checkpoint is not None
+                and meta.get("checkpoint_sequence") == checkpoint
+                and _fingerprint_is_append_only_extension(meta.get("segments"), fingerprint, path)
+                and hasattr(model, "_source_last_event_time")
             )
-            + "\n",
-            encoding="utf-8",
-        )
+            if valid_snapshot:
+                Projector(model).replay_in_order(
+                    log.iter_after_sequence(checkpoint), after_sequence=checkpoint
+                )
+                _model_snapshot_sequence = checkpoint
+                persist_snapshot = (
+                    model.checkpoint_sequence or 0
+                ) - checkpoint >= SNAPSHOT_CHECKPOINT_INTERVAL
+            else:
+                model, _stats = replay_log(log)
+                persist_snapshot = True
+
+        if persist_snapshot:
+            model.save_snapshot(snapshot_path)
+            meta_path.write_text(
+                json.dumps(
+                    {
+                        "checkpoint_sequence": model.checkpoint_sequence,
+                        "segments": current_segments,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            _model_snapshot_sequence = model.checkpoint_sequence
         _model_cache = model
         _model_log_fingerprint = fingerprint
         return _model_cache
+
+
+def _fingerprint_is_append_only_extension(previous, current, log_path: Path) -> bool:
+    """Check that persisted segment metadata is a prefix of the current log.
+
+    The former active segment may now have an archive name after rollover. Its
+    inode contents remain append-only, so matching its size lower bound keeps
+    checkpoints reusable across segment rotations.
+    """
+    if not isinstance(previous, (list, tuple)) or not previous or len(current) < len(previous):
+        return False
+    if any(not isinstance(item, (list, tuple)) or len(item) != 3 for item in previous):
+        return False
+    if any(tuple(previous[index]) != current[index] for index in range(len(previous) - 1)):
+        return False
+    last = previous[-1]
+    replacement = current[len(previous) - 1]
+    if (
+        not isinstance(last, (list, tuple))
+        or len(last) != 3
+        or not isinstance(replacement, tuple)
+        or len(replacement) != 3
+        or not isinstance(last[1], int)
+        or replacement[1] < last[1]
+    ):
+        return False
+    previous_path = last[0]
+    replacement_path = replacement[0]
+    if previous_path == replacement_path:
+        return replacement[1] > last[1] or replacement[2] == last[2]
+    if Path(previous_path).resolve() != log_path.resolve():
+        return False
+    archived_path = Path(replacement_path)
+    prefix = f"{log_path.stem}-"
+    suffix = archived_path.stem.removeprefix(prefix)
+    return (
+        archived_path.resolve().parent == log_path.resolve().parent
+        and archived_path.suffix == log_path.suffix
+        and archived_path.stem.startswith(prefix)
+        and suffix.isdigit()
+        and (replacement[1] > last[1] or replacement[2] == last[2])
+    )
 
 
 def _query_service() -> QueryService:
@@ -165,10 +223,11 @@ def _page_payload(page: QueryPage) -> dict:
 
 def reset_cache() -> None:
     """Invalidate the cached model (used by tests)."""
-    global _model_cache, _model_log_fingerprint
+    global _model_cache, _model_log_fingerprint, _model_snapshot_sequence
     with _model_lock:
         _model_cache = None
         _model_log_fingerprint = None
+        _model_snapshot_sequence = None
 
 
 @router.get("")

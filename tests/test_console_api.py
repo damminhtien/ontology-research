@@ -435,10 +435,10 @@ class TestProjectionEndpoints:
         snapshot, meta = projection._snapshot_paths(projection.event_log_path())
         assert snapshot.exists() and meta.exists()
 
-        # append a new event to the seeded log, then bump its mtime so the
-        # in-process cache is invalidated and the resume path must run
+        # Force both the previous active segment and the new event through
+        # rollover; the checkpoint should still be reusable after the rename.
         log_path = projection.event_log_path()
-        EventLog(log_path).append(
+        EventLog(log_path, max_segment_bytes=1).append(
             make_event(
                 "EntityCreated",
                 {
@@ -450,10 +450,6 @@ class TestProjectionEndpoints:
                 },
             )
         )
-        stat = log_path.stat()
-        import os
-
-        os.utime(log_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
         projection.reset_cache()
 
         data = seeded_client.get("/api/projection").json()
@@ -463,6 +459,44 @@ class TestProjectionEndpoints:
         projection.reset_cache()
         again = seeded_client.get("/api/projection").json()
         assert again["entities"] == 2
+
+    def test_projection_persists_snapshots_at_checkpoint_intervals(
+        self, seeded_client, monkeypatch
+    ):
+        from foundry.console.api import projection
+        from foundry.events import EventLog, make_event
+        from foundry.readmodel import ReadModel
+
+        projection.reset_cache()
+        monkeypatch.setattr(projection, "SNAPSHOT_CHECKPOINT_INTERVAL", 3)
+        saved_sequences = []
+        save_snapshot = ReadModel.save_snapshot
+
+        def track_save(model, path):
+            saved_sequences.append(model.checkpoint_sequence)
+            save_snapshot(model, path)
+
+        monkeypatch.setattr(ReadModel, "save_snapshot", track_save)
+        projection._read_model()  # the initial full replay establishes a checkpoint
+        assert len(saved_sequences) == 1
+
+        log = EventLog(projection.event_log_path())
+        for sequence in range(3):
+            log.append(
+                make_event(
+                    "EntityCreated",
+                    {
+                        "entity_id": f"urn:x:checkpoint-{sequence}",
+                        "entity_type": "Platform",
+                        "name": f"Checkpoint {sequence}",
+                    },
+                )
+            )
+            projection._read_model()
+            if sequence < 2:
+                assert len(saved_sequences) == 1
+
+        assert saved_sequences == [2, 5]
 
     def test_unknown_entity_404(self, seeded_client):
         assert seeded_client.get("/api/projection/entities/urn:x:missing").status_code == 404
