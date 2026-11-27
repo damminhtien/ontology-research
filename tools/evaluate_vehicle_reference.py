@@ -321,7 +321,9 @@ def _measure_memory_lookup(record_count: int, iterations: int) -> dict:
         rows={"concepts": record_count, "entities": 0, "assertions": 0},
         content_sha256="0" * 64,
     )
+    index_build_started = time.perf_counter_ns()
     read_model = MemoryReferenceReadModel([ReferenceSnapshot(info, concepts, (), ())])
+    index_build_ms = (time.perf_counter_ns() - index_build_started) / 1_000_000
     target_code = f"{record_count - 1:09d}"
     for _ in range(3):
         read_model.vehicle_identifier(scheme_id, target_code)
@@ -337,6 +339,7 @@ def _measure_memory_lookup(record_count: int, iterations: int) -> dict:
     return {
         "adapter": "MemoryReferenceReadModel",
         "records": record_count,
+        "index_build_ms": index_build_ms,
         "iterations": iterations,
         "lookup_position": "last record in insertion order",
         "p50_ms": statistics.median(ordered),
@@ -345,7 +348,7 @@ def _measure_memory_lookup(record_count: int, iterations: int) -> dict:
         "max_ms": max(ordered),
         "target_p95_ms": 100,
         "target_met": ordered[p95_index] < 100,
-        "scope": "local in-process linear scan; excludes HTTP, PostgreSQL and network overhead",
+        "scope": "local indexed in-process lookup; excludes HTTP, PostgreSQL and network overhead",
     }
 
 
@@ -360,6 +363,7 @@ def _sha256(path: Path) -> str:
 def _input_hashes() -> dict[str, str]:
     paths = [
         REPO_ROOT / "tools" / "evaluate_vehicle_reference.py",
+        REPO_ROOT / "foundry" / "reference_query.py",
         REPO_ROOT / "tools" / "cq_runner.py",
         BENCHMARK / "README.md",
         BENCHMARK / "reference.ttl",

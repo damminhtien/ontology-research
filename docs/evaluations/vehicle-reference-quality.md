@@ -39,10 +39,14 @@ The pilot also records the full RDFLib CQ regression: 41 legacy and 10 Vehicle
 Reference CQs. Passing this suite establishes compatibility with its committed
 expected rows; it does not establish source factual accuracy.
 
-The 100K-record `MemoryReferenceReadModel` lookup returned p95 2.447 ms over
-51 local measurements, below the 100 ms design target at this adapter boundary.
-The adapter currently scans in memory; PostgreSQL and HTTP/API latency were not
-measured by this run.
+The 2026-11-24 linear-scan run returned p95 2.447 ms over 51 measurements.
+After building query indexes once per snapshot replacement, the 2026-11-27 run
+returned p50 0.001292 ms, p95 0.002208 ms, and p99 0.012292 ms over the same
+100K-record, 51-measurement workload on the same macOS and Python environment.
+Building the in-memory indexes took 109.117 ms. The new report supersedes the
+old lookup numbers and includes a hash of `foundry/reference_query.py`. These
+figures measure local exact lookup after index construction; PostgreSQL and
+HTTP/API latency were not measured by this run.
 
 ## PostgreSQL adapter scale probe
 

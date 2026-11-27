@@ -354,14 +354,15 @@
   },
   "exact_lookup_latency": {
     "adapter": "MemoryReferenceReadModel",
+    "index_build_ms": 109.116792,
     "iterations": 51,
     "lookup_position": "last record in insertion order",
-    "max_ms": 2.457167,
-    "p50_ms": 2.4335,
-    "p95_ms": 2.447417,
-    "p99_ms": 2.457167,
+    "max_ms": 0.012292,
+    "p50_ms": 0.001292,
+    "p95_ms": 0.002208,
+    "p99_ms": 0.012292,
     "records": 100000,
-    "scope": "local in-process linear scan; excludes HTTP, PostgreSQL and network overhead",
+    "scope": "local indexed in-process lookup; excludes HTTP, PostgreSQL and network overhead",
     "target_met": true,
     "target_p95_ms": 100
   },
@@ -403,7 +404,7 @@
       "unresolved_records": 1
     }
   },
-  "generated_at": "2026-11-24T10:45:57.900963+00:00",
+  "generated_at": "2026-11-27T13:32:30.447356+00:00",
   "idempotent_reingest": {
     "duplicate_logical_records": 0,
     "logical_records": 1,
@@ -439,11 +440,12 @@
     "benchmarks/queries/vr08_model_type_instance.rq": "1016ef29cf187fb49c26e5aeef7913ebc64b87b33e7d0a5a7394f4859b939fbe",
     "benchmarks/queries/vr09_unresolved_models.rq": "b5069ea3afb8be2258a081248c83082dbacaa2c285d19c95dfacb8d095d2b15c",
     "benchmarks/queries/vr10_specification_conflicts.rq": "ff6746ef4ca435be0a08ed113de3c0bcdeea8e6ca1b07f86be70650a3c0b22ce",
-    "ontology/domain/aviation.ttl": "8ebe2f3811d057372c96fec2b4a7cdd9e0e7655593a5de360d0324828517c307",
+    "foundry/reference_query.py": "df75ae621d9779d8a15ebadad8c2f5e51f3f0bff6e03a36051f8bb6caa105eb6",
+    "ontology/domain/aviation.ttl": "0f58b76ce2b2fa60091e84515635955919f9ef40af6217636910bfc2e2a98184",
     "ontology/domain/maritime.ttl": "2ea3c4dad2a70a7581c57888930b9079ac283cd579eb96d73b5d1487ed71f8a0",
-    "ontology/middle/vehicle.ttl": "2861e74009e909eddd6125d78d6688015a8f37ccf59cb06fffe573577a87223e",
+    "ontology/middle/vehicle.ttl": "c797ac6170be36e5432e2ca593a274c5cfabf2c20ecc17740361f918c2577e12",
     "tools/cq_runner.py": "ed56aa8ea0b53a076c03f888e5d072d461a501889650a8215f15361f50cb0b7b",
-    "tools/evaluate_vehicle_reference.py": "fed051d9a9be818aa1dd43c47cecf6d7c11706866dbc7d48ee9d6c16c4f48810"
+    "tools/evaluate_vehicle_reference.py": "c9928db9fae0aa84b6c29dc19b1ef4f90a6bd11ff99c47aee0b49e0ff23d161a"
   },
   "production_metrics": {
     "adjudicated_crosswalk_precision": null,
