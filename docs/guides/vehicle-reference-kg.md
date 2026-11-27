@@ -297,7 +297,8 @@ Wikidata QIDs or absolute entity IRIs. Variant results require an explicit
 codes across registries. Local runs without PostgreSQL read the latest
 normalized snapshot manifests through the same `QueryService` contract.
 When `FOUNDRY_DATABASE_URL` is set, the console uses the PostgreSQL projection
-instead of the in-memory adapter.
+instead of the in-memory adapter. The local in-memory API refuses snapshots
+over 25,000 total records; configure `FOUNDRY_DATABASE_URL` for larger datasets.
 
 PostgreSQL indexes cover `(scheme_id, code)`, model IDs, relation targets, and
 assertion `(subject, predicate)` pairs. Read endpoints use the source-scoped

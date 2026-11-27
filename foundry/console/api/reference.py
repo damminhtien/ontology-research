@@ -26,6 +26,7 @@ from foundry.reference_sources.wikidata_vehicles import WIKIDATA_ENTITY_SCHEME
 
 router = APIRouter(prefix="/v1/reference", tags=["vehicle reference"])
 
+MAX_IN_MEMORY_REFERENCE_RECORDS = 25_000
 _reference_cache: MemoryReferenceReadModel | None = None
 _reference_cache_key: tuple | None = None
 _reference_lock = threading.Lock()
@@ -49,10 +50,39 @@ def _memory_reference_model() -> MemoryReferenceReadModel:
         if _reference_cache is not None and _reference_cache_key == key:
             return _reference_cache
         snapshots = []
+        total_records = 0
         for path in manifests:
             try:
                 manifest = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(manifest, dict) or not isinstance(
+                    manifest.get("snapshots"), list
+                ):
+                    raise ValueError("manifest has no snapshot list")
                 source_id = manifest["source_id"]
+                latest_id = manifest.get("latest")
+                latest = next(
+                    (
+                        entry
+                        for entry in manifest["snapshots"]
+                        if isinstance(entry, dict) and entry.get("id") == latest_id
+                    ),
+                    None,
+                )
+                if latest is None or not isinstance(latest.get("rows"), dict):
+                    raise ValueError("manifest latest snapshot has no row counts")
+                row_counts = [int(count) for count in latest["rows"].values()]
+                if any(count < 0 for count in row_counts):
+                    raise ValueError("manifest latest snapshot has a negative row count")
+                total_records += sum(row_counts)
+            except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+                raise RuntimeError(f"invalid reference snapshot manifest {path}: {exc}") from exc
+            if total_records > MAX_IN_MEMORY_REFERENCE_RECORDS:
+                raise RuntimeError(
+                    "local in-memory reference API is limited to "
+                    f"{MAX_IN_MEMORY_REFERENCE_RECORDS:,} records; set "
+                    "FOUNDRY_DATABASE_URL to use the PostgreSQL read model"
+                )
+            try:
                 snapshots.append(read_reference_snapshot(root, source_id))
             except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
                 raise RuntimeError(f"invalid reference snapshot manifest {path}: {exc}") from exc

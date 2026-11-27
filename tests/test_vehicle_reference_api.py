@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 from test_vehicle_reference_query import ICAO_SCHEME, _fixture_query_service
 
@@ -75,3 +78,37 @@ def test_reference_routes_reveal_source_provenance_only_to_granted_token(
     assert hidden.status_code == visible.status_code == 200
     assert "source_id" not in hidden.json()["vehicle_types"][0]
     assert visible.json()["vehicle_types"][0]["source_id"] == ICAO_SOURCE
+
+
+def test_large_snapshot_requires_postgres_instead_of_in_memory_api(tmp_path, monkeypatch):
+    manifest_path = tmp_path / "sources" / "fixture" / "manifest.json"
+    manifest_path.parent.mkdir(parents=True)
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "source_id": "wikidata",
+                "latest": "fixture-snapshot",
+                "snapshots": [
+                    {
+                        "id": "fixture-snapshot",
+                        "rows": {
+                            "concepts": reference_api.MAX_IN_MEMORY_REFERENCE_RECORDS + 1,
+                            "entities": 0,
+                            "assertions": 0,
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(reference_api, "default_reference_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        reference_api,
+        "read_reference_snapshot",
+        lambda *_args, **_kwargs: pytest.fail("oversized snapshot should be rejected first"),
+    )
+    reference_api.reset_reference_cache()
+
+    with pytest.raises(RuntimeError, match="FOUNDRY_DATABASE_URL"):
+        reference_api._memory_reference_model()

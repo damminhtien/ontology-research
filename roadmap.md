@@ -510,9 +510,10 @@ crosswalk indexes when a snapshot changes; paged endpoints render only the
 requested page. Normalized snapshot replay and partial Wikidata refresh read
 Parquet in bounded batches, with content-hash verification during full replay.
 Wikidata page size, response bytes and records per taxonomy now have explicit
-upper bounds. These changes remove repeated full-snapshot scans and loads from
-the local query and partial-refresh paths. `make check` passes; this change did
-not run a 100K/1M snapshot benchmark, so it does not establish a new scale SLO.
+upper bounds. The local API fallback rejects snapshots above 25,000 records and
+requires the indexed PostgreSQL projection for larger data. `make check` passes;
+the 100K exact-lookup result is reported separately in Phase 8 and this change
+does not measure snapshot load memory or production API latency.
 
 Kiểm tra semantics tiếp tục qua bộ competency queries RDF/Oxigraph hiện có;
 API không chạy SPARQL trên từng request. Offline tests bao phủ query/service/API
