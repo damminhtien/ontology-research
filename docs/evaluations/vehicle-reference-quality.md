@@ -112,8 +112,20 @@ precision or accepted identity links. The staged files live under
 `/Users/macbook/Data/ontology-research/data/reference-staging/icao-doc8643-mirror`,
 separate from the application reference root. The full source exceeds the
 25,000-record in-memory fallback limit, and the application PostgreSQL service
-was unavailable during this run, so the snapshot was not projected into the
-application read model or used for API performance claims.
+was unavailable during this run, so the source remains outside the application
+read model. A temporary PostgreSQL 18.7 cluster projected the three staged
+snapshots (117,382 records total): the mirror source took 1.686 s, Wikidata
+0.200 s and the crosswalk snapshot 7.014 s. It then returned B738 in one row.
+
+On the same temporary cluster, 51 adapter lookups after 10 warm-ups measured
+p50 0.434 ms and p95 0.628 ms. In-process FastAPI `TestClient` probes measured
+the exact type route at p50 1.723 ms/p95 2.013 ms and a one-row candidate page
+at p50 56.450 ms/p95 56.828 ms over 12,747 total candidates. Both routes
+returned HTTP 200 and kept candidate status. These measurements used one local
+client, without TCP transport or concurrent load; they are not production SLO
+results. The temporary database was removed after the run. The reproducible
+snapshot IDs, row counts, query boundary and source hashes are recorded in
+`benchmarks/evaluations/reports/vehicle-reference-staging-postgres-v1.json`.
 
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
