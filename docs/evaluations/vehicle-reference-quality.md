@@ -149,6 +149,17 @@ serve both maritime and aviation reference sources. The snapshot IDs, hashes,
 projection times and individual route measurements are in
 `benchmarks/evaluations/reports/vehicle-reference-global-staging-postgres-v1.json`.
 
+The initial candidate-page p95 was 72.085 ms. Its PostgreSQL count plan
+underestimated the 14,405 matching crosswalks as four rows and checked the
+status index once per crosswalk. Migration 007 adds partial indexes for typed
+crosswalks and review status; preflight now also requires every `matchStatus`
+assertion to belong to a typed crosswalk. On the same five snapshot versions,
+a follow-up temporary PostgreSQL/TestClient run measured p50 13.743 ms and p95
+14.477 ms for the one-row candidate page, a 79.9% p95 reduction. The before and
+after runs used separate temporary clusters, without TCP, concurrent load or
+production data. Results and code hashes are in
+`benchmarks/evaluations/reports/vehicle-reference-crosswalk-index-v1.json`.
+
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces

@@ -1,0 +1,47 @@
+{
+  "report_version": 1,
+  "measured_on": "2026-11-27",
+  "repository_commit": "be47ad0690ae88af239bb8fc13d4ee424edcde35",
+  "baseline_report": "benchmarks/evaluations/reports/vehicle-reference-global-staging-postgres-v1.json",
+  "purpose": "Validate PostgreSQL crosswalk status pagination after adding selective partial indexes.",
+  "workload": {
+    "source_snapshots": 5,
+    "reference_records": 134219,
+    "candidate_crosswalks": 14405,
+    "route": "GET /api/v1/reference/crosswalks?status=candidate&limit=1",
+    "status_code": 200,
+    "response_total": 14405,
+    "percentile_method": "nearest rank",
+    "warmup_queries": 10,
+    "measured_queries": 51
+  },
+  "runtime": {
+    "postgresql": "18.7",
+    "database": "temporary loopback cluster; removed after measurement",
+    "client": "FastAPI TestClient; one in-process client",
+    "production_database_used": false
+  },
+  "baseline": {
+    "p50_ms": 69.077,
+    "p95_ms": 72.085,
+    "report": "benchmarks/evaluations/reports/vehicle-reference-global-staging-postgres-v1.json",
+    "query_plan_observation": "The count plan estimated 4 crosswalks but read 14,405 and performed 14,405 per-subject status index lookups."
+  },
+  "optimized": {
+    "migration": "migrations/postgres/007_reference_crosswalk_indexes.sql",
+    "p50_ms": 13.743,
+    "p95_ms": 14.477,
+    "p95_reduction_percent": 79.9,
+    "query_plan_observation": "Exact status lookup uses the partial status index keyed by literal value and subject; page IDs follow the index order."
+  },
+  "limits": [
+    "Baseline and optimized runs used separate temporary local PostgreSQL clusters with the same pinned snapshots; this was not a concurrent A/B run.",
+    "TestClient excludes TCP transport and concurrent request load; results are not production SLOs.",
+    "The persistent application database was not used or modified."
+  ],
+  "code_sha256": {
+    "foundry/postgres_reference.py": "4521856d54fa73e1457f2c221e5e31c73d50086e5efc9d7930d2dce69ddb141d",
+    "foundry/reference_validation.py": "7a455981ffeb3536625413016fae9400d4e000d957f81bac1e4aaa6e06b829e6",
+    "migrations/postgres/007_reference_crosswalk_indexes.sql": "768c4d0e9f8549a12fa207664ddc3c655a5ef627ccecac0a853ca8ff04a65cec"
+  }
+}

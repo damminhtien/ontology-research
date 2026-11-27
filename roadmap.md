@@ -577,6 +577,14 @@ TCP, tải đồng thời hay production. Database tạm đã xóa và default r
 root/application database không bị thay đổi. Xem
 `benchmarks/evaluations/reports/vehicle-reference-global-staging-postgres-v1.json`.
 
+**Crosswalk pagination optimization (2026-11-27):** query plan ban đầu ước lượng
+4 candidate nhưng thực tế đọc 14.405 crosswalks, rồi dò status riêng từng hàng.
+Migration 007 thêm partial indexes theo typed crosswalk và match status;
+preflight cấm assertion `matchStatus` đứng ngoài typed crosswalk. Với cùng năm
+snapshot, candidate page TestClient p95 giảm từ 72,085 ms xuống 14,477 ms trên
+các temporary PostgreSQL 18.7 clusters riêng. Xem
+`benchmarks/evaluations/reports/vehicle-reference-crosswalk-index-v1.json`.
+
 **Hoàn tất implementation khi:** API trả type/model/specification kèm nguồn,
 phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Benchmark
 trên data thật là điều kiện nghiệm thu kế tiếp, không phải kết quả đã đo.
