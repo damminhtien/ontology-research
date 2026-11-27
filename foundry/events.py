@@ -531,7 +531,7 @@ class EventLog:
 
     def has_data(self) -> bool:
         """Return whether any event has crossed the durable commit point."""
-        return bool(self._indexed_segments())
+        return self._read_index_value("SELECT 1 FROM segments LIMIT 1", ()) is not None
 
     def fingerprint(self) -> tuple[tuple[str, int, int], ...]:
         """Return segment paths, sizes, and mtimes in replay order.
@@ -932,6 +932,70 @@ class EventLog:
         if changed_directory:
             self._fsync_directory()
 
+    def _recover_writer_files(self, connection: sqlite3.Connection) -> None:
+        """Recover only the active segment and the one possible orphan archive.
+
+        A writer transaction can only rename the committed active segment to
+        the next archive number. Earlier segments are immutable, so scanning
+        every file and every metadata row on each append is unnecessary.
+        Full verification remains available through the explicit recovery and
+        audit paths.
+        """
+        row = connection.execute(
+            "SELECT order_index, filename, committed_bytes, first_sequence, last_sequence "
+            "FROM segments ORDER BY order_index DESC LIMIT 1"
+        ).fetchone()
+        active_is_committed = row is not None and row[1] == self._path.name
+        if active_is_committed:
+            archive_row = connection.execute(
+                "SELECT filename FROM segments WHERE order_index = ?",
+                (row[0] - 1,),
+            ).fetchone()
+            archive_filename = archive_row[0] if archive_row else None
+        else:
+            archive_filename = row[1] if row is not None else None
+
+        archive_number = self._archive_number(archive_filename) if archive_filename else 0
+        orphan_archive = self._path.with_name(self._archive_name(archive_number + 1))
+        changed_directory = False
+
+        if active_is_committed:
+            if orphan_archive.exists():
+                if self._path.exists():
+                    self._path.unlink()
+                orphan_archive.rename(self._path)
+                changed_directory = True
+            if not self._path.exists():
+                raise ValueError(f"committed event-log segment is missing: {self._path}")
+            committed_bytes = row[2]
+            actual_size = self._path.stat().st_size
+            if actual_size < committed_bytes:
+                raise ValueError(
+                    f"committed event-log segment is truncated: {self._path} "
+                    f"({actual_size} < {committed_bytes})"
+                )
+            if actual_size > committed_bytes:
+                with self._path.open("r+b") as handle:
+                    handle.truncate(committed_bytes)
+                    self._fsync_file(handle)
+        else:
+            if self._path.exists():
+                self._path.unlink()
+                changed_directory = True
+            if orphan_archive.exists():
+                orphan_archive.unlink()
+                changed_directory = True
+
+        if changed_directory:
+            self._fsync_directory()
+
+    @staticmethod
+    def _archive_number(filename: str) -> int:
+        """Parse an archive suffix, returning zero for the active filename."""
+        stem = Path(filename).stem
+        suffix = stem.rsplit("-", 1)[-1]
+        return int(suffix) if suffix.isdigit() else 0
+
     def _writer_lock(self):
         """Acquire the exclusive writer lock; returns the open lock handle."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -1038,8 +1102,34 @@ class EventLog:
         try:
             connection = self._connect()
             self._initialize_index(connection)
-            self._recover_files(connection)
-            old_rows = self._segment_rows(connection)
+            self._recover_writer_files(connection)
+            last_segment = connection.execute(
+                "SELECT order_index, filename, committed_bytes, first_sequence, last_sequence "
+                "FROM segments ORDER BY order_index DESC LIMIT 1"
+            ).fetchone()
+            segment_count = last_segment[0] + 1 if last_segment is not None else 0
+            active_index = (
+                last_segment[0] if last_segment and last_segment[1] == self._path.name else None
+            )
+            active_size = last_segment[2] if active_index is not None else 0
+            active_first_sequence = last_segment[3] if active_index is not None else None
+            active_last_sequence = last_segment[4] if active_index is not None else None
+            archive_row = (
+                connection.execute(
+                    "SELECT filename FROM segments WHERE order_index = ?",
+                    (last_segment[0] - 1,),
+                ).fetchone()
+                if active_index is not None and last_segment[0] > 0
+                else None
+            )
+            archive_filename = (
+                archive_row[0]
+                if archive_row
+                else last_segment[1]
+                if last_segment is not None and active_index is None
+                else None
+            )
+            archive_number = self._archive_number(archive_filename) if archive_filename else 0
 
             if idempotency_key is not None:
                 prior = connection.execute(
@@ -1093,8 +1183,17 @@ class EventLog:
                     raise ValueError(f"invalid event {event.event_id!r}: {exc}") from exc
 
             connection.execute("BEGIN IMMEDIATE")
-            planned = [list(row) for row in old_rows]
-            active_size = planned[-1][1] if planned and planned[-1][0] == self._path.name else 0
+            changed_segments: dict[int, list] = {}
+            if active_index is not None:
+                changed_segments[active_index] = [
+                    self._path.name,
+                    active_size,
+                    active_first_sequence,
+                    active_last_sequence,
+                ]
+            written_segment_names: dict[int, str] = (
+                {active_index: self._path.name} if active_index is not None else {}
+            )
             changed_directory = False
 
             def sync_and_close() -> None:
@@ -1105,30 +1204,28 @@ class EventLog:
                     active_handle = None
 
             def rotate_active() -> None:
-                nonlocal active_size, changed_directory, planned
+                nonlocal active_size, active_index, active_first_sequence
+                nonlocal active_last_sequence, archive_number, changed_directory
                 sync_and_close()
                 if active_size:
-                    archive_numbers = [
-                        int(Path(row[0]).stem[len(self._path.stem) + 1 :])
-                        for row in planned
-                        if row[0] != self._path.name
-                        and Path(row[0]).stem[len(self._path.stem) + 1 :].isdigit()
-                    ]
-                    archive_name = self._archive_name(max(archive_numbers, default=0) + 1)
+                    archive_name = self._archive_name(archive_number + 1)
                     self._path.rename(self._path.with_name(archive_name))
                     connection.execute(
                         "UPDATE event_offsets SET filename = ? WHERE filename = ?",
                         (archive_name, self._path.name),
                     )
-                    for row in planned:
-                        if row[0] == self._path.name:
-                            row[0] = archive_name
-                            break
+                    if active_index is None:
+                        raise RuntimeError("active event-log segment has no metadata index")
+                    changed_segments[active_index][0] = archive_name
+                    written_segment_names[active_index] = archive_name
+                    archive_number += 1
                     changed_directory = True
-                planned = [row for row in planned if row[0] != self._path.name]
+                active_index = None
                 active_size = 0
+                active_first_sequence = None
+                active_last_sequence = None
 
-            written_positions: list[tuple[SemanticEvent, int, int]] = []
+            written_positions: list[tuple[SemanticEvent, int, int, int]] = []
             try:
                 for event in stamped_events:
                     line = (
@@ -1140,27 +1237,33 @@ class EventLog:
                         if not self._path.exists():
                             changed_directory = True
                         active_handle = self._path.open("ab")
+                    if active_index is None:
+                        active_index = segment_count
+                        segment_count += 1
+                        active_first_sequence = event.sequence
+                        changed_segments[active_index] = [
+                            self._path.name,
+                            0,
+                            event.sequence,
+                            event.sequence,
+                        ]
+                        written_segment_names[active_index] = self._path.name
                     byte_offset = active_size
                     self._write_bytes(active_handle, line)
-                    written_positions.append((event, byte_offset, len(line)))
-                    if not planned or planned[-1][0] != self._path.name:
-                        planned.append([self._path.name, 0, event.sequence, event.sequence])
-                    active_row = planned[-1]
+                    written_positions.append((event, active_index, byte_offset, len(line)))
                     active_size += len(line)
+                    active_last_sequence = event.sequence
+                    active_row = changed_segments[active_index]
                     active_row[1] = active_size
-                    active_row[3] = event.sequence
+                    active_row[3] = active_last_sequence
                     if active_size >= self._max_segment_bytes:
                         sync_and_close()
                         rotate_active()
                 sync_and_close()
-                if changed_directory or any(
-                    row[0] == self._path.name and not self._path.exists() for row in planned
-                ):
+                if changed_directory:
                     self._fsync_directory()
 
-                for order_index, row in enumerate(planned):
-                    if order_index < len(old_rows) and tuple(row) == old_rows[order_index]:
-                        continue
+                for order_index, row in changed_segments.items():
                     connection.execute(
                         """INSERT INTO segments (
                                order_index, filename, committed_bytes,
@@ -1174,10 +1277,6 @@ class EventLog:
                                last_sequence = excluded.last_sequence""",
                         (order_index, *row),
                     )
-                if len(planned) < len(old_rows):
-                    connection.execute(
-                        "DELETE FROM segments WHERE order_index >= ?", (len(planned),)
-                    )
                 connection.execute(
                     "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
                     (str(sequence),),
@@ -1187,15 +1286,12 @@ class EventLog:
                     [(event.event_id, event.sequence) for event in stamped_events],
                 )
                 offset_rows = []
-                for event, byte_offset, byte_length in written_positions:
-                    segment_name = next(
-                        row[0] for row in planned if row[2] <= event.sequence <= row[3]
-                    )
+                for event, segment_index, byte_offset, byte_length in written_positions:
                     offset_rows.append(
                         (
                             event.event_id,
                             event.sequence,
-                            segment_name,
+                            written_segment_names[segment_index],
                             byte_offset,
                             byte_length,
                             event.event_type,
@@ -1230,7 +1326,7 @@ class EventLog:
                     active_handle.close()
                     active_handle = None
                 connection.rollback()
-                self._recover_files_from_rows(old_rows)
+                self._recover_files(connection)
                 raise
             return AppendResult(tuple(stamped_events), False)
         finally:
@@ -1239,39 +1335,14 @@ class EventLog:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
             lock.close()
 
-    def _recover_files_from_rows(self, rows: list[tuple]) -> None:
-        """Undo bytes and rotations that were not published by SQLite."""
-        expected = {row[0]: row for row in rows}
-        base_name = self._path.name
-        archive_count = sum(filename != base_name for filename in expected)
-        if base_name in expected and not self._path.exists():
-            moved_active = self._path.with_name(self._archive_name(archive_count + 1))
-            if moved_active.exists():
-                moved_active.rename(self._path)
-        changed_directory = False
-        for segment in self._segments():
-            if segment.name not in expected:
-                segment.unlink()
-                changed_directory = True
-        for filename, committed_bytes, _first, _last in rows:
-            segment = self._path.parent / filename
-            if not segment.exists():
-                raise ValueError(f"committed event-log segment is missing: {segment}")
-            if segment.stat().st_size > committed_bytes:
-                with segment.open("r+b") as handle:
-                    handle.truncate(committed_bytes)
-                    self._fsync_file(handle)
-        if changed_directory:
-            self._fsync_directory()
-
     def _ensure_index(self) -> None:
-        """Initialize or migrate the sidecar under the writer lock."""
+        """Initialize or migrate the sidecar and recover its writable tail."""
         lock = self._writer_lock()
         try:
             connection = self._connect()
             try:
                 self._initialize_index(connection)
-                self._recover_files(connection)
+                self._recover_writer_files(connection)
             finally:
                 connection.close()
         finally:
@@ -1311,7 +1382,14 @@ class EventLog:
             connection = self._connect()
             try:
                 self._initialize_index(connection)
-                segments = self._segment_rows(connection)
+                if after_sequence is None:
+                    segments = self._segment_rows(connection)
+                else:
+                    segments = connection.execute(
+                        "SELECT filename, committed_bytes, first_sequence, last_sequence "
+                        "FROM segments WHERE last_sequence > ? ORDER BY order_index",
+                        (after_sequence,),
+                    ).fetchall()
             finally:
                 connection.close()
             for filename, committed_bytes, first, last in segments:
@@ -1558,8 +1636,8 @@ class EventLog:
     @property
     def last_sequence(self) -> int:
         """Highest committed global sequence, or zero for an empty log."""
-        segments = self._indexed_segments()
-        return segments[-1][3] if segments else 0
+        row = self._read_index_value("SELECT value FROM metadata WHERE key='last_sequence'", ())
+        return int(row[0]) if row is not None else 0
 
     def iter_after_sequence(self, sequence: int) -> Iterator[SemanticEvent]:
         """Stream only committed events after a projection checkpoint.

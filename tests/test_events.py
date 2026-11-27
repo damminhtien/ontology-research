@@ -227,6 +227,65 @@ class TestAppendOnlyLog:
         assert not any(statement.startswith("DELETE FROM SEGMENTS") for statement in normalized)
         assert sum(statement.startswith("INSERT INTO SEGMENTS") for statement in normalized) == 1
 
+    def test_append_uses_bounded_recovery_after_index_initialization(self, tmp_path, monkeypatch):
+        log = EventLog(tmp_path / "events.jsonl", max_segment_bytes=1)
+        log.extend(make_event("EntityCreated", {"n": i}) for i in range(10))
+
+        def unexpected_full_recovery(_connection):
+            raise AssertionError("normal append must not scan every segment")
+
+        monkeypatch.setattr(log, "_recover_files", unexpected_full_recovery)
+        log.append(make_event("EntityCreated", {"n": 10}))
+
+        assert log.last_sequence == 11
+        latest = log.read_all()[-1]
+        assert log.event_by_id(latest.event_id) == latest
+
+    def test_checkpoint_reads_use_sequence_index_without_loading_all_segments(
+        self, tmp_path, monkeypatch
+    ):
+        log = EventLog(tmp_path / "events.jsonl", max_segment_bytes=1)
+        log.extend(make_event("EntityCreated", {"n": i}) for i in range(100))
+
+        def unexpected_segment_scan(_connection):
+            raise AssertionError("point and suffix reads must use indexed segment ranges")
+
+        monkeypatch.setattr(log, "_segment_rows", unexpected_segment_scan)
+
+        assert log.last_sequence == 100
+        assert log.has_data()
+        assert [event.sequence for event in log.iter_after_sequence(99)] == [100]
+
+    def test_append_recovers_interrupted_active_segment_rotation(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        log = EventLog(path, max_segment_bytes=10_000)
+        log.append(make_event("EntityCreated", {"n": 1}))
+        committed_bytes = path.stat().st_size
+
+        orphan_archive = path.with_name(log._archive_name(1))
+        path.rename(orphan_archive)
+        path.write_text('{"uncommitted": true}\n', encoding="utf-8")
+
+        log.append(make_event("EntityCreated", {"n": 2}))
+
+        events = EventLog(path).read_all()
+        assert [event.payload["n"] for event in events] == [1, 2]
+        assert path.stat().st_size > committed_bytes
+        assert not orphan_archive.exists()
+
+    def test_append_removes_uncommitted_segments_after_archived_checkpoint(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        log = EventLog(path, max_segment_bytes=1)
+        log.append(make_event("EntityCreated", {"n": 1}))
+        orphan_archive = path.with_name(log._archive_name(2))
+        orphan_archive.write_text("not committed\n", encoding="utf-8")
+        path.write_text("also not committed\n", encoding="utf-8")
+
+        log.append(make_event("EntityCreated", {"n": 2}))
+
+        events = EventLog(path).read_all()
+        assert [event.payload["n"] for event in events] == [1, 2]
+
     def test_read_all_empty_when_no_file(self, tmp_path):
         assert EventLog(tmp_path / "missing.jsonl").read_all() == []
 
