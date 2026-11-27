@@ -136,8 +136,25 @@ def reference_read_model(tmp_path: Path):
         read_reference_snapshot(tmp_path, MODEL_SOURCE_ID, model_info.id),
     )
     crosswalks = propose_vehicle_model_crosswalks([concept], [model])
+    crosswalk_assertions = [
+        assertion for candidate in crosswalks for assertion in candidate.to_assertions()
+    ]
+    status_assertion = next(
+        assertion
+        for assertion in crosswalk_assertions
+        if assertion.predicate.endswith("#matchStatus")
+    )
+    crosswalk_assertions.append(
+        replace(
+            status_assertion,
+            source_record_key=stable_source_record_key(
+                status_assertion.source_id, "duplicate-match-status"
+            ),
+            evidence_locator="duplicate-review-evidence",
+        )
+    )
     resolution_info = write_reference_snapshot(
-        [assertion for candidate in crosswalks for assertion in candidate.to_assertions()],
+        crosswalk_assertions,
         root=tmp_path,
     )
     resolution_snapshot = read_reference_snapshot(
@@ -178,7 +195,9 @@ def test_postgres_reference_projection_is_atomic_and_idempotent(reference_read_m
     assert query.vehicle_identifier(SCHEME_ID, "A320")["crosswalks"][0]["match_status"] == (
         "candidate"
     )
-    assert query.vehicle_crosswalks(status="candidate").total == 1
+    candidate_page = query.vehicle_crosswalks(status="candidate")
+    assert candidate_page.total == 1
+    assert len(candidate_page.items) == 1
     evidence_first = query.vehicle_model_evidence("Q900", limit=2, offset=0)
     evidence_second = query.vehicle_model_evidence("Q900", limit=2, offset=2)
     assert evidence_first.total == evidence_second.total

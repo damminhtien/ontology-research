@@ -521,7 +521,11 @@ class PostgresVehicleReferenceReadModel:
             params = [VEHICLE_MATCH_STATUS, status]
         with self.database.connection() as connection:
             total = connection.execute(
-                f"SELECT count(DISTINCT subject_id) FROM reference_assertions WHERE {predicate}",
+                f"""SELECT count(*) FROM (
+                        SELECT subject_id FROM reference_assertions
+                        WHERE {predicate}
+                        GROUP BY subject_id
+                    ) AS crosswalk_subjects""",
                 params,
             ).fetchone()[0]
             ids = connection.execute(

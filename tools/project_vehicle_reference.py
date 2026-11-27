@@ -21,6 +21,16 @@ from foundry.reference_monitoring import append_projection_receipt
 from foundry.reference_validation import validate_reference_snapshot_batch
 from tools.cq_runner import run_competency_queries
 
+_REFERENCE_PROJECTION_TABLES = (
+    "reference_assertions",
+    "reference_concepts",
+    "reference_entities",
+    "reference_entity_identifiers",
+    "reference_entity_relations",
+    "reference_snapshot_state",
+    "reference_source_records",
+)
+
 
 def _publication_preflight(snapshots: Sequence[ReferenceSnapshot]) -> None:
     """Validate the loaded batch and repository semantics before database writes."""
@@ -106,6 +116,11 @@ def main() -> int:
             f"{state}: {snapshot.info.source_id} snapshot={snapshot.info.id} "
             f"records={sum(snapshot.info.rows.values())}"
         )
+    if changed:
+        with database.transaction() as connection:
+            for table in _REFERENCE_PROJECTION_TABLES:
+                connection.execute(f"ANALYZE {table}")
+        print(f"Updated query planner statistics for {len(_REFERENCE_PROJECTION_TABLES)} tables")
     print(f"Reference sources={len(snapshots)}; changed={changed}; projection=PostgreSQL")
     return 0
 
