@@ -200,7 +200,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 21 AIS-to-Wikidata ship-type review candidates |
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; DOC 8643 mirror có 2.614 concepts và 23.200 assertions trong staging; export chính thức vẫn yêu cầu API key |
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | 21 AIS-to-Wikidata, 1.637 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates đang chờ review; chưa có accepted mapping |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Mirror staging, Wikidata và 12.747 crosswalks đã project 117.382 records vào temporary PostgreSQL; API TestClient trả 200. Persistent application projection vẫn chưa xác minh vì PostgreSQL mặc định không chạy |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Staging 5 snapshots (ITU, Wikidata, FAA, DOC 8643 mirror và crosswalk) đã project 134.219 records vào temporary PostgreSQL; 5 API probes trả 200. Persistent application projection vẫn chưa xác minh vì PostgreSQL mặc định không chạy |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
@@ -564,6 +564,18 @@ FastAPI TestClient trả HTTP 200: exact lookup p95 2.013 ms, còn candidate pag
 (12.747 total) p95 56.828 ms. Temporary database đã xóa sau phép đo; kết quả
 không đại diện production traffic, TCP latency hoặc concurrent load. Report:
 `benchmarks/evaluations/reports/vehicle-reference-staging-postgres-v1.json`.
+
+**Full global-reference staging probe (2026-11-27):** staging root riêng gồm
+ITU, Wikidata, FAA, DOC 8643 mirror và crosswalk snapshot, tổng cộng 134.219
+records. Preflight vượt 51 CQs, SHACL và dependency DAG; có 14.405 crosswalks,
+tất cả vẫn ở trạng thái candidate (21 AIS, 1.637 FAA và 12.747 mirror). Năm
+route TestClient cho AIS code 70, designator B738, FAA code 05624FY, Wikidata
+model Q1034982 và một candidate page đều trả HTTP 200; p95 lần lượt là
+1,741 ms, 1,481 ms, 1,447 ms, 1,326 ms và 72,085 ms. Các số đo dùng temporary
+PostgreSQL 18.7, một client trong tiến trình, 10 warm-up và 51 lần đo; không đo
+TCP, tải đồng thời hay production. Database tạm đã xóa và default reference
+root/application database không bị thay đổi. Xem
+`benchmarks/evaluations/reports/vehicle-reference-global-staging-postgres-v1.json`.
 
 **Hoàn tất implementation khi:** API trả type/model/specification kèm nguồn,
 phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Benchmark

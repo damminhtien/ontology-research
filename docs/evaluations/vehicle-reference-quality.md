@@ -127,6 +127,28 @@ results. The temporary database was removed after the run. The reproducible
 snapshot IDs, row counts, query boundary and source hashes are recorded in
 `benchmarks/evaluations/reports/vehicle-reference-staging-postgres-v1.json`.
 
+## Full global-reference staging probe
+
+On 2026-11-27, a separate staging root combined the current ITU, Wikidata and
+FAA snapshots with the pinned aviation mirror, then rebuilt the mirror
+crosswalks while preserving existing AIS and FAA review groups. Publication
+preflight passed all 51 competency queries, SHACL validation and the dependency
+DAG. The combined snapshots contain 134,219 records and 14,405 candidate-only
+crosswalks: 21 AIS-to-Wikidata, 1,637 FAA-to-Wikidata and 12,747 mirror-to-
+Wikidata. No mapping was accepted.
+
+A temporary PostgreSQL 18.7 projection took 8.737 seconds across the five
+source snapshots. FastAPI `TestClient` queries returned HTTP 200 for AIS code
+70 (p95 1.741 ms), ICAO designator B738 (1.481 ms), FAA code 05624FY
+(1.447 ms), Wikidata model Q1034982 (1.326 ms), and a one-row candidate page
+over all 14,405 candidates (72.085 ms). Each p95 used 10 warm-ups and 51
+measurements with nearest-rank calculation. The temporary cluster was removed.
+This single-client in-process probe excludes TCP transport, concurrent load
+and production data; it demonstrates that the shared PostgreSQL/API path can
+serve both maritime and aviation reference sources. The snapshot IDs, hashes,
+projection times and individual route measurements are in
+`benchmarks/evaluations/reports/vehicle-reference-global-staging-postgres-v1.json`.
+
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces
