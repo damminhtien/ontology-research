@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from typing import Any
@@ -47,7 +47,8 @@ class MemoryReferenceReadModel:
         """Initialize the current source-scoped read projection."""
         self._snapshots_by_source: dict[str, ReferenceSnapshot] = {}
         for snapshot in snapshots:
-            self.replace_snapshot(snapshot)
+            self._snapshots_by_source[snapshot.info.source_id] = snapshot
+        self._rebuild_indexes()
 
     @contextmanager
     def query_timeout(self, timeout_ms: int) -> Iterator[None]:
@@ -58,24 +59,104 @@ class MemoryReferenceReadModel:
     def replace_snapshot(self, snapshot: ReferenceSnapshot) -> None:
         """Atomically expose one verified latest snapshot for its source."""
         self._snapshots_by_source[snapshot.info.source_id] = snapshot
+        self._rebuild_indexes()
+
+    def _rebuild_indexes(self) -> None:
+        """Build immutable query indexes once per snapshot replacement."""
+        snapshots = tuple(
+            self._snapshots_by_source[key] for key in sorted(self._snapshots_by_source)
+        )
+        concepts = [concept for snapshot in snapshots for concept in snapshot.concepts]
+        concepts.sort(key=lambda row: (row.scheme_id, row.code, row.source_id))
+        concepts_by_scheme: dict[str, list[ReferenceConcept]] = defaultdict(list)
+        concepts_by_code: dict[str, list[ReferenceConcept]] = defaultdict(list)
+        concepts_by_scheme_code: dict[tuple[str, str], list[ReferenceConcept]] = defaultdict(list)
+        for concept in concepts:
+            concepts_by_scheme[concept.scheme_id].append(concept)
+            concepts_by_code[concept.code].append(concept)
+            concepts_by_scheme_code[(concept.scheme_id, concept.code)].append(concept)
+
+        entities_by_id: dict[str, list[ReferenceEntity]] = defaultdict(list)
+        models_by_id: dict[str, list[ReferenceEntity]] = defaultdict(list)
+        entities_by_identifier: dict[tuple[str, str], list[ReferenceEntity]] = defaultdict(list)
+        variant_ids_by_target: dict[str, set[str]] = defaultdict(set)
+        assertions_by_subject: dict[str, list[ReferenceAssertion]] = defaultdict(list)
+        assertions = [assertion for snapshot in snapshots for assertion in snapshot.assertions]
+
+        for snapshot in snapshots:
+            for entity in snapshot.entities:
+                entity_id = reference_entity_iri(entity)
+                entities_by_id[entity_id].append(entity)
+                if entity.entity_kind == "vehicle_model":
+                    models_by_id[entity_id].append(entity)
+                    for relation in entity.relations:
+                        if relation.predicate_iri == VEHICLE_VARIANT_OF:
+                            variant_ids_by_target[
+                                _relation_target_iri(entity, relation.target_id)
+                            ].add(entity_id)
+                for identifier in entity.external_ids:
+                    entities_by_identifier[(identifier.scheme_id, identifier.identifier)].append(
+                        entity
+                    )
+
+        for assertion in assertions:
+            assertions_by_subject[assertion.subject].append(assertion)
+            if (
+                assertion.predicate == VEHICLE_VARIANT_OF
+                and assertion.object_kind == "entity"
+                and assertion.object_id
+            ):
+                variant_ids_by_target[assertion.object_id].add(assertion.subject)
+
+        crosswalks = sorted(
+            self._build_crosswalks(assertions),
+            key=lambda row: (row.get("match_status", ""), row["crosswalk_id"]),
+        )
+        crosswalks_by_source: dict[str, list[dict]] = defaultdict(list)
+        crosswalks_by_target: dict[str, list[dict]] = defaultdict(list)
+        crosswalks_by_status: dict[str, list[dict]] = defaultdict(list)
+        for crosswalk in crosswalks:
+            source_identifier = crosswalk.get("source_identifier")
+            target_entity = crosswalk.get("target_entity")
+            status = crosswalk.get("match_status")
+            if isinstance(source_identifier, str):
+                crosswalks_by_source[source_identifier].append(crosswalk)
+            if isinstance(target_entity, str):
+                crosswalks_by_target[target_entity].append(crosswalk)
+            if isinstance(status, str):
+                crosswalks_by_status[status].append(crosswalk)
+
+        self._concepts = tuple(concepts)
+        self._concepts_by_scheme = concepts_by_scheme
+        self._concepts_by_code = concepts_by_code
+        self._concepts_by_scheme_code = concepts_by_scheme_code
+        self._entities_by_id_index = entities_by_id
+        self._models_by_id_index = models_by_id
+        self._entities_by_identifier = entities_by_identifier
+        self._variant_ids_by_target = variant_ids_by_target
+        self._assertions_by_subject = assertions_by_subject
+        self._crosswalk_rows = crosswalks
+        self._crosswalks_by_source = crosswalks_by_source
+        self._crosswalks_by_target = crosswalks_by_target
+        self._crosswalks_by_status = crosswalks_by_status
 
     def vehicle_types_page(
         self, *, scheme_id: str | None, code: str | None, limit: int, offset: int
     ) -> QueryPage[dict]:
         """Filter taxonomy concepts by exact scheme and code."""
-        concepts = [
-            _concept_payload(concept)
-            for snapshot in self._current_snapshots()
-            for concept in snapshot.concepts
-            if (scheme_id is None or concept.scheme_id == scheme_id)
-            and (code is None or concept.code == code)
-        ]
-        concepts.sort(key=lambda row: (row["scheme_id"], row["code"], row["source_id"]))
-        return _page(concepts, limit, offset)
+        if scheme_id is not None and code is not None:
+            matches = self._concepts_by_scheme_code.get((scheme_id, code), ())
+        elif scheme_id is not None:
+            matches = self._concepts_by_scheme.get(scheme_id, ())
+        elif code is not None:
+            matches = self._concepts_by_code.get(code, ())
+        else:
+            matches = self._concepts
+        return _page(matches, limit, offset, render=_concept_payload)
 
     def vehicle_model(self, model_id: str) -> dict | None:
         """Find one model and merge its source-backed names and relations."""
-        models = self._models_by_id().get(model_id, ())
+        models = self._models_by_id_index.get(model_id, ())
         if not models:
             return None
         return _combine_models(model_id, models)
@@ -84,54 +165,48 @@ class MemoryReferenceReadModel:
         self, model_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
         """Find models linked by an explicit vehicle variant predicate."""
-        models = self._all_models()
-        variant_ids: set[str] = set()
-        models_by_id = self._models_by_id()
-        for model in models:
-            for relation in model.relations:
-                target_id = _relation_target_iri(model, relation.target_id)
-                if relation.predicate_iri == VEHICLE_VARIANT_OF and target_id == model_id:
-                    variant_ids.add(reference_entity_iri(model))
-        for assertion in self._all_assertions():
-            if (
-                assertion.predicate == VEHICLE_VARIANT_OF
-                and assertion.object_kind == "entity"
-                and assertion.object_id == model_id
-            ):
-                variant_ids.add(assertion.subject)
-        variants = [
-            _combine_models(entity_id, models_by_id[entity_id])
-            for entity_id in sorted(variant_ids)
-            if entity_id in models_by_id
-        ]
-        return _page(variants, limit, offset)
+        variant_ids = tuple(
+            entity_id
+            for entity_id in sorted(self._variant_ids_by_target.get(model_id, set()))
+            if entity_id in self._models_by_id_index
+        )
+        return _page(
+            variant_ids,
+            limit,
+            offset,
+            render=lambda entity_id: _combine_models(
+                entity_id, self._models_by_id_index[entity_id]
+            ),
+        )
 
     def vehicle_reference_specifications_page(
         self, entity_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
         """Return assertions attached to a reference entity or its specification nodes."""
         linked_subjects = {entity_id}
-        for entity in self._all_entities_by_id().get(entity_id, ()):
+        for entity in self._entities_by_id_index.get(entity_id, ()):
             for relation in entity.relations:
                 target_id = _relation_target_iri(entity, relation.target_id)
                 if relation.predicate_iri == VEHICLE_HAS_SPECIFICATION:
                     linked_subjects.add(target_id)
-        for assertion in self._all_assertions():
+        for assertion in self._assertions_by_subject.get(entity_id, ()):
             if (
-                assertion.subject == entity_id
-                and assertion.predicate == VEHICLE_HAS_SPECIFICATION
+                assertion.predicate == VEHICLE_HAS_SPECIFICATION
                 and assertion.object_kind == "entity"
                 and assertion.object_id
             ):
                 linked_subjects.add(assertion.object_id)
-        assertions = [
-            _assertion_payload(assertion)
-            for assertion in self._all_assertions()
-            if assertion.subject in linked_subjects
-            and assertion.predicate != VEHICLE_HAS_SPECIFICATION
-        ]
-        assertions.sort(key=lambda row: (row["subject"], row["predicate_iri"], row["source_id"]))
-        return _page(assertions, limit, offset)
+        matching_assertions = []
+        for subject in linked_subjects:
+            matching_assertions.extend(
+                assertion
+                for assertion in self._assertions_by_subject.get(subject, ())
+                if assertion.predicate != VEHICLE_HAS_SPECIFICATION
+            )
+        matching_assertions.sort(
+            key=lambda row: (row.subject, row.predicate, row.source_id, row.source_record_key)
+        )
+        return _page(matching_assertions, limit, offset, render=_assertion_payload)
 
     def vehicle_model_specifications_page(
         self, model_id: str, *, limit: int, offset: int
@@ -143,25 +218,19 @@ class MemoryReferenceReadModel:
         """Return exact concept, entity and related crosswalk records."""
         concepts = [
             _concept_payload(concept)
-            for snapshot in self._current_snapshots()
-            for concept in snapshot.concepts
-            if concept.scheme_id == scheme_id and concept.code == code
+            for concept in self._concepts_by_scheme_code.get((scheme_id, code), ())
         ]
         entities = [
             _entity_payload(entity)
-            for entity in self._all_entities()
-            if any(
-                identifier.scheme_id == scheme_id and identifier.identifier == code
-                for identifier in entity.external_ids
-            )
+            for entity in self._entities_by_identifier.get((scheme_id, code), ())
         ]
         concepts.sort(key=lambda row: (row["source_id"], row["source_record_key"]))
         entities.sort(key=lambda row: (row["entity_id"], row["source_id"]))
         concept_ids = {concept["concept_id"] for concept in concepts}
         crosswalks = [
             crosswalk
-            for crosswalk in self._crosswalks()
-            if crosswalk.get("source_identifier") in concept_ids
+            for concept_id in sorted(concept_ids)
+            for crosswalk in self._crosswalks_by_source.get(concept_id, ())
         ]
         return {
             "scheme_id": scheme_id,
@@ -175,70 +244,41 @@ class MemoryReferenceReadModel:
         self, model_id: str, *, limit: int, offset: int
     ) -> QueryPage[dict]:
         """Return entity, assertion and candidate-crosswalk provenance."""
-        evidence: list[dict] = []
-        for model in self._models_by_id().get(model_id, ()):
-            evidence.append({"record_type": "entity", "record": _entity_payload(model)})
-        for assertion in self._all_assertions():
-            if assertion.subject == model_id:
-                evidence.append(
-                    {"record_type": "assertion", "record": _assertion_payload(assertion)}
-                )
-        for crosswalk in self._crosswalks():
-            if crosswalk.get("target_entity") == model_id:
-                evidence.append({"record_type": "crosswalk", "record": crosswalk})
-        evidence.sort(
-            key=lambda item: (
-                item["record_type"],
-                item["record"].get("source_record_key", item["record"].get("subject", "")),
-            )
-        )
-        return _page(evidence, limit, offset)
+        evidence: list[tuple[str, str, object]] = []
+        for model in self._models_by_id_index.get(model_id, ()):
+            evidence.append(("entity", model.source_record_key, model))
+        for assertion in self._assertions_by_subject.get(model_id, ()):
+            evidence.append(("assertion", assertion.source_record_key, assertion))
+        for crosswalk in self._crosswalks_by_target.get(model_id, ()):
+            evidence.append(("crosswalk", "", crosswalk))
+        evidence.sort(key=lambda item: (item[0], item[1]))
+
+        def render_evidence(item: tuple[str, str, object]) -> dict:
+            record_type, _key, record = item
+            if record_type == "entity":
+                payload = _entity_payload(record)
+            elif record_type == "assertion":
+                payload = _assertion_payload(record)
+            else:
+                payload = record
+            return {"record_type": record_type, "record": payload}
+
+        return _page(evidence, limit, offset, render=render_evidence)
 
     def vehicle_crosswalks_page(
         self, *, status: str | None, limit: int, offset: int
     ) -> QueryPage[dict]:
         """List crosswalk groups with an optional exact status filter."""
-        crosswalks = [
-            crosswalk
-            for crosswalk in self._crosswalks()
-            if status is None or crosswalk.get("match_status") == status
-        ]
-        crosswalks.sort(key=lambda row: (row.get("match_status", ""), row["crosswalk_id"]))
+        crosswalks = (
+            self._crosswalk_rows if status is None else self._crosswalks_by_status.get(status, ())
+        )
         return _page(crosswalks, limit, offset)
 
-    def _current_snapshots(self) -> tuple[ReferenceSnapshot, ...]:
-        return tuple(self._snapshots_by_source[key] for key in sorted(self._snapshots_by_source))
-
-    def _all_entities(self) -> tuple[ReferenceEntity, ...]:
-        return tuple(
-            entity for snapshot in self._current_snapshots() for entity in snapshot.entities
-        )
-
-    def _all_models(self) -> tuple[ReferenceEntity, ...]:
-        return tuple(
-            entity for entity in self._all_entities() if entity.entity_kind == "vehicle_model"
-        )
-
-    def _all_assertions(self) -> tuple[ReferenceAssertion, ...]:
-        return tuple(
-            assertion for snapshot in self._current_snapshots() for assertion in snapshot.assertions
-        )
-
-    def _all_entities_by_id(self) -> dict[str, list[ReferenceEntity]]:
-        result: dict[str, list[ReferenceEntity]] = defaultdict(list)
-        for entity in self._all_entities():
-            result[reference_entity_iri(entity)].append(entity)
-        return result
-
-    def _models_by_id(self) -> dict[str, list[ReferenceEntity]]:
-        result: dict[str, list[ReferenceEntity]] = defaultdict(list)
-        for model in self._all_models():
-            result[reference_entity_iri(model)].append(model)
-        return result
-
-    def _crosswalks(self) -> tuple[dict, ...]:
+    @staticmethod
+    def _build_crosswalks(assertions: Iterable[ReferenceAssertion]) -> tuple[dict, ...]:
+        """Group crosswalk assertions once when a snapshot is replaced."""
         groups: dict[str, list[ReferenceAssertion]] = defaultdict(list)
-        for assertion in self._all_assertions():
+        for assertion in assertions:
             groups[assertion.subject].append(assertion)
         results = []
         for subject, assertions in sorted(groups.items()):
@@ -375,8 +415,15 @@ def _relation_target_iri(entity: ReferenceEntity, target_id: str) -> str:
     return target_id
 
 
-def _page(items: list[dict], limit: int, offset: int) -> QueryPage[dict]:
-    page_items = tuple(items[offset : offset + limit])
+def _page[T](
+    items: Sequence[T],
+    limit: int,
+    offset: int,
+    *,
+    render: Callable[[T], dict] | None = None,
+) -> QueryPage[dict]:
+    selected = items[offset : offset + limit]
+    page_items = tuple(render(item) if render is not None else item for item in selected)
     return QueryPage(
         items=page_items,
         total=len(items),

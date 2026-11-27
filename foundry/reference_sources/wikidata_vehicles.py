@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -21,13 +21,15 @@ from foundry.reference import (
     WIKIDATA_LICENSE_ID,
     WIKIDATA_LICENSE_URL,
     WIKIDATA_SOURCE_ID,
+    ReferenceAssertion,
     ReferenceConcept,
     ReferenceEntity,
     ReferenceError,
     ReferenceIdentifier,
     ReferenceLabel,
     ReferenceRelation,
-    read_reference_snapshot,
+    iter_reference_snapshot_records,
+    read_reference_manifest,
 )
 from foundry.reference_sources.raw import (
     RAW_REFERENCE_MANIFEST_VERSION,
@@ -42,6 +44,9 @@ WIKIDATA_CONTENT_TYPE = "application/json"
 # WDQS currently returns 429 to this client when queries are closer than a minute.
 WIKIDATA_MIN_REQUEST_INTERVAL_SECONDS = 60.0
 MAX_RETRY_AFTER_SECONDS = 300.0
+MAX_WIKIDATA_PAGE_BYTES = 32 * 1024 * 1024
+MAX_WIKIDATA_PAGE_SIZE = 500
+MAX_WIKIDATA_RECORDS_PER_KIND = 10_000
 SHIP_TYPE_QID = "Q2235308"
 SHIP_CLASS_QID = "Q559026"
 AIRCRAFT_FAMILY_QID = "Q15056993"
@@ -112,7 +117,7 @@ def _http_get_bytes(url: str, timeout: float) -> bytes:
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            content = response.read()
+            content = response.read(MAX_WIKIDATA_PAGE_BYTES + 1)
     except urllib.error.HTTPError as exc:
         retry_after = None
         header = exc.headers.get("Retry-After") if exc.headers else None
@@ -146,6 +151,10 @@ def _http_get_bytes(url: str, timeout: float) -> bytes:
         raise WikidataVehicleError(f"Wikidata endpoint is unreachable: {exc}") from exc
     if not content:
         raise WikidataVehicleError("Wikidata endpoint returned an empty payload")
+    if len(content) > MAX_WIKIDATA_PAGE_BYTES:
+        raise WikidataVehicleError(
+            f"Wikidata page exceeds the {MAX_WIKIDATA_PAGE_BYTES}-byte limit"
+        )
     return content
 
 
@@ -197,8 +206,8 @@ def build_vehicle_query(kind: str, *, cursor: str, limit: int) -> str:
         raise ValueError(f"unsupported vehicle taxonomy kind {kind!r}")
     if cursor and not _QID.fullmatch(cursor):
         raise ValueError("cursor must be a Wikidata QID or empty")
-    if isinstance(limit, bool) or limit < 1:
-        raise ValueError("limit must be a positive integer")
+    if isinstance(limit, bool) or not 1 <= limit <= MAX_WIKIDATA_PAGE_SIZE:
+        raise ValueError(f"limit must be between 1 and {MAX_WIKIDATA_PAGE_SIZE} records")
     class_qid = class_qids[kind]
     cursor_filter = f'FILTER(?qid > "{cursor}")' if cursor else ""
     return f"""
@@ -248,6 +257,10 @@ def _qid_from_binding(binding: object, key: str) -> str | None:
 
 def parse_vehicle_page(content: bytes) -> tuple[_VehicleRow, ...]:
     """Parse and aggregate one SPARQL JSON page by item QID."""
+    if len(content) > MAX_WIKIDATA_PAGE_BYTES:
+        raise WikidataVehicleError(
+            f"Wikidata page exceeds the {MAX_WIKIDATA_PAGE_BYTES}-byte limit"
+        )
     try:
         data = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -306,10 +319,12 @@ def collect_wikidata_maritime_records(
     retrieved_at: str | None = None,
 ) -> tuple[tuple[ReferenceConcept | ReferenceEntity, ...], tuple[RawSnapshotInfo, ...]]:
     """Fetch bounded ship types/classes and archive every raw response page."""
-    if isinstance(page_size, bool) or page_size < 1:
-        raise ValueError("page_size must be a positive integer")
-    if isinstance(max_records, bool) or max_records < 1:
-        raise ValueError("max_records must be a positive integer")
+    if isinstance(page_size, bool) or not 1 <= page_size <= MAX_WIKIDATA_PAGE_SIZE:
+        raise ValueError(f"page_size must be between 1 and {MAX_WIKIDATA_PAGE_SIZE}")
+    if isinstance(max_records, bool) or not 1 <= max_records <= MAX_WIKIDATA_RECORDS_PER_KIND:
+        raise ValueError(
+            f"max_records must be between 1 and {MAX_WIKIDATA_RECORDS_PER_KIND} per kind"
+        )
     retrieval_time = retrieved_at or datetime.now(UTC).isoformat()
     all_rows: dict[str, dict[str, _VehicleRow]] = {"ship_type": {}, "ship_class": {}}
     raw_infos: list[RawSnapshotInfo] = []
@@ -369,10 +384,12 @@ def collect_wikidata_aviation_records(
     retrieved_at: str | None = None,
 ) -> tuple[tuple[ReferenceEntity, ...], tuple[RawSnapshotInfo, ...]]:
     """Fetch bounded aircraft families/models and archive raw SPARQL pages."""
-    if isinstance(page_size, bool) or page_size < 1:
-        raise ValueError("page_size must be a positive integer")
-    if isinstance(max_records, bool) or max_records < 1:
-        raise ValueError("max_records must be a positive integer")
+    if isinstance(page_size, bool) or not 1 <= page_size <= MAX_WIKIDATA_PAGE_SIZE:
+        raise ValueError(f"page_size must be between 1 and {MAX_WIKIDATA_PAGE_SIZE}")
+    if isinstance(max_records, bool) or not 1 <= max_records <= MAX_WIKIDATA_RECORDS_PER_KIND:
+        raise ValueError(
+            f"max_records must be between 1 and {MAX_WIKIDATA_RECORDS_PER_KIND} per kind"
+        )
     retrieval_time = retrieved_at or datetime.now(UTC).isoformat()
     all_rows: dict[str, dict[str, _VehicleRow]] = {
         "aircraft_family": {},
@@ -801,41 +818,77 @@ def _read_wikidata_page_batch(
             if row.qid in rows:
                 raise WikidataVehicleError(f"archived {kind} pages contain duplicate QIDs")
             rows[row.qid] = row
+        if len(rows) > MAX_WIKIDATA_RECORDS_PER_KIND:
+            raise WikidataVehicleError(
+                f"archived {kind} batch exceeds the {MAX_WIKIDATA_RECORDS_PER_KIND}-record limit"
+            )
         if page:
             previous_cursor = page[-1].qid
     return rows
 
 
 def merge_wikidata_records_with_latest_snapshot(
-    *, root: Path, records: tuple[ReferenceConcept | ReferenceEntity, ...]
-) -> tuple[ReferenceConcept | ReferenceEntity, ...]:
-    """Merge an archived partial refresh without dropping other taxonomy rows."""
-    if not records:
+    *, root: Path, records: Iterable[ReferenceConcept | ReferenceEntity]
+) -> Iterator[ReferenceConcept | ReferenceEntity | ReferenceAssertion]:
+    """Stream a partial refresh over the latest snapshot without loading it all."""
+    updates: dict[tuple[type, str], ReferenceConcept | ReferenceEntity] = {}
+    for record in records:
+        key = (type(record), record.source_record_key)
+        previous_update = updates.get(key)
+        if previous_update is not None and previous_update != record:
+            raise WikidataVehicleError(
+                "Wikidata update has conflicting rows for source_record_key "
+                f"{record.source_record_key!r}"
+            )
+        updates[key] = record
+    if not updates:
         raise WikidataVehicleError("cannot merge an empty Wikidata reference update")
     metadata = {
         (record.source_id, record.source_version, record.license_id, record.license_url)
-        for record in records
+        for record in updates.values()
     }
     if len(metadata) != 1:
         raise WikidataVehicleError("Wikidata update contains mixed source metadata")
     source_id, source_version, license_id, license_url = next(iter(metadata))
-    merged = {record.source_record_key: record for record in records}
     try:
-        previous = read_reference_snapshot(root, source_id)
+        manifest = read_reference_manifest(root, source_id)
     except ReferenceError as exc:
         if "no reference manifest for source" not in str(exc):
             raise
-    else:
-        info = previous.info
-        if (info.source_version, info.license_id, info.license_url) != (
-            source_version,
-            license_id,
-            license_url,
-        ):
-            raise WikidataVehicleError(
-                "partial Wikidata refresh cannot merge across source version or license changes"
+        return iter(
+            sorted(
+                updates.values(),
+                key=lambda record: (type(record).__name__, record.source_record_key),
             )
-        existing_records = (*previous.concepts, *previous.entities, *previous.assertions)
-        merged = {record.source_record_key: record for record in existing_records}
-        merged.update({record.source_record_key: record for record in records})
-    return tuple(merged[key] for key in sorted(merged))
+        )
+
+    wanted = manifest.get("latest")
+    entry = next(
+        (
+            snapshot
+            for snapshot in manifest["snapshots"]
+            if isinstance(snapshot, dict) and snapshot.get("id") == wanted
+        ),
+        None,
+    )
+    if entry is None:
+        raise WikidataVehicleError("latest Wikidata snapshot is not registered in its manifest")
+    if (
+        entry.get("source_version"),
+        entry.get("license_id"),
+        entry.get("license_url"),
+    ) != (source_version, license_id, license_url):
+        raise WikidataVehicleError(
+            "partial Wikidata refresh cannot merge across source version or license changes"
+        )
+
+    def merged_records() -> Iterator[ReferenceConcept | ReferenceEntity | ReferenceAssertion]:
+        for previous in iter_reference_snapshot_records(root, source_id, str(wanted)):
+            replacement = updates.pop((type(previous), previous.source_record_key), None)
+            yield replacement if replacement is not None else previous
+        yield from sorted(
+            updates.values(),
+            key=lambda record: (type(record).__name__, record.source_record_key),
+        )
+
+    return merged_records()

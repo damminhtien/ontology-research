@@ -47,7 +47,6 @@ from foundry.reference_contracts import (
     ReferenceQualifier,
     ReferenceRelation,
     arrow_schemas,
-    snapshot_fingerprint,
 )
 from foundry.versioning import contract_version
 
@@ -755,10 +754,21 @@ def read_reference_manifest(root: Path, source_id: str) -> dict[str, object]:
     return manifest
 
 
-def read_reference_snapshot(
-    root: Path, source_id: str, snapshot_id: str | None = None
-) -> ReferenceSnapshot:
-    """Read and integrity-check one normalized v2 reference snapshot."""
+def iter_reference_snapshot_records(
+    root: Path,
+    source_id: str,
+    snapshot_id: str | None = None,
+    *,
+    batch_size: int = 1_000,
+) -> Iterator[ReferenceConcept | ReferenceEntity | ReferenceAssertion]:
+    """Stream and integrity-check a normalized snapshot in bounded batches.
+
+    The content hash is verified when the iterator is fully consumed. Callers
+    that need verified data must not stop iteration early.
+    """
+    if isinstance(batch_size, bool) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
+
     normalized_source = normalize_source_id(source_id)
     manifest = read_reference_manifest(root, normalized_source)
     wanted = snapshot_id or manifest.get("latest")
@@ -778,64 +788,121 @@ def read_reference_snapshot(
     import pyarrow.parquet as pq
 
     schemas = arrow_schemas(REFERENCE_SCHEMA_VERSION)
-    groups: dict[str, list[ReferenceConcept | ReferenceEntity | ReferenceAssertion]] = {}
-    for name, schema in schemas.items():
-        path = _registered_path(root, str(entry["paths"].get(name, "")))
+    paths = {name: _registered_path(root, str(entry["paths"].get(name, ""))) for name in schemas}
+    parquet_files = {}
+    for name in ("assertions", "concepts", "entities"):
+        path = paths[name]
         try:
-            table = pq.read_table(path)
+            parquet_file = pq.ParquetFile(path)
         except FileNotFoundError as exc:
             raise ReferenceError(f"snapshot file missing: {path}") from exc
-        if not table.schema.remove_metadata().equals(schema.remove_metadata()):
+        if not parquet_file.schema_arrow.remove_metadata().equals(schemas[name].remove_metadata()):
             raise ReferenceError(f"snapshot schema mismatch: {path}")
         expected_rows = int(entry["rows"].get(name, -1))
-        if table.num_rows != expected_rows:
+        if parquet_file.metadata.num_rows != expected_rows:
             raise ReferenceError(f"snapshot row count does not match manifest: {path}")
-        rows = table.to_pylist()
-        if name == "concepts":
-            groups[name] = [
-                ReferenceConcept(
-                    **{
-                        **row,
-                        "labels": tuple(ReferenceLabel(**label) for label in (row["labels"] or [])),
-                        "broader_ids": tuple(row["broader_ids"] or ()),
-                    }
-                )
-                for row in rows
-            ]
-        elif name == "entities":
-            groups[name] = [
-                ReferenceEntity(
-                    **{
-                        **row,
-                        "external_ids": tuple(
-                            ReferenceIdentifier(**identifier)
-                            for identifier in (row["external_ids"] or [])
-                        ),
-                        "names": tuple(ReferenceLabel(**label) for label in (row["names"] or [])),
-                        "relations": tuple(
-                            ReferenceRelation(**relation) for relation in (row["relations"] or [])
-                        ),
-                    }
-                )
-                for row in rows
-            ]
-        else:
-            groups[name] = [
-                ReferenceAssertion(
-                    **{
-                        **row,
-                        "qualifiers": tuple(
-                            ReferenceQualifier(**qualifier)
-                            for qualifier in (row["qualifiers"] or [])
-                        ),
-                    }
-                )
-                for row in rows
-            ]
+        parquet_files[name] = parquet_file
 
-    fingerprint = snapshot_fingerprint(groups)
-    if fingerprint != entry.get("content_sha256"):
+    digest = hashlib.sha256()
+    digest.update(b"{")
+    for group_index, name in enumerate(("assertions", "concepts", "entities")):
+        if group_index:
+            digest.update(b",")
+        digest.update(json.dumps(name).encode("utf-8"))
+        digest.update(b":[")
+        first = True
+        previous_key: str | None = None
+        for batch in parquet_files[name].iter_batches(batch_size=batch_size):
+            for row in batch.to_pylist():
+                record = _reference_record_from_row(name, row)
+                if previous_key is not None and record.source_record_key <= previous_key:
+                    raise ReferenceError(
+                        f"snapshot rows are not sorted by source record key: {paths[name]}"
+                    )
+                previous_key = record.source_record_key
+                payload = json.dumps(
+                    asdict(record), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")
+                if not first:
+                    digest.update(b",")
+                digest.update(payload)
+                first = False
+                yield record
+        digest.update(b"]")
+    digest.update(b"}")
+    if digest.hexdigest() != entry.get("content_sha256"):
         raise ReferenceError(f"snapshot content hash does not match manifest: {wanted}")
+
+
+def _reference_record_from_row(
+    group: str, row: dict[str, object]
+) -> ReferenceConcept | ReferenceEntity | ReferenceAssertion:
+    """Convert one Parquet row to its validated typed contract."""
+    if group == "concepts":
+        return ReferenceConcept(
+            **{
+                **row,
+                "labels": tuple(ReferenceLabel(**label) for label in (row["labels"] or [])),
+                "broader_ids": tuple(row["broader_ids"] or ()),
+            }
+        )
+    if group == "entities":
+        return ReferenceEntity(
+            **{
+                **row,
+                "external_ids": tuple(
+                    ReferenceIdentifier(**identifier) for identifier in (row["external_ids"] or [])
+                ),
+                "names": tuple(ReferenceLabel(**label) for label in (row["names"] or [])),
+                "relations": tuple(
+                    ReferenceRelation(**relation) for relation in (row["relations"] or [])
+                ),
+            }
+        )
+    if group == "assertions":
+        return ReferenceAssertion(
+            **{
+                **row,
+                "qualifiers": tuple(
+                    ReferenceQualifier(**qualifier) for qualifier in (row["qualifiers"] or [])
+                ),
+            }
+        )
+    raise ReferenceError(f"unsupported reference snapshot group: {group}")
+
+
+def read_reference_snapshot(
+    root: Path, source_id: str, snapshot_id: str | None = None
+) -> ReferenceSnapshot:
+    """Read and integrity-check one normalized v2 reference snapshot in memory."""
+    normalized_source = normalize_source_id(source_id)
+    manifest = read_reference_manifest(root, normalized_source)
+    wanted = snapshot_id or manifest.get("latest")
+    entry = next(
+        (
+            snapshot
+            for snapshot in manifest["snapshots"]
+            if isinstance(snapshot, dict) and snapshot.get("id") == wanted
+        ),
+        None,
+    )
+    if entry is None:
+        raise ReferenceError(
+            f"snapshot {wanted!r} is not registered for source {normalized_source}"
+        )
+
+    groups: dict[str, list[ReferenceConcept | ReferenceEntity | ReferenceAssertion]] = {
+        "concepts": [],
+        "entities": [],
+        "assertions": [],
+    }
+    for record in iter_reference_snapshot_records(root, normalized_source, str(wanted)):
+        if isinstance(record, ReferenceConcept):
+            groups["concepts"].append(record)
+        elif isinstance(record, ReferenceEntity):
+            groups["entities"].append(record)
+        else:
+            groups["assertions"].append(record)
     info = _snapshot_info(entry)
     return ReferenceSnapshot(
         info=info,

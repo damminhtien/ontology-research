@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from foundry.provenance import normalize_source_id, stable_source_record_key
 from foundry.query_service import QueryService
 from foundry.readmodel import ReadModel
@@ -182,6 +184,25 @@ def test_reference_queries_preserve_scheme_model_variant_spec_and_crosswalk(tmp_
     assert identifier["crosswalks"][0]["match_status"] == "candidate"
     assert any(item["record_type"] == "crosswalk" for item in evidence.items)
     assert crosswalks.total == 1
+
+
+def test_memory_reference_queries_reuse_prebuilt_indexes(tmp_path: Path, monkeypatch):
+    query = _fixture_query_service(tmp_path)
+    adapter = query._reference_adapter
+    assert isinstance(adapter, MemoryReferenceReadModel)
+    model_index = adapter._models_by_id_index
+    concept_index = adapter._concepts_by_scheme_code
+
+    def fail_rebuild():
+        pytest.fail("a read query rebuilt the snapshot indexes")
+
+    monkeypatch.setattr(adapter, "_rebuild_indexes", fail_rebuild)
+
+    assert query.vehicle_model("Q100") is not None
+    assert query.vehicle_types(scheme_id=ICAO_SCHEME, code="A320").total == 1
+    assert query.vehicle_crosswalks(status="candidate").total == 1
+    assert adapter._models_by_id_index is model_index
+    assert adapter._concepts_by_scheme_code is concept_index
 
 
 def test_reference_queries_validate_exact_scheme_and_bounded_pages(tmp_path: Path):

@@ -16,6 +16,7 @@ from foundry.reference import (
     ReferenceLabel,
     ReferenceQualifier,
     ReferenceRelation,
+    iter_reference_snapshot_records,
     read_reference_manifest,
     read_reference_snapshot,
     write_reference_snapshot,
@@ -163,6 +164,38 @@ def test_normalized_snapshot_replay_checks_content_hash(tmp_path: Path):
 
     with pytest.raises(ReferenceError, match="content hash does not match"):
         read_reference_snapshot(tmp_path, SOURCE_ID, info.id)
+
+
+def test_reference_snapshot_iterator_reads_in_bounded_batches(tmp_path: Path, monkeypatch):
+    import pyarrow.parquet as pq
+
+    info = write_reference_snapshot([_entity(), _concept(), _assertion()], root=tmp_path)
+    original_parquet_file = pq.ParquetFile
+    observed_batch_sizes = []
+
+    class TrackingParquetFile:
+        def __init__(self, *args, **kwargs):
+            self._file = original_parquet_file(*args, **kwargs)
+            self.schema_arrow = self._file.schema_arrow
+            self.metadata = self._file.metadata
+
+        def iter_batches(self, *, batch_size):
+            observed_batch_sizes.append(batch_size)
+            yield from self._file.iter_batches(batch_size=batch_size)
+
+    monkeypatch.setattr(pq, "ParquetFile", TrackingParquetFile)
+    monkeypatch.setattr(
+        pq, "read_table", lambda *_args, **_kwargs: pytest.fail("read_table is unbounded")
+    )
+
+    records = tuple(iter_reference_snapshot_records(tmp_path, SOURCE_ID, info.id, batch_size=1))
+
+    assert {type(record) for record in records} == {
+        ReferenceConcept,
+        ReferenceEntity,
+        ReferenceAssertion,
+    }
+    assert observed_batch_sizes == [1, 1, 1]
 
 
 def test_exact_duplicate_rows_collapse_and_conflicts_fail(tmp_path: Path):

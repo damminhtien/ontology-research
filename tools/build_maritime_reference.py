@@ -19,7 +19,6 @@ if REPO_ROOT.as_posix() not in sys.path:
     sys.path.insert(0, REPO_ROOT.as_posix())
 
 from foundry.reference import (
-    ReferenceConcept,
     default_reference_root,
     write_reference_snapshot,
 )
@@ -35,6 +34,8 @@ from foundry.reference_sources.ais_types import (
 )
 from foundry.reference_sources.raw import write_raw_snapshot
 from foundry.reference_sources.wikidata_vehicles import (
+    MAX_WIKIDATA_PAGE_SIZE,
+    MAX_WIKIDATA_RECORDS_PER_KIND,
     collect_wikidata_maritime_records,
     load_wikidata_maritime_records_from_raw,
     merge_wikidata_records_with_latest_snapshot,
@@ -74,14 +75,15 @@ def main() -> int:
     )
     args = parser.parse_args()
     if (
-        args.page_size < 1
-        or args.max_records < 1
+        not 1 <= args.page_size <= MAX_WIKIDATA_PAGE_SIZE
+        or not 1 <= args.max_records <= MAX_WIKIDATA_RECORDS_PER_KIND
         or args.timeout <= 0
         or args.retries < 0
         or args.backoff_seconds < 0
     ):
         parser.error(
-            "page size, record limit, and timeout must be positive; retry values nonnegative"
+            f"page size must be 1..{MAX_WIKIDATA_PAGE_SIZE} and record limit 1.."
+            f"{MAX_WIKIDATA_RECORDS_PER_KIND}; timeout positive; retry values nonnegative"
         )
     if args.from_raw and args.source == "ais":
         parser.error("--from-raw requires --source wikidata or --source all")
@@ -138,8 +140,8 @@ def main() -> int:
         if records:
             records = merge_wikidata_records_with_latest_snapshot(root=root, records=records)
             snapshot = write_reference_snapshot(records, root=root)
-            concept_count = sum(isinstance(record, ReferenceConcept) for record in records)
-            entity_count = len(records) - concept_count
+            concept_count = snapshot.rows["concepts"]
+            entity_count = snapshot.rows["entities"]
             raw_status = (
                 (
                     "replayed partial archived pages and merged existing records"

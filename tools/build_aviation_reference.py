@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from foundry.reference_sources.icao_doc8643 import (
     load_latest_icao_doc8643_from_raw,
 )
 from foundry.reference_sources.wikidata_vehicles import (
+    MAX_WIKIDATA_PAGE_SIZE,
+    MAX_WIKIDATA_RECORDS_PER_KIND,
     WikidataVehicleError,
     collect_wikidata_aviation_records,
     load_wikidata_aviation_records_from_raw,
@@ -69,13 +72,16 @@ def main() -> int:
     )
     args = parser.parse_args()
     if (
-        args.page_size < 1
-        or args.max_records < 1
+        not 1 <= args.page_size <= MAX_WIKIDATA_PAGE_SIZE
+        or not 1 <= args.max_records <= MAX_WIKIDATA_RECORDS_PER_KIND
         or args.timeout <= 0
         or args.retries < 0
         or args.backoff_seconds < 0
     ):
-        parser.error("page size and record limit must be positive; retry values cannot be negative")
+        parser.error(
+            f"page size must be 1..{MAX_WIKIDATA_PAGE_SIZE} and record limit 1.."
+            f"{MAX_WIKIDATA_RECORDS_PER_KIND}; retry values cannot be negative"
+        )
     if args.from_raw and args.source == "icao":
         parser.error("--from-raw requires --source wikidata or --source all")
     if args.allow_partial_raw and not args.from_raw:
@@ -122,14 +128,23 @@ def main() -> int:
             raw_count = len(raw_infos)
             raw_label = f"archived pages={raw_count}"
         if records:
-            records = merge_wikidata_records_with_latest_snapshot(root=root, records=records)
-            snapshot = write_reference_snapshot(records, root=root)
+            merged_records = merge_wikidata_records_with_latest_snapshot(root=root, records=records)
+            entity_counts: Counter[str] = Counter()
+
+            def count_entities():
+                for record in merged_records:
+                    if isinstance(record, ReferenceEntity):
+                        entity_counts[record.entity_kind] += 1
+                    yield record
+
+            snapshot = write_reference_snapshot(count_entities(), root=root)
             counts = {
-                kind: sum(
-                    isinstance(record, ReferenceEntity) and record.entity_kind == kind
-                    for record in records
+                kind: entity_counts[kind]
+                for kind in (
+                    "vehicle_family",
+                    "vehicle_model",
+                    "manufacturer",
                 )
-                for kind in ("vehicle_family", "vehicle_model", "manufacturer")
             }
             print(
                 "Wikidata: "

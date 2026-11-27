@@ -33,6 +33,8 @@ from foundry.reference_sources.raw import (
     write_raw_snapshot,
 )
 from foundry.reference_sources.wikidata_vehicles import (
+    MAX_WIKIDATA_PAGE_SIZE,
+    MAX_WIKIDATA_RECORDS_PER_KIND,
     WIKIDATA_SOURCE_VERSION,
     WikidataVehicleError,
     _get_with_retry,
@@ -42,6 +44,7 @@ from foundry.reference_sources.wikidata_vehicles import (
     collect_wikidata_maritime_records,
     load_wikidata_maritime_records_from_raw,
     merge_wikidata_records_with_latest_snapshot,
+    parse_vehicle_page,
 )
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -252,6 +255,24 @@ def test_wikidata_query_uses_source_kind_and_validated_cursor() -> None:
     assert "manufacturerLabelEn" in query
     with pytest.raises(ValueError, match="cursor"):
         build_vehicle_query("ship_class", cursor='Q1") } UNION { ?s ?p ?o', limit=25)
+
+
+def test_wikidata_page_and_record_limits_bound_refresh_memory(tmp_path: Path, monkeypatch):
+    import foundry.reference_sources.wikidata_vehicles as wikidata
+
+    with pytest.raises(ValueError, match="page_size"):
+        collect_wikidata_maritime_records(root=tmp_path, page_size=MAX_WIKIDATA_PAGE_SIZE + 1)
+    with pytest.raises(ValueError, match="max_records"):
+        collect_wikidata_maritime_records(
+            root=tmp_path,
+            max_records=MAX_WIKIDATA_RECORDS_PER_KIND + 1,
+        )
+    with pytest.raises(ValueError, match="limit"):
+        build_vehicle_query("ship_class", cursor="", limit=MAX_WIKIDATA_PAGE_SIZE + 1)
+
+    monkeypatch.setattr(wikidata, "MAX_WIKIDATA_PAGE_BYTES", 8)
+    with pytest.raises(WikidataVehicleError, match="byte limit"):
+        parse_vehicle_page(b"x" * 9)
 
 
 def test_wikidata_request_pacer_spaces_queries_by_a_minute(monkeypatch) -> None:
