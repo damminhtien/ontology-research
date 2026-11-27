@@ -10,7 +10,7 @@
 <https://damminhtien.github.io/ontology-research/ontology/domain/aviation> a owl:Ontology ;
     dcterms:title "Domain Layer: Aviation vehicles"@en ;
     dcterms:description "Aviation vehicle classes and scheme identifiers built on the shared vehicle model."@en ;
-    dcterms:version "0.2.0" ;
+    dcterms:version "0.3.0" ;
     owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> ;
     vann:preferredNamespacePrefix "aviation" ;
     vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#" .
@@ -68,3 +68,69 @@ aviation:icaoWakeTurbulenceCategory a owl:DatatypeProperty ;
     rdfs:domain skos:Concept ;
     rdfs:range xsd:string ;
     rdfs:label "ICAO wake turbulence category"@en .
+
+aviation:faaAircraftTypeCodes a skos:ConceptScheme ;
+    skos:prefLabel "FAA aircraft type codes"@en ;
+    skos:definition "Aircraft type codes reported by the FAA ACFTREF make/model/series table."@en .
+
+aviation:faaMakeModelSeriesCodes a skos:ConceptScheme ;
+    skos:prefLabel "FAA make/model/series codes"@en ;
+    skos:definition "FAA source identifiers for aircraft make, model, and series records; a code does not identify an individual airframe."@en .
+
+aviation:faaEngineTypeCodes a skos:ConceptScheme ;
+    skos:prefLabel "FAA engine type codes"@en ;
+    skos:definition "Engine type codes reported by the FAA ACFTREF make/model/series table."@en .
+
+aviation:faaAircraftCategoryCodes a skos:ConceptScheme ;
+    skos:prefLabel "FAA aircraft category codes"@en ;
+    skos:definition "Aircraft category codes reported by the FAA ACFTREF make/model/series table."@en .
+
+aviation:faaBuilderCertificationCodes a skos:ConceptScheme ;
+    skos:prefLabel "FAA builder certification codes"@en ;
+    skos:definition "Builder certification indicator codes reported by FAA ACFTREF."@en .
+
+aviation:faaAircraftType a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range skos:Concept ;
+    rdfs:label "FAA aircraft type code"@en .
+
+aviation:faaEngineType a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range skos:Concept ;
+    rdfs:label "FAA engine type code"@en .
+
+aviation:faaAircraftCategory a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range skos:Concept ;
+    rdfs:label "FAA aircraft category code"@en .
+
+aviation:faaBuilderCertificationIndicator a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range skos:Concept ;
+    rdfs:label "FAA builder certification indicator"@en .
+
+aviation:faaEngineCount a owl:DatatypeProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range xsd:integer ;
+    rdfs:label "FAA reported engine count"@en .
+
+aviation:faaSeatCount a owl:DatatypeProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range xsd:integer ;
+    rdfs:label "FAA reported seat count"@en .
+
+aviation:faaWeightClass a owl:DatatypeProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range xsd:string ;
+    rdfs:label "FAA aircraft weight class"@en .
+
+aviation:faaReportedSpeed a owl:DatatypeProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "FAA reported speed"@en ;
+    rdfs:comment "Reported in international miles per hour; zero-filled unknown values are omitted."@en .
+
+aviation:faaTypeCertificateDataSheet a owl:DatatypeProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range xsd:string ;
+    rdfs:label "FAA type certificate data sheet identifier"@en .

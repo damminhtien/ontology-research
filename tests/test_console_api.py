@@ -36,7 +36,7 @@ class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
         classes = model["classes"]
-        assert len(classes) == 48
+        assert len(classes) == 49
         assert {
             "http://www.opengis.net/ont/geosparql#Feature",
             "http://www.opengis.net/ont/geosparql#Geometry",
@@ -44,6 +44,7 @@ class TestOntologyEndpoints:
             "http://www.w3.org/2004/02/skos/core#ConceptScheme",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Manufacturer",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleFamily",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#DesignClass",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification",
@@ -53,7 +54,7 @@ class TestOntologyEndpoints:
         } <= classes.keys()
         properties = model["properties"]
         property_iris = {prop["iri"] for prop in properties}
-        assert len(properties) == 117
+        assert len(properties) == 126
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
@@ -62,6 +63,17 @@ class TestOntologyEndpoints:
         assert {
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy",
+        } <= property_iris
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaAircraftType",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaEngineType",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaAircraftCategory",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaBuilderCertificationIndicator",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaEngineCount",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaSeatCount",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaWeightClass",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaReportedSpeed",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaTypeCertificateDataSheet",
         } <= property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode"

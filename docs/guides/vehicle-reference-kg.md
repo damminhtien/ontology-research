@@ -21,6 +21,11 @@ fetch individual vessels. To parse an already downloaded ITU document, pass
 `--ais-source-path /path/to/M.1371-6.docx`; the parser still records the
 canonical ITU source URL and exact bytes.
 
+Wikidata pages are limited to 500 taxonomy items and 32 MiB per response;
+`--max-records` is capped at 10,000 items per taxonomy. Normalized Parquet
+snapshots are staged and written in bounded batches, and snapshot replay checks
+the content hash while reading bounded batches.
+
 After fetching, rebuild the normalized snapshot from the newest complete raw
 Wikidata batch without network access with
 `.venv/bin/python tools/build_maritime_reference.py --source wikidata --from-raw`.
@@ -48,6 +53,9 @@ other. Explicit source removals still require review.
 | Wikidata ship type, Q2235308 | `ReferenceConcept` | Source-identified type concept; P279 parents become broader IDs |
 | Wikidata ship class, Q559026 | `ReferenceEntity(entity_kind="design_class")` | Design-class reference entity; P279 and P176 are preserved relations |
 | Wikidata manufacturer referenced by P176 | `ReferenceEntity(entity_kind="manufacturer")` | Manufacturer ID and labels when available |
+| FAA make/model/series code | `ReferenceConcept` plus model `ReferenceEntity` | FAA-scoped identifier eligible for candidate-only matching |
+| FAA aircraft, engine, category and certification codes | `ReferenceConcept` | Separate scheme-scoped codes; labels are not inferred |
+| FAA engine count, seats, weight class and speed | `ReferenceAssertion` | Typed source values with field locator and reported unit |
 
 Every row keeps a stable source record key, source version, retrieval time and
 license metadata. A code such as AIS `80` stays a classification concept. It
@@ -56,8 +64,10 @@ vessel. Crosswalk decisions require the Phase 5 matching policy and evidence.
 
 ## Raw snapshots and licensing
 
-Exact ITU DOCX and Wikidata SPARQL JSON response bytes are written to
-`<reference-root>/raw/sources/`. The versioned manifest records source URL,
+Exact ITU DOCX, Wikidata SPARQL JSON response, and FAA `ACFTREF.txt` bytes are
+written to `<reference-root>/raw/sources/`. For FAA ZIP input, the importer
+opens and archives only `ACFTREF.txt`; it never extracts other registry
+members. The versioned manifest records source URL,
 content type, source version, retrieval time, license fields and SHA-256.
 Repeated requests with the same bytes and request metadata are idempotent.
 `read_raw_snapshot()` verifies the stored hash before returning bytes.
@@ -116,9 +126,38 @@ archived export.
 An ICAO designator is a classification identifier, not an authoritative
 crosswalk to a specific Wikidata model or variant. The importer keeps the code
 and its ICAO properties source-scoped; Phase 5 owns any evidence-based model
-resolution. The [FAA aircraft registration download](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download)
-may later supply U.S. registrations and make/model records; it is a national
-registry rather than a global source.
+resolution.
+
+The [FAA releasable aircraft database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm)
+provides `ACFTREF.txt`, a U.S. make/model/series reference table. Import a local
+FAA ZIP or the extracted table:
+
+```bash
+make faa-reference FAA_REFERENCE_ARGS='--path /path/to/ReleasableAircraft.zip'
+make faa-reference FAA_REFERENCE_ARGS='--from-raw'
+```
+
+The default snapshot selects 500 model codes deterministically by SHA-256
+order while validating the complete table and collecting its source code
+schemes. `--max-models` can raise the sample to 5,000. The source version comes
+from the `ACFTREF.txt` date unless explicitly supplied. Each make/model/series
+code remains in its FAA identifier namespace and is also represented as a
+source concept so the existing review queue can compare FAA models with
+Wikidata models. Manufacturer entities use the FAA three-character
+manufacturer code; alternate names for a code are preserved as source labels.
+`TYPE-ACFT`, `TYPE-ENG`, `AC-CAT` and `BUILD-CERT-IND` remain separate code
+concepts. Engine and seat counts are integers; `AC-WEIGHT` stays a weight-class
+code; positive `SPEED` values carry the international mile-per-hour unit.
+Zero-filled count and speed values mean unavailable and are omitted. The type
+certificate holder field is not normalized.
+
+Only `ACFTREF.txt` is opened and its exact bytes are archived. The source license
+is recorded as `NOASSERTION`; the importer does not infer a redistribution
+right. The importer caps the bounded model sample at 5,000 records while still
+validating the complete source table and collecting its classification codes.
+This is not a completeness claim. FAA model matches to Wikidata remain
+candidate-only and require review. FAA registration, owner and dealer tables
+are not ingested.
 
 ## Candidate crosswalks
 
@@ -127,6 +166,15 @@ For aircraft designators to Wikidata model candidates, build a review queue:
 ```bash
 .venv/bin/python tools/build_reference_crosswalks.py \
   --source-id icao-doc8643 \
+  --target-id wikidata
+```
+
+For FAA make/model/series identifiers, select the corresponding source scheme:
+
+```bash
+.venv/bin/python tools/build_reference_crosswalks.py \
+  --source-id faa-aircraft-reference \
+  --scheme-id 'https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaMakeModelSeriesCodes' \
   --target-id wikidata
 ```
 

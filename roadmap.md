@@ -130,20 +130,29 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-25:** Giai đoạn 0–2 đã hoàn tất. Maritime và
+**Trạng thái ngày 2026-11-27:** Giai đoạn 0–2 đã hoàn tất. Maritime và
 aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đã
 được nạp từ ITU. Wikidata có 18 quantity statements thuộc 6 aircraft models
 và 3 quantity statements cho ship design class Q1061474; các claim được
-normalize cùng unit, statement locator và qualifiers. Ba source snapshots đã
-chiếu vào PostgreSQL tổng cộng 2.595 records; status hiện báo
-projection pending 0 và crosswalk stale 0. API exact lookup và specifications
-đã smoke-test; provenance được trả theo source-scope policy. Bước 5–6 có code
+normalize cùng unit, statement locator và qualifiers. Lần ghi nhận gần nhất
+(2026-11-25) cho biết ba source snapshots với 2.595 records đã chiếu vào
+PostgreSQL, pending 0 và crosswalk stale 0; PostgreSQL mặc định không phản hồi
+trong lần kiểm tra ngày 2026-11-27 nên trạng thái projection hiện tại chưa xác
+nhận lại. Bốn normalized sources hiện đã qua temporary PostgreSQL integration:
+FAA identifier lookup trả model và concept, model lookup trả manufacturer
+relation, và specification lookup trả sáu model assertions. Bước 5–6 có code
 và kiểm tra cục bộ. Bước 7 có API lịch sử owner/operator có phân trang, nhưng
 chưa xác minh trên feed OSINT production.
 Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
 10K/100K; gold set độc lập, truy vấn API production và benchmark bằng dữ liệu
 nguồn đại diện chưa có. Bước 9 có refresh, diff, preflight và status tooling;
-refresh vẫn chạy thủ công. ICAO DOC 8643 cần export được cấp quyền.
+refresh vẫn chạy thủ công. FAA `ACFTREF.txt` đã được thêm làm nguồn tham chiếu
+cấp quốc gia: toàn bộ bảng 94.239 mã được kiểm tra, nhưng snapshot đầu tiên giữ
+mẫu ổn định 500 model, 559 manufacturer codes và 30 code concepts. Có 1.637
+FAA-to-Wikidata model candidates; tất cả cần review và chưa được chấp nhận.
+FAA snapshot và crosswalk đã được promote trong temporary integration database;
+chưa được xác nhận trên PostgreSQL projection dùng bởi ứng dụng. ICAO DOC 8643
+cần export được cấp quyền.
 
 #### Kiến trúc đích
 
@@ -181,9 +190,9 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
 | 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 21 AIS-to-Wikidata ship-type review candidates |
-| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models và ICAO designators | 500 families và 500 models đã được nạp; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
-| 5 | Entity/model resolution | Candidate crosswalk và review queue | Hai taxonomy có 21 label-based candidate links đang chờ review; chưa có accepted mapping. ICAO-to-model review còn chờ DOC 8643 export |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Ba snapshot (2.511 records) đã chiếu, pending 0; API identifier lookup trả source concept và 7 candidate crosswalks cho AIS code 76 |
+| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
+| 5 | Entity/model resolution | Candidate crosswalk và review queue | 21 AIS-to-Wikidata và 1.637 FAA-to-Wikidata candidates đang chờ review; chưa có accepted mapping. ICAO-to-model review còn chờ DOC 8643 export |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | API/query adapter đã được kiểm tra trên temporary PostgreSQL với bốn sources; persistent projection sau FAA chưa xác minh do PostgreSQL mặc định không chạy |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
@@ -371,8 +380,8 @@ aircraft type designators khi đã xác nhận quyền sử dụng dữ liệu p
 cung cấp DOC 8643 qua API Data Service và yêu cầu API key. Phát hành aviation
 theo phạm vi nguồn đã được duyệt. Mã chưa có mapping từ nguồn phù hợp giữ
 trạng thái `unknown`. Mẫu OpenFlights ở Bước 0 chỉ kiểm thử contract cho mã
-designator. FAA registry có thể bổ sung crosswalk và individual aircraft trong
-phạm vi Hoa Kỳ. ([ICAO Data Service](https://www.icao.int/api-data-service-2), [DOC 8643](https://www.icao.int/operational-safety/doc-8643-aircraft-type-designators), [FAA aircraft database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm))
+designator. FAA `ACFTREF.txt` đã được thêm làm nguồn model tham chiếu của Hoa
+Kỳ; registration/owner/dealer tables không đi vào pipeline. ([ICAO Data Service](https://www.icao.int/api-data-service-2), [DOC 8643](https://www.icao.int/operational-safety/doc-8643-aircraft-type-designators), [FAA aircraft database](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm))
 
 Giữ riêng các khái niệm sau:
 
@@ -384,7 +393,7 @@ Giữ riêng các khái niệm sau:
 **Hoàn thành khi:** tra từ type designator hoặc model name trả về model
 candidates, family, manufacturer và độ chắc chắn của từng mapping.
 
-**Implementation update (2026-11-25):** `foundry/reference_sources/wikidata_vehicle_specs.py`
+**Implementation update (2026-11-27):** `foundry/reference_sources/wikidata_vehicle_specs.py`
 và `tools/build_vehicle_specifications.py` dùng Wikidata Action API để fetch
 bounded claims; mặc định tối đa 25, giới hạn 50 reference entities mỗi request.
 Lựa chọn `--entity-kind design_class` hỗ trợ ship design classes song song với
@@ -396,8 +405,16 @@ wingspan, speed và mass được giữ dưới dạng
 assertions có amount, unit, statement ID, rank, bounds, qualifiers và raw
 response replay. Lần ingest live đầu tiên lấy 50 model từ snapshot hiện tại,
 nhận 18 statements thuộc 6 model. Đây là claims do Wikidata báo cáo, chưa phải
-engineering measurements đã được xác minh độc lập. ICAO DOC 8643 vẫn chờ export
-được cấp quyền.
+engineering measurements đã được xác minh độc lập.
+
+FAA bổ sung qua `foundry/reference_sources/faa_aircraft.py` và
+`tools/build_faa_reference.py`. ZIP adapter chỉ mở `ACFTREF.txt`, giữ nguyên
+FAA code namespace, tạo manufacturer aliases theo FAA prefix, và không nạp
+registration/owner/dealer tables. Snapshot mặc định lấy mẫu 500 model ổn định
+bằng thứ tự SHA-256; giới hạn hiện tại là 5.000 vì Parquet writer còn
+materialize records trong bộ nhớ. Từ mẫu 500 model đã tạo 1.637 candidate
+links tới Wikidata; mọi link đều candidate-only. Đây là nguồn FAA cấp quốc gia,
+không thay thế registry toàn cầu. ICAO DOC 8643 vẫn chờ export được cấp quyền.
 
 ##### Bước 5 — Entity và Model Resolution
 
@@ -486,6 +503,16 @@ Smoke test mới dùng HTTP `TestClient` với PostgreSQL adapter đã project:
 `GET /api/v1/reference/models/Q1034995/specifications` trả HTTP 200 và 9
 assertion rows; ba value assertions có amount, unit IRI, Wikidata source và
 statement evidence locator.
+
+**Performance update (2026-11-27):** `MemoryReferenceReadModel` now builds
+scheme/code, entity ID, external identifier, variant, assertion-subject and
+crosswalk indexes when a snapshot changes; paged endpoints render only the
+requested page. Normalized snapshot replay and partial Wikidata refresh read
+Parquet in bounded batches, with content-hash verification during full replay.
+Wikidata page size, response bytes and records per taxonomy now have explicit
+upper bounds. These changes remove repeated full-snapshot scans and loads from
+the local query and partial-refresh paths. `make check` passes; this change did
+not run a 100K/1M snapshot benchmark, so it does not establish a new scale SLO.
 
 Kiểm tra semantics tiếp tục qua bộ competency queries RDF/Oxigraph hiện có;
 API không chạy SPARQL trên từng request. Offline tests bao phủ query/service/API

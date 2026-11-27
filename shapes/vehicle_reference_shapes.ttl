@@ -2,6 +2,7 @@
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
 @prefix vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#> .
+@prefix aviation: <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#> .
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 
 vehicle:VehicleShape a sh:NodeShape ;
@@ -14,7 +15,8 @@ vehicle:VehicleShape a sh:NodeShape ;
     ] .
 
 vehicle:NamedReferenceShape a sh:NodeShape ;
-    sh:targetClass vehicle:VehicleModel, vehicle:VehicleFamily, vehicle:DesignClass ;
+    sh:targetClass vehicle:VehicleModel, vehicle:VehicleFamily, vehicle:DesignClass,
+        vehicle:Manufacturer ;
     sh:property [
         sh:path core:name ;
         sh:minCount 1 ;
@@ -41,6 +43,18 @@ vehicle:ModelRelationsShape a sh:NodeShape ;
     sh:property [ sh:path vehicle:belongsToFamily ; sh:class vehicle:VehicleFamily ] ;
     sh:property [ sh:path vehicle:variantOf ; sh:class vehicle:VehicleModel ] ;
     sh:property [ sh:path vehicle:madeBy ; sh:class core:Organization ] .
+
+aviation:FAAReferenceModelShape a sh:NodeShape ;
+    sh:targetClass vehicle:VehicleModel ;
+    sh:property [ sh:path aviation:faaAircraftType ; sh:class skos:Concept ] ;
+    sh:property [ sh:path aviation:faaEngineType ; sh:class skos:Concept ] ;
+    sh:property [ sh:path aviation:faaAircraftCategory ; sh:class skos:Concept ] ;
+    sh:property [ sh:path aviation:faaBuilderCertificationIndicator ; sh:class skos:Concept ] ;
+    sh:property [ sh:path aviation:faaEngineCount ; sh:datatype xsd:integer ] ;
+    sh:property [ sh:path aviation:faaSeatCount ; sh:datatype xsd:integer ] ;
+    sh:property [ sh:path aviation:faaWeightClass ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path aviation:faaReportedSpeed ; sh:datatype xsd:decimal ] ;
+    sh:property [ sh:path aviation:faaTypeCertificateDataSheet ; sh:datatype xsd:string ] .
 
 vehicle:ReferenceSpecificationShape a sh:NodeShape ;
     sh:targetClass vehicle:VehicleModel, vehicle:DesignClass ;

@@ -17,7 +17,7 @@ skos:definition a owl:AnnotationProperty .
 <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> a owl:Ontology ;
     dcterms:title "Middle Layer: Vehicle reference model"@en ;
     dcterms:description "Shared semantic model for physical vehicles and vehicle reference resources."@en ;
-    dcterms:version "1.1.0" ;
+    dcterms:version "1.2.0" ;
     owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
     vann:preferredNamespacePrefix "vehicle" ;
     vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#" .
@@ -40,6 +40,11 @@ vehicle:VehicleModel a owl:Class ;
     rdfs:subClassOf core:Entity ;
     rdfs:label "Vehicle model"@en ;
     rdfs:comment "A source-identified model or variant reference, distinct from an individual physical vehicle."@en .
+
+vehicle:Manufacturer a owl:Class ;
+    rdfs:subClassOf core:Organization ;
+    rdfs:label "Vehicle manufacturer"@en ;
+    rdfs:comment "A manufacturer referenced by vehicle model or design data."@en .
 
 vehicle:VehicleFamily a owl:Class ;
     rdfs:subClassOf core:Entity ;
