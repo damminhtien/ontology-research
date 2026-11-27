@@ -15,6 +15,7 @@ from foundry.reference import (
     ReferenceAssertion,
     ReferenceConcept,
     ReferenceEntity,
+    ReferenceLabel,
     read_reference_snapshot,
     write_reference_snapshot,
 )
@@ -25,6 +26,15 @@ from foundry.reference_sources.icao_doc8643 import (
     import_icao_doc8643_file,
     load_latest_icao_doc8643_from_raw,
     parse_icao_doc8643_records,
+)
+from foundry.reference_sources.icao_doc8643_mirror import (
+    MIRROR_LICENSE_ID,
+    MIRROR_RAW_URL,
+    MIRROR_SOURCE_ID,
+    IcaoDoc8643MirrorError,
+    fetch_latest_icao_doc8643_mirror_records,
+    load_latest_icao_doc8643_mirror_from_raw,
+    parse_icao_doc8643_mirror_records,
 )
 from foundry.reference_sources.raw import read_raw_snapshot, write_raw_snapshot
 from foundry.reference_sources.wikidata_vehicles import (
@@ -236,6 +246,100 @@ def test_icao_doc8643_json_parser_does_not_infer_a_model_crosswalk() -> None:
     assert isinstance(records[0], ReferenceConcept)
     assert isinstance(records[1], ReferenceAssertion)
     assert all(not isinstance(record, ReferenceEntity) for record in records)
+
+
+def _icao_mirror_payload() -> bytes:
+    return json.dumps(
+        {
+            "source": "https://doc8643.icao.int/external/aircrafttypes",
+            "fetchedAt": "2026-11-13T19:09:00.447Z",
+            "columns": [
+                "designator",
+                "manufacturer",
+                "model",
+                "classCode",
+                "wakeCategory",
+                "engineCount",
+                "engineType",
+                "aircraftKind",
+            ],
+            "rows": [
+                ["A320", "AIRBUS", "A320-200", "L2J", "M", 2, "Jet", "LandPlane"],
+                ["A320", "AIRBUS", "A320-214", "L2J", "M", 2, "Jet", "LandPlane"],
+            ],
+        }
+    ).encode()
+
+
+def test_icao_doc8643_public_mirror_archives_pinned_source_as_distinct_provisional_data(
+    tmp_path: Path,
+) -> None:
+    revision = "a" * 40
+    payload = _icao_mirror_payload()
+    requested_urls: list[str] = []
+
+    def fetcher(url: str, timeout: float, max_bytes: int) -> bytes:
+        assert timeout == 4.0
+        requested_urls.append(url)
+        if "api.github.com" in url:
+            assert max_bytes == 64 * 1024
+            return json.dumps({"sha": revision}).encode()
+        assert max_bytes == 8 * 1024 * 1024
+        return payload
+
+    retrieved_at = "2026-11-27T00:00:00Z"
+    source_version = f"{revision}|2026-11-13T19:09:00.447Z"
+    records, raw_info = fetch_latest_icao_doc8643_mirror_records(
+        root=tmp_path,
+        timeout=4.0,
+        retrieved_at=retrieved_at,
+        fetcher=fetcher,
+    )
+    concept = next(record for record in records if isinstance(record, ReferenceConcept))
+    assertions = [record for record in records if isinstance(record, ReferenceAssertion)]
+    engine_counts = [
+        assertion for assertion in assertions if assertion.predicate.endswith("icaoEngineCount")
+    ]
+
+    assert concept.source_id == MIRROR_SOURCE_ID
+    assert concept.source_version == source_version
+    assert concept.scheme_id == ICAO_SCHEME_ID
+    assert concept.labels == (
+        ReferenceLabel(language="en", value="A320-200"),
+        ReferenceLabel(language="en", value="A320-214"),
+    )
+    assert len(records) == 9
+    assert len(engine_counts) == 1
+    assert engine_counts[0].literal_value == "2"
+    assert len({record.source_record_key for record in records}) == len(records)
+    assert all(record.license_id == MIRROR_LICENSE_ID == "NOASSERTION" for record in records)
+    assert raw_info.source_id == MIRROR_SOURCE_ID
+    assert raw_info.source_version == source_version
+    assert raw_info.license_id == "NOASSERTION"
+    assert requested_urls == [
+        "https://api.github.com/repos/tedtop/icao-aircraft-types/commits/master",
+        MIRROR_RAW_URL.format(revision=revision),
+    ]
+    assert load_latest_icao_doc8643_mirror_from_raw(root=tmp_path) == records
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda data: data.update(source="https://example.com"), "expected upstream"),
+        (lambda data: data.update(columns=["designator"]), "unsupported column schema"),
+        (lambda data: data.update(rows=[["A320"]]), "malformed row"),
+    ],
+)
+def test_icao_doc8643_mirror_rejects_unsupported_source_payloads(mutate, message: str) -> None:
+    payload = json.loads(_icao_mirror_payload())
+    mutate(payload)
+    with pytest.raises(IcaoDoc8643MirrorError, match=message):
+        parse_icao_doc8643_mirror_records(
+            json.dumps(payload).encode(),
+            source_version="a" * 40,
+            retrieved_at="2026-11-27T00:00:00Z",
+        )
 
 
 @pytest.mark.parametrize(

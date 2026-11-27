@@ -1,4 +1,4 @@
-"""Build bounded aviation reference snapshots from Wikidata and ICAO exports."""
+"""Build bounded aviation reference snapshots from Wikidata and aviation sources."""
 
 from __future__ import annotations
 
@@ -23,6 +23,11 @@ from foundry.reference_sources.icao_doc8643 import (
     import_icao_doc8643_file,
     load_latest_icao_doc8643_from_raw,
 )
+from foundry.reference_sources.icao_doc8643_mirror import (
+    IcaoDoc8643MirrorError,
+    fetch_latest_icao_doc8643_mirror_records,
+    load_latest_icao_doc8643_mirror_from_raw,
+)
 from foundry.reference_sources.wikidata_vehicles import (
     MAX_WIKIDATA_PAGE_SIZE,
     MAX_WIKIDATA_RECORDS_PER_KIND,
@@ -36,7 +41,9 @@ from foundry.reference_sources.wikidata_vehicles import (
 def main() -> int:
     """Build source-scoped aviation reference snapshots."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", choices=("wikidata", "icao", "all"), default="wikidata")
+    parser.add_argument(
+        "--source", choices=("wikidata", "icao", "icao-mirror", "all"), default="wikidata"
+    )
     parser.add_argument("--root", type=Path, default=default_reference_root())
     parser.add_argument("--page-size", type=int, default=500)
     parser.add_argument("--max-records", type=int, default=500)
@@ -70,6 +77,11 @@ def main() -> int:
         action="store_true",
         help="replay the latest verified ICAO raw export without network access",
     )
+    parser.add_argument(
+        "--mirror-from-raw",
+        action="store_true",
+        help="replay the latest verified GitHub mirror payload without network access",
+    )
     args = parser.parse_args()
     if (
         not 1 <= args.page_size <= MAX_WIKIDATA_PAGE_SIZE
@@ -82,13 +94,13 @@ def main() -> int:
             f"page size must be 1..{MAX_WIKIDATA_PAGE_SIZE} and record limit 1.."
             f"{MAX_WIKIDATA_RECORDS_PER_KIND}; retry values cannot be negative"
         )
-    if args.from_raw and args.source == "icao":
+    if args.from_raw and args.source not in {"wikidata", "all"}:
         parser.error("--from-raw requires --source wikidata or --source all")
     if args.allow_partial_raw and not args.from_raw:
         parser.error("--allow-partial-raw requires --from-raw")
     if args.allow_partial_raw and args.source != "wikidata":
         parser.error("--allow-partial-raw requires --source wikidata")
-    if args.icao_from_raw and args.source == "wikidata":
+    if args.icao_from_raw and args.source not in {"icao", "all"}:
         parser.error("--icao-from-raw requires --source icao or --source all")
     if args.icao_file and args.icao_from_raw:
         parser.error("choose either --icao-file or --icao-from-raw")
@@ -96,8 +108,12 @@ def main() -> int:
         parser.error("--source icao/all requires --icao-file or --icao-from-raw")
     if args.icao_file and not args.icao_source_version:
         parser.error("--icao-file requires --icao-source-version")
-    if args.source == "wikidata" and (args.icao_file or args.icao_source_version):
+    if args.source not in {"icao", "all"} and (args.icao_file or args.icao_source_version):
         parser.error("ICAO options require --source icao or --source all")
+    if args.mirror_from_raw and args.source != "icao-mirror":
+        parser.error("--mirror-from-raw requires --source icao-mirror")
+    if args.source == "icao-mirror" and (args.icao_from_raw or args.from_raw):
+        parser.error("use --mirror-from-raw for --source icao-mirror")
 
     root = args.root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -175,6 +191,28 @@ def main() -> int:
                 f"snapshot={snapshot.id}; {raw_label}; license=NOASSERTION"
             )
         except (OSError, IcaoDoc8643Error) as exc:
+            parser.error(str(exc))
+    if args.source == "icao-mirror":
+        try:
+            if args.mirror_from_raw:
+                records = load_latest_icao_doc8643_mirror_from_raw(root=root)
+                raw_label = "replayed archived GitHub mirror payload"
+            else:
+                records, raw_info = fetch_latest_icao_doc8643_mirror_records(
+                    root=root,
+                    timeout=args.timeout,
+                    retrieved_at=retrieved_at,
+                )
+                raw_label = f"revision={raw_info.source_version}; raw={raw_info.id}"
+            snapshot = write_reference_snapshot(records, root=root)
+            designators = sum(isinstance(record, ReferenceConcept) for record in records)
+            assertions = len(records) - designators
+            print(
+                "DOC 8643 GitHub mirror (provisional, not ICAO-issued): "
+                f"{designators} designators, {assertions} field assertions; "
+                f"snapshot={snapshot.id}; {raw_label}; license=NOASSERTION"
+            )
+        except (OSError, IcaoDoc8643MirrorError) as exc:
             parser.error(str(exc))
     return 0
 

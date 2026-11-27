@@ -152,7 +152,15 @@ mẫu ổn định 500 model, 559 manufacturer codes và 30 code concepts. Có 1
 FAA-to-Wikidata model candidates; tất cả cần review và chưa được chấp nhận.
 FAA snapshot và crosswalk đã được promote trong temporary integration database;
 chưa được xác nhận trên PostgreSQL projection dùng bởi ứng dụng. ICAO DOC 8643
-cần export được cấp quyền.
+cần API key để tải trực tiếp. Theo chỉ đạo hiện tại, một GitHub mirror công khai
+tự khai báo lấy dữ liệu từ endpoint DOC 8643 đã được nạp riêng vào staging:
+2.614 designator concepts, 23.200 assertions và 12.747 model candidates. Snapshot
+được pin tại commit `eedae034d2bc17f51da68d62faffe08cfc428329`; payload ghi lần
+fetch upstream là 2026-11-13. Đây là mirror bên thứ ba, không phải export do
+ICAO phát hành; license dữ liệu là `NOASSERTION`. Staging được giữ ngoài default
+reference root vì tổng dữ liệu sẽ vượt giới hạn 25.000 records của API fallback
+trong khi PostgreSQL ứng dụng hiện không sẵn sàng. Tất cả candidates vẫn cần
+review; chưa có mapping nào được chấp nhận.
 
 #### Kiến trúc đích
 
@@ -190,8 +198,8 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
 | 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 21 AIS-to-Wikidata ship-type review candidates |
-| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; ICAO DOC 8643 còn chờ export được cấp quyền/API key |
-| 5 | Entity/model resolution | Candidate crosswalk và review queue | 21 AIS-to-Wikidata và 1.637 FAA-to-Wikidata candidates đang chờ review; chưa có accepted mapping. ICAO-to-model review còn chờ DOC 8643 export |
+| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; DOC 8643 mirror có 2.614 concepts và 23.200 assertions trong staging; export chính thức vẫn yêu cầu API key |
+| 5 | Entity/model resolution | Candidate crosswalk và review queue | 21 AIS-to-Wikidata, 1.637 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates đang chờ review; chưa có accepted mapping |
 | 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | API/query adapter đã được kiểm tra trên temporary PostgreSQL với bốn sources; persistent projection sau FAA chưa xác minh do PostgreSQL mặc định không chạy |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
@@ -407,6 +415,14 @@ response replay. Lần ingest live đầu tiên lấy 50 model từ snapshot hi�
 nhận 18 statements thuộc 6 model. Đây là claims do Wikidata báo cáo, chưa phải
 engineering measurements đã được xác minh độc lập.
 
+Một GitHub mirror công khai được nạp thành source riêng bằng
+`--source icao-mirror`. Nó lưu raw payload,
+pin commit và embedded `fetchedAt`, nhưng giữ `license_id=NOASSERTION` vì license
+của dữ liệu chưa được khẳng định. Mirror không phải export do ICAO phát hành;
+mọi crosswalk từ đó chỉ là candidate. Snapshot 2.614 designators và 23.200
+assertions cùng 12.747 model candidates hiện nằm ở reference staging root, chưa
+được promote vào API read model.
+
 FAA bổ sung qua `foundry/reference_sources/faa_aircraft.py` và
 `tools/build_faa_reference.py`. ZIP adapter chỉ mở `ACFTREF.txt`, giữ nguyên
 FAA code namespace, tạo manufacturer aliases theo FAA prefix, và không nạp
@@ -451,11 +467,27 @@ Tạo review queue từ snapshot AIS và Wikidata ship types bằng:
   --target-scheme-id urn:vehicle:scheme:wikidata:ship-type
 ```
 
-Với ICAO designators, dùng `--source-id icao-doc8643` và target mặc định
-`wikidata`; export DOC 8643 phải có quyền sử dụng trước. Có thể chọn snapshot
-cụ thể bằng `--source-snapshot`/`--target-snapshot`. Snapshot kết quả nằm dưới
-source `vehicle-reference-resolution`; mỗi candidate ghi ID hai input snapshots.
-Lần chạy thay nhóm candidate của đúng cặp nguồn đích và giữ nguyên các cặp khác.
+Với export DOC 8643 chính thức, dùng `--source-id icao-doc8643` và target mặc
+định `wikidata`; tool nhận file export do người dùng cung cấp, không tải trực
+tiếp từ API. Nguồn thay thế hiện có là public GitHub mirror, nạp bằng:
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source icao-mirror \
+  --root /path/to/reference-staging
+.venv/bin/python tools/build_reference_crosswalks.py \
+  --root /path/to/reference-staging \
+  --source-id icao-doc8643-mirror-github \
+  --target-id wikidata \
+  --target-kind vehicle-model
+```
+
+Mirror phải được xem là source độc lập, không phải dữ liệu do ICAO phát hành;
+records giữ `NOASSERTION` license metadata và chỉ sinh candidate. Có thể chọn
+snapshot cụ thể bằng `--source-snapshot`/`--target-snapshot`. Snapshot kết quả
+nằm dưới source `vehicle-reference-resolution`; mỗi candidate ghi ID hai input
+snapshots. Lần chạy thay nhóm candidate của đúng cặp nguồn đích và giữ nguyên
+các cặp khác.
 Nếu không tạo được candidate mới, snapshot cũ được giữ để status có thể báo
 review khi input đã refresh. Drift monitoring so nội dung với đúng snapshot đã
 dùng cho từng cặp, không đánh stale các cặp không liên quan.
@@ -465,7 +497,9 @@ giữa hai source, giữ ambiguity trong review queue, không tự resolve bằn
 hay mã và ghi provenance đầy đủ. Snapshot thực tế hiện có 21 AIS-to-Wikidata
 ship-type candidates; chúng chưa được con người adjudicate. Default reference
 root có Wikidata và ITU snapshots nhưng chưa có `icao-doc8643`, nên ICAO-to-model
-coverage vẫn chờ dữ liệu được cấp quyền.
+coverage chính thức vẫn chờ API key. Mirror staging hiện tạo 12.747
+mirror-to-Wikidata model candidates; chúng chưa được adjudicate và không được
+đưa vào canonical identity.
 
 ##### Bước 6 — Xây Reference Query API
 

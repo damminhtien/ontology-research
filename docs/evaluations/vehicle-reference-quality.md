@@ -94,6 +94,27 @@ This is a source-backed integration and single-signal latency probe, not a
 representative distribution or a production API benchmark. Its p95 is not an
 accuracy estimate and does not replace the independent human gold set.
 
+## Staged DOC 8643 mirror
+
+On 2026-11-27, the aviation builder fetched the public
+[tedtop/icao-aircraft-types dataset](https://github.com/tedtop/icao-aircraft-types/blob/eedae034d2bc17f51da68d62faffe08cfc428329/data/types.json)
+from pinned commit `eedae034d2bc17f51da68d62faffe08cfc428329`. The mirror says
+its upstream is ICAO's aircraft-types endpoint; its embedded `fetchedAt` is
+2026-11-13, so retrieval on Nov 27 does not mean the underlying data was fresh
+on that date. This is a third-party mirror, not an ICAO-issued export. Its data
+license is recorded as `NOASSERTION`.
+
+The staged snapshot contains 2,614 designator concepts and 23,200 field
+assertions. A comparison with the current Wikidata snapshot generated 12,747
+candidate crosswalks (89,229 typed assertions) in 7.0 seconds. Every
+mapping remains `candidate` and requires review; these counts do not indicate
+precision or accepted identity links. The staged files live under
+`/Users/macbook/Data/ontology-research/data/reference-staging/icao-doc8643-mirror`,
+separate from the application reference root. The full source exceeds the
+25,000-record in-memory fallback limit, and the application PostgreSQL service
+was unavailable during this run, so the snapshot was not projected into the
+application read model or used for API performance claims.
+
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces
