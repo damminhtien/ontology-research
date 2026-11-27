@@ -130,37 +130,33 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-27:** Giai đoạn 0–2 đã hoàn tất. Maritime và
-aviation có Wikidata snapshots giới hạn theo taxonomy; 109 AIS concepts đã
-được nạp từ ITU. Wikidata có 18 quantity statements thuộc 6 aircraft models
-và 3 quantity statements cho ship design class Q1061474; các claim được
-normalize cùng unit, statement locator và qualifiers. Lần ghi nhận gần nhất
-(2026-11-25) cho biết ba source snapshots với 2.595 records đã chiếu vào
-PostgreSQL, pending 0 và crosswalk stale 0; PostgreSQL mặc định không phản hồi
-trong lần kiểm tra ngày 2026-11-27 nên trạng thái projection hiện tại chưa xác
-nhận lại. Bốn normalized sources hiện đã qua temporary PostgreSQL integration:
-FAA identifier lookup trả model và concept, model lookup trả manufacturer
-relation, và specification lookup trả sáu model assertions. Bước 5–6 có code
-và kiểm tra cục bộ. Bước 7 có API lịch sử owner/operator có phân trang, nhưng
-chưa xác minh trên feed OSINT production.
-Bước 8 có pilot A/B/C trên fixture và benchmark PostgreSQL adapter synthetic
-10K/100K; gold set độc lập, truy vấn API production và benchmark bằng dữ liệu
-nguồn đại diện chưa có. Bước 9 có refresh, diff, preflight và status tooling;
-refresh vẫn chạy thủ công. FAA `ACFTREF.txt` đã được thêm làm nguồn tham chiếu
-cấp quốc gia: toàn bộ bảng 94.239 mã được kiểm tra, nhưng snapshot đầu tiên giữ
-mẫu ổn định 500 model, 559 manufacturer codes và 30 code concepts. Có 1.637
-FAA-to-Wikidata model candidates; tất cả cần review và chưa được chấp nhận.
-FAA snapshot và crosswalk đã được promote trong temporary integration database;
-chưa được xác nhận trên PostgreSQL projection dùng bởi ứng dụng. ICAO DOC 8643
-cần API key để tải trực tiếp. Theo chỉ đạo hiện tại, một GitHub mirror công khai
-tự khai báo lấy dữ liệu từ endpoint DOC 8643 đã được nạp riêng vào staging:
-2.614 designator concepts, 23.200 assertions và 12.747 model candidates. Snapshot
-được pin tại commit `eedae034d2bc17f51da68d62faffe08cfc428329`; payload ghi lần
-fetch upstream là 2026-11-13. Đây là mirror bên thứ ba, không phải export do
-ICAO phát hành; license dữ liệu là `NOASSERTION`. Staging được giữ ngoài default
-reference root vì tổng dữ liệu sẽ vượt giới hạn 25.000 records của API fallback
-trong khi PostgreSQL ứng dụng hiện không sẵn sàng. Tất cả candidates vẫn cần
-review; chưa có mapping nào được chấp nhận.
+**Trạng thái ngày 2026-11-27:** Giai đoạn 0–2 đã hoàn tất. Default reference
+root hiện có năm nguồn: ITU (109 concepts), Wikidata (2.339 records), FAA
+(5.122 records), DOC 8643 mirror (2.614 concepts, 23.200 assertions) và
+resolution (100.835 assertions). Tổng 134.219 records đã được promote vào
+PostgreSQL `ontology_research`; projection pending = 0 và crosswalk stale = 0.
+Preflight vượt 51 CQs, SHACL và dependency DAG. Năm route smoke test trả HTTP
+200; candidate page qua TestClient có p95 2,478 ms trên 14.405 candidates.
+Đây là phép đo local, một client trong tiến trình, không phải TCP hay tải đồng
+thời. Database đã được sao lưu riêng các bảng reference trước khi promote.
+
+Wikidata có 18 quantity statements thuộc 6 aircraft models và 3 quantity
+statements cho ship design class Q1061474; các claim giữ unit, statement
+locator và qualifiers. FAA `ACFTREF.txt` kiểm tra toàn bộ bảng 94.239 mã, còn
+snapshot giữ mẫu ổn định 500 model, 559 manufacturer codes và 30 code concepts.
+Có 21 AIS, 1.637 FAA và 12.747 mirror-to-Wikidata candidates; tất cả vẫn chờ
+review và không có accepted mapping. Mirror được pin tại commit
+`eedae034d2bc17f51da68d62faffe08cfc428329`; payload ghi lần fetch upstream
+2026-11-13. Đây là source bên thứ ba, không phải export do ICAO phát hành;
+license metadata được giữ là `NOASSERTION` theo yêu cầu tiếp tục triển khai.
+
+Bước 7 có API lịch sử owner/operator có phân trang, nhưng chưa xác minh trên
+feed OSINT production. Bước 8 có pilot A/B/C trên fixture và benchmark
+PostgreSQL adapter synthetic 10K/100K; gold set độc lập và phép đo production
+traffic chưa có. Bước 9 có refresh, diff, preflight và status tooling; refresh
+vẫn chạy thủ công. Status hiện cho thấy mọi projection và crosswalk đều current;
+lệnh status vẫn báo mã lỗi do log lịch sử giữ 2 refresh failures và 2 lần bị
+ngắt.
 
 #### Kiến trúc đích
 
@@ -198,9 +194,9 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
 | 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 21 AIS-to-Wikidata ship-type review candidates |
-| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; DOC 8643 mirror có 2.614 concepts và 23.200 assertions trong staging; export chính thức vẫn yêu cầu API key |
+| 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; DOC 8643 mirror có 2.614 concepts và 23.200 assertions trong default root và PostgreSQL projection; direct official API vẫn cần API key |
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | 21 AIS-to-Wikidata, 1.637 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates đang chờ review; chưa có accepted mapping |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Staging 5 snapshots (ITU, Wikidata, FAA, DOC 8643 mirror và crosswalk) đã project 134.219 records vào temporary PostgreSQL; 5 API probes trả 200. Persistent application projection vẫn chưa xác minh vì PostgreSQL mặc định không chạy |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Năm nguồn, 134.219 records đã project vào local application PostgreSQL; năm route probes trả 200; candidate page p95 2,478 ms trên TestClient |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
@@ -416,12 +412,12 @@ nhận 18 statements thuộc 6 model. Đây là claims do Wikidata báo cáo, ch
 engineering measurements đã được xác minh độc lập.
 
 Một GitHub mirror công khai được nạp thành source riêng bằng
-`--source icao-mirror`. Nó lưu raw payload,
-pin commit và embedded `fetchedAt`, nhưng giữ `license_id=NOASSERTION` vì license
-của dữ liệu chưa được khẳng định. Mirror không phải export do ICAO phát hành;
-mọi crosswalk từ đó chỉ là candidate. Snapshot 2.614 designators và 23.200
-assertions cùng 12.747 model candidates hiện nằm ở reference staging root, chưa
-được promote vào API read model.
+`--source icao-mirror`. Nó lưu raw payload, pin commit và embedded `fetchedAt`;
+`license_id=NOASSERTION` được giữ trong provenance. Mirror không phải export do
+ICAO phát hành; mọi crosswalk từ đó chỉ là candidate. Snapshot có 2.614
+designators và 23.200 assertions, đã được thêm vào default reference root và
+PostgreSQL API read model. Các 12.747 crosswalks mirror-to-Wikidata vẫn chờ
+review.
 
 FAA bổ sung qua `foundry/reference_sources/faa_aircraft.py` và
 `tools/build_faa_reference.py`. ZIP adapter chỉ mở `ACFTREF.txt`, giữ nguyên
@@ -494,12 +490,10 @@ dùng cho từng cặp, không đánh stale các cặp không liên quan.
 
 **Hoàn tất implementation khi:** test offline chứng minh crosswalk candidate
 giữa hai source, giữ ambiguity trong review queue, không tự resolve bằng nhãn
-hay mã và ghi provenance đầy đủ. Snapshot thực tế hiện có 21 AIS-to-Wikidata
-ship-type candidates; chúng chưa được con người adjudicate. Default reference
-root có Wikidata và ITU snapshots nhưng chưa có `icao-doc8643`, nên ICAO-to-model
-coverage chính thức vẫn chờ API key. Mirror staging hiện tạo 12.747
-mirror-to-Wikidata model candidates; chúng chưa được adjudicate và không được
-đưa vào canonical identity.
+hay mã và ghi provenance đầy đủ. Default reference root hiện có 21 AIS-to-
+Wikidata, 1.637 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates; chưa
+mapping nào được adjudicate, tất cả vẫn nằm trong review queue và không được
+đưa vào canonical identity. Direct official ICAO export vẫn cần API key.
 
 ##### Bước 6 — Xây Reference Query API
 
@@ -552,9 +546,10 @@ does not measure snapshot load memory or production API latency.
 Kiểm tra semantics tiếp tục qua bộ competency queries RDF/Oxigraph hiện có;
 API không chạy SPARQL trên từng request. Offline tests bao phủ query/service/API
 với source snapshots nhỏ; PostgreSQL integration test cũng xác nhận migration,
-promotion, idempotency và indexed lookups trên test database riêng. Read-only
-status ngày 2026-11-27 cho thấy FAA snapshot chưa project và crosswalk snapshot
-default đang stale; PostgreSQL application instance không phản hồi.
+promotion, idempotency và indexed lookups trên test database riêng. Trước khi
+publish mirror, FAA còn pending và resolution snapshot cũ; sau khi nạp lại
+crosswalk theo mirror snapshot mới, status ngày 2026-11-27 cho thấy năm source
+đều projected, pending 0 và stale 0.
 
 **Staging PostgreSQL probe (2026-11-27):** mirror aviation, Wikidata và
 mirror-to-Wikidata candidate snapshot được chiếu vào temporary PostgreSQL 18.7
@@ -584,6 +579,17 @@ preflight cấm assertion `matchStatus` đứng ngoài typed crosswalk. Với c�
 snapshot, candidate page TestClient p95 giảm từ 72,085 ms xuống 14,477 ms trên
 các temporary PostgreSQL 18.7 clusters riêng. Xem
 `benchmarks/evaluations/reports/vehicle-reference-crosswalk-index-v1.json`.
+
+**Default application projection (2026-11-27):** mirror và resolution snapshots
+đã được phát hành vào default reference root; crosswalks được rebuild theo đúng
+snapshot ID mới trước khi promote. PostgreSQL `ontology_research` hiện có đủ năm
+nguồn và 134.219 records; status xác nhận projection pending 0, stale crosswalk
+0 và 51 CQs/SHACL/DAG pass. AIS, mirror B738, FAA và Wikidata model lookups đều
+trả HTTP 200. Candidate page p95 trên database này là 2,478 ms (p50 2,325 ms;
+10 warm-up, 51 đo). TestClient không đo TCP hoặc tải đồng thời. Bản dump các
+bảng reference trước promotion và backup manifest được giữ ngoài repo. Status
+CLI vẫn exit 1 do hai lỗi và hai interruption lịch sử trong refresh log. Xem
+`benchmarks/evaluations/reports/vehicle-reference-application-projection-v1.json`.
 
 **Hoàn tất implementation khi:** API trả type/model/specification kèm nguồn,
 phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Benchmark
@@ -763,7 +769,8 @@ interrupted. The append-only attempt log records exit codes but not the older
 builder error output, so causes for those earlier failures cannot be recovered
 from that log.
 
-The live default reference root contains an ITU M.1371-6 snapshot with 109
+**Snapshot baseline (2026-11-25):** the default reference root then contained an
+ITU M.1371-6 snapshot with 109
 concepts and a Wikidata snapshot with 500 ship-type concepts, 500 ship design
 classes, 500 aircraft families, 500 aircraft models and 255 manufacturers.
 The Wikidata snapshot contains 2,327 records (500 concepts, 1,755 entities and
@@ -798,7 +805,8 @@ publishing a snapshot. The specifications adapter now uses the Wikidata
 Action API; its bounded live batch completed with zero retries. A previous
 bounded refresh was interrupted after 6m35s and remains in the append-only
 refresh history. The 21 AIS-to-Wikidata candidates were refreshed against the
-new Wikidata snapshot; none are stale or accepted mappings. ICAO designators,
+new Wikidata snapshot; none are stale or accepted mappings. ICAO designators
+are now present through the pinned mirror, while direct official ICAO export,
 independent gold data and representative HTTP/API benchmarks remain
 outstanding. A local synthetic PostgreSQL adapter probe measured p95 4.122 ms
 at 100K rows (51 runs, 10 warm-ups); the separate 100K in-process lookup p95

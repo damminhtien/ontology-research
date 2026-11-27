@@ -1,0 +1,124 @@
+{
+  "report_version": 1,
+  "projected_at": "2026-11-27T14:42:04Z",
+  "measured_at": "2026-11-27T14:42:35Z",
+  "implementation_commit": "be47ad0690ae88af239bb8fc13d4ee424edcde35",
+  "reference_root": "/Users/macbook/Data/ontology-research/data/reference",
+  "database": "ontology_research",
+  "source_snapshots": [
+    {
+      "source_id": "urn:source:itu-r-m1371",
+      "snapshot_id": "snap-20261124T072658Z-1e43a21f",
+      "content_sha256": "f425d377203115ec1fe4887953f86683cc59736bc6c594b1add03071ba4826c9",
+      "records": 109
+    },
+    {
+      "source_id": "urn:source:wikidata",
+      "snapshot_id": "snap-20261125T045143Z-91f812d4",
+      "content_sha256": "9027a05fa382fed9a2a63e07810278ba6480466a54baa9e8ec68da3e44fb5428",
+      "records": 2339
+    },
+    {
+      "source_id": "urn:source:faa-aircraft-reference",
+      "snapshot_id": "snap-20261127T114118Z-b256a78c",
+      "content_sha256": "e1aa577c944221225aa00e0995470e87950aa55f9b1a848a5cf07a22defe2ece",
+      "records": 5122
+    },
+    {
+      "source_id": "urn:source:icao-doc8643-mirror-github",
+      "snapshot_id": "snap-20261127T144005Z-fdae7c70",
+      "content_sha256": "016f620ef59bc75b158ffef65567e995fd373dcfb2299d05b31de97d96a1c70f",
+      "records": 25814,
+      "license_id": "NOASSERTION",
+      "upstream_fetched_at": "2026-11-13T19:09:00.447Z"
+    },
+    {
+      "source_id": "urn:source:vehicle-reference-resolution",
+      "snapshot_id": "snap-20261127T144053Z-6e4d7049",
+      "content_sha256": "14c1208a5de0e8df106c57abc552ca13d94d3856101bf2cc036662504065eb83",
+      "records": 100835
+    }
+  ],
+  "projection": {
+    "total_records": 134219,
+    "sources_current": 5,
+    "pending_count": 0,
+    "stale_crosswalk_count": 0,
+    "candidate_crosswalk_count": 14405,
+    "accepted_crosswalk_count": 0,
+    "preflight": {
+      "competency_queries": 51,
+      "shacl": "passed",
+      "dependency_dag": "passed"
+    },
+    "database_scope": "Only reference projection tables and the schema migration record were written; unrelated application, event and geospatial tables were not touched.",
+    "backup": "/Users/macbook/Data/ontology-research/data/reference-staging/backups/before-global-publish-20261127T144005Z/ontology_research_reference_before.dump"
+  },
+  "api_testclient": {
+    "database": "persistent local application PostgreSQL",
+    "postgresql": "18.7",
+    "warmup_queries": 10,
+    "measured_queries": 51,
+    "percentile_method": "nearest rank",
+    "single_in_process_client": true,
+    "routes": [
+      {
+        "name": "ais_type_lookup",
+        "path": "/api/v1/reference/vehicle-types",
+        "query": {
+          "scheme_id": "urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02",
+          "code": "70"
+        },
+        "status_code": 200,
+        "total": 1
+      },
+      {
+        "name": "icao_mirror_designator_lookup",
+        "path": "/api/v1/reference/vehicle-types",
+        "query": {
+          "scheme_id": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#aircraftTypeDesignators",
+          "code": "B738"
+        },
+        "status_code": 200,
+        "total": 1
+      },
+      {
+        "name": "faa_type_lookup",
+        "path": "/api/v1/reference/vehicle-types",
+        "query": {
+          "scheme_id": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaMakeModelSeriesCodes",
+          "code": "05624FY"
+        },
+        "status_code": 200,
+        "total": 1
+      },
+      {
+        "name": "wikidata_model_lookup",
+        "path": "/api/v1/reference/models/Q1034982",
+        "status_code": 200
+      },
+      {
+        "name": "candidate_page",
+        "path": "/api/v1/reference/crosswalks?status=candidate&limit=1",
+        "status_code": 200,
+        "total": 14405,
+        "returned": 1,
+        "p50_ms": 2.325,
+        "p95_ms": 2.478
+      }
+    ]
+  },
+  "status_command": {
+    "exit_code": 1,
+    "pending_count": 0,
+    "stale_crosswalk_count": 0,
+    "historical_refresh_failures": 2,
+    "historical_refresh_interruptions": 2,
+    "note": "Exit status reflects append-only historical refresh attempts, not the current projection or crosswalk state."
+  },
+  "limits": [
+    "TestClient measurements exclude TCP transport and concurrent request load; they are not production traffic SLOs.",
+    "The third-party mirror is not an ICAO-issued export; its data-license metadata remains NOASSERTION.",
+    "No candidate was independently adjudicated; crosswalk precision and global classification accuracy remain unmeasured."
+  ]
+}

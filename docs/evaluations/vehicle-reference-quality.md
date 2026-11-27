@@ -94,9 +94,9 @@ This is a source-backed integration and single-signal latency probe, not a
 representative distribution or a production API benchmark. Its p95 is not an
 accuracy estimate and does not replace the independent human gold set.
 
-## Staged DOC 8643 mirror
+## Initial DOC 8643 mirror staging probe
 
-On 2026-11-27, the aviation builder fetched the public
+Before publishing to the default root, the aviation builder fetched the public
 [tedtop/icao-aircraft-types dataset](https://github.com/tedtop/icao-aircraft-types/blob/eedae034d2bc17f51da68d62faffe08cfc428329/data/types.json)
 from pinned commit `eedae034d2bc17f51da68d62faffe08cfc428329`. The mirror says
 its upstream is ICAO's aircraft-types endpoint; its embedded `fetchedAt` is
@@ -104,18 +104,19 @@ its upstream is ICAO's aircraft-types endpoint; its embedded `fetchedAt` is
 on that date. This is a third-party mirror, not an ICAO-issued export. Its data
 license is recorded as `NOASSERTION`.
 
-The staged snapshot contains 2,614 designator concepts and 23,200 field
+The initial staged snapshot contained 2,614 designator concepts and 23,200 field
 assertions. A comparison with the current Wikidata snapshot generated 12,747
-candidate crosswalks (89,229 typed assertions) in 7.0 seconds. Every
-mapping remains `candidate` and requires review; these counts do not indicate
-precision or accepted identity links. The staged files live under
+candidate crosswalks (89,229 typed assertions) in 7.0 seconds. Every mapping
+remained `candidate` and required review; these counts do not indicate precision
+or accepted identity links. At this point the staged files lived under
 `/Users/macbook/Data/ontology-research/data/reference-staging/icao-doc8643-mirror`,
 separate from the application reference root. The full source exceeds the
 25,000-record in-memory fallback limit, and the application PostgreSQL service
-was unavailable during this run, so the source remains outside the application
-read model. A temporary PostgreSQL 18.7 cluster projected the three staged
-snapshots (117,382 records total): the mirror source took 1.686 s, Wikidata
-0.200 s and the crosswalk snapshot 7.014 s. It then returned B738 in one row.
+was unavailable during this run, so the source was outside the application
+read model at that point. A temporary PostgreSQL 18.7 cluster projected the
+three staged snapshots (117,382 records total): the mirror source took 1.686 s,
+Wikidata 0.200 s and the crosswalk snapshot 7.014 s. It then returned B738 in
+one row.
 
 On the same temporary cluster, 51 adapter lookups after 10 warm-ups measured
 p50 0.434 ms and p95 0.628 ms. In-process FastAPI `TestClient` probes measured
@@ -160,15 +161,36 @@ after runs used separate temporary clusters, without TCP, concurrent load or
 production data. Results and code hashes are in
 `benchmarks/evaluations/reports/vehicle-reference-crosswalk-index-v1.json`.
 
+## Default application projection
+
+On 2026-11-27, the pinned mirror snapshot and a refreshed resolution snapshot
+were added to the default reference root. The crosswalks were rebuilt against
+the new mirror snapshot ID before publication. The local application database
+`ontology_research` now projects five sources and 134,219 records. Publication
+preflight passed 51 competency queries, SHACL and the dependency DAG; current
+projection pending count and stale crosswalk count are both zero. Four exact
+AIS, mirror, FAA and Wikidata model smoke queries returned HTTP 200.
+
+The one-row candidate page returned all 14,405 candidate mappings in the total
+count, returned one candidate, and measured p50 2.325 ms/p95 2.478 ms over 10
+warm-ups and 51 `TestClient` requests. This is a local in-process measurement
+against the persistent application PostgreSQL database. It excludes TCP and
+concurrent traffic. The status CLI exits nonzero because its append-only log
+still contains two historical refresh failures and two interruptions, although
+the current projection is complete and the crosswalks are fresh. A backup of
+the prior reference tables and manifests is recorded in the report:
+`benchmarks/evaluations/reports/vehicle-reference-application-projection-v1.json`.
+
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces
 incomplete fixture assertions instead of treating missing evidence as a
-correctly sourced fact. The current local source snapshots produced 21 AIS to
+correctly sourced fact. The current local source snapshots contain 21 AIS to
 Wikidata ship-type candidates (147 crosswalk assertions); each remains in the
-review queue, and this count does not measure precision. The production
-reference root must contain suitable maritime and aviation snapshots before
-representative production metrics can be computed.
+review queue, and this count does not measure precision. The default reference
+root now contains maritime and aviation snapshots; a human-adjudicated gold set
+and representative production traffic are still needed to measure accuracy and
+production latency.
 
 ## Design targets
 
