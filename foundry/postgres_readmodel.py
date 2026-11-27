@@ -652,7 +652,9 @@ class PostgresReadModelStore:
             ) as copy:
                 for row in staged_rows:
                     copy.write_row(row)
-            projected = connection.execute(
+            # Position subjects are queried by changed assertion id below;
+            # returning every upserted subject would duplicate a large batch.
+            connection.execute(
                 """WITH RECURSIVE lineage(start_id, entity_id, merged_into, depth) AS (
                        SELECT subjects.original_subject_id, entity.entity_id,
                               entity.merged_into, 0
@@ -712,10 +714,8 @@ class PostgresReadModelStore:
                        evidence = EXCLUDED.evidence,
                        model_score = EXCLUDED.model_score,
                        evidence_quality = EXCLUDED.evidence_quality,
-                       status = 'asserted', superseded_by = NULL, superseded_reason = NULL
-                     RETURNING subject_id"""
+                       status = 'asserted', superseded_by = NULL, superseded_reason = NULL"""
             )
-            changed_position_entities.update(row[0] for row in projected.fetchall() if row[0])
             if supersessions:
                 connection.cursor().executemany(
                     """UPDATE read_assertions SET status = 'superseded',
