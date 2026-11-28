@@ -130,15 +130,18 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-27:** Giai đoạn 0–2 đã hoàn tất. Default reference
+**Trạng thái ngày 2026-11-28:** Giai đoạn 0–6 tạo Reference KG MVP đã hoàn tất;
+Giai đoạn 7–9 về production OSINT, đánh giá độc lập và refresh tự động còn mở.
+Default reference
 root hiện có năm nguồn: ITU (109 concepts), Wikidata (2.339 records), FAA
 (5.122 records), DOC 8643 mirror (2.614 concepts, 23.200 assertions) và
-resolution (100.835 assertions). Tổng 134.219 records đã được promote vào
-PostgreSQL `ontology_research`; projection pending = 0 và crosswalk stale = 0.
-Preflight vượt 51 CQs, SHACL và dependency DAG. Năm route smoke test trả HTTP
-200; candidate page qua TestClient có p95 2,478 ms trên 14.405 candidates.
-Đây là phép đo local, một client trong tiến trình, không phải TCP hay tải đồng
-thời. Database đã được sao lưu riêng các bảng reference trước khi promote.
+resolution (103.635 assertions). Tổng 137.019 records đã được promote vào
+PostgreSQL `ontology_research`; projection pending = 0, stale/dangling crosswalk
+= 0 và status CLI exit 0. Preflight vượt 51 CQs, SHACL và dependency DAG. Năm
+route smoke test trả HTTP 200; candidate page p95 là 3,596 ms trên 14.805
+candidates (10 warm-up, 51 đo). Đây là phép đo local, một client trong tiến
+trình, không phải TCP hay tải đồng thời. Dump reference trước crosswalk refresh
+đã restore thử thành công và counts khớp baseline.
 
 Wikidata có 18 quantity statements thuộc 6 aircraft models và 3 quantity
 statements cho ship design class Q1061474; các claim giữ unit, statement
@@ -194,10 +197,10 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 0 | Baseline và scope | Đặc tả workload, fixture offline và 51 CQ trong bộ kiểm tra chung | Hoàn tất |
 | 1 | Thiết kế ontology | Vehicle semantic model và SHACL | Hoàn tất |
 | 2 | Thiết kế reference schema | Versioned source records | Hoàn tất |
-| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 21 AIS-to-Wikidata ship-type review candidates |
+| 3 | Nạp maritime taxonomy | AIS concepts và Wikidata ship types/design classes | 109 AIS concepts, 500 ship-type concepts, 500 design classes và 101 AIS-to-Wikidata ship-type review candidates |
 | 4 | Nạp aviation taxonomy | Wikidata aircraft families/models, FAA make/model/series và ICAO designators | 500 Wikidata families/models; FAA snapshot có 500 model mẫu, 559 manufacturer codes, 30 code concepts; DOC 8643 mirror có 2.614 concepts và 23.200 assertions trong default root và PostgreSQL projection; direct official API vẫn cần API key |
-| 5 | Entity/model resolution | Candidate crosswalk và review queue | 21 AIS-to-Wikidata, 1.637 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates đang chờ review; chưa có accepted mapping |
-| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Năm nguồn, 134.219 records đã project vào local application PostgreSQL; năm route probes trả 200; candidate page p95 2,478 ms trên TestClient |
+| 5 | Entity/model resolution | Candidate crosswalk và review queue | 101 AIS-to-Wikidata, 1.957 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates đang chờ review; chưa có accepted mapping |
+| 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Năm nguồn, 137.019 records đã project; 14.805 candidates; năm route probes trả 200; candidate page p95 3,596 ms trên TestClient |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
@@ -425,8 +428,9 @@ FAA bổ sung qua `foundry/reference_sources/faa_aircraft.py` và
 FAA code namespace, tạo manufacturer aliases theo FAA prefix, và không nạp
 registration/owner/dealer tables. Snapshot mặc định lấy mẫu 500 model ổn định
 bằng thứ tự SHA-256; giới hạn hiện tại là 5.000 vì Parquet writer còn
-materialize records trong bộ nhớ. Từ mẫu 500 model đã tạo 1.637 candidate
-links tới Wikidata; mọi link đều candidate-only. Đây là nguồn FAA cấp quốc gia,
+materialize records trong bộ nhớ. Lần build đầu từ mẫu 500 model tạo 1.637
+candidate links; crosswalk refresh ngày 2026-11-27 tạo 1.957 links sau Wikidata
+replay. Mọi link đều candidate-only. Đây là nguồn FAA cấp quốc gia,
 không thay thế registry toàn cầu. ICAO DOC 8643 vẫn chờ export được cấp quyền.
 
 ##### Bước 5 — Entity và Model Resolution
@@ -491,8 +495,8 @@ dùng cho từng cặp, không đánh stale các cặp không liên quan.
 
 **Hoàn tất implementation khi:** test offline chứng minh crosswalk candidate
 giữa hai source, giữ ambiguity trong review queue, không tự resolve bằng nhãn
-hay mã và ghi provenance đầy đủ. Default reference root hiện có 21 AIS-to-
-Wikidata, 1.637 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates; chưa
+hay mã và ghi provenance đầy đủ. Default reference root hiện có 101 AIS-to-
+Wikidata, 1.957 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates; chưa
 mapping nào được adjudicate, tất cả vẫn nằm trong review queue và không được
 đưa vào canonical identity. Direct official ICAO export vẫn cần API key.
 

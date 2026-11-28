@@ -941,3 +941,140 @@ def admin_cq_run(
             for r in results
         ],
     }
+
+
+@router.get("/analytics/timeseries")
+def admin_analytics_timeseries(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+    session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
+    limit: Annotated[int, Query(ge=10, le=1000)] = 500,
+) -> dict:
+    """Return indexed event timeseries, entity type breakdown, and geospatial coverage."""
+    _check_read_token(authorization, session_token, request)
+    log = EventLog(_admin_log_path())
+    total_events, recent = log.recent_events(limit=limit)
+
+    by_type: dict[str, int] = {}
+    timeline_map: dict[str, dict] = {}
+    for event in recent:
+        etype = event.event_type
+        by_type[etype] = by_type.get(etype, 0) + 1
+        day = (event.occurred_at or "unknown")[:10]
+        bucket = timeline_map.setdefault(day, {"date": day, "total": 0, "by_type": {}})
+        bucket["total"] += 1
+        bucket["by_type"][etype] = bucket["by_type"].get(etype, 0) + 1
+
+    timeline = [timeline_map[day] for day in sorted(timeline_map)]
+
+    model = _read_model()
+    identity, _ = _admin_identity(log)
+    stats = model.stats()
+    entity_type_counts: dict[str, int] = {}
+    for entity_id in identity.store.entity_ids():
+        rec = identity.store.get(entity_id)
+        if rec is None:
+            continue
+        entity_type_counts[rec.entity_type] = entity_type_counts.get(rec.entity_type, 0) + 1
+
+    geo_page = model.geospatial_positions_page(limit=2000, offset=0)
+    conflicts = sum(1 for item in geo_page.items if item.get("location_conflict"))
+    sources = {src for item in geo_page.items for src in item.get("source_ids", ())}
+
+    return {
+        "total_events": total_events if total_events is not None else len(recent),
+        "sampled_events": len(recent),
+        "by_type": by_type,
+        "timeline": timeline,
+        "entity_types": [
+            {"entity_type": etype, "count": count}
+            for etype, count in sorted(
+                entity_type_counts.items(), key=lambda pair: (-pair[1], pair[0])
+            )
+        ],
+        "stats": stats,
+        "geospatial_summary": {
+            "total_located": geo_page.total,
+            "conflicts": conflicts,
+            "unique_sources": len(sources),
+        },
+    }
+
+
+@router.get("/geospatial/heatmap")
+def admin_geospatial_heatmap(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+    session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 2000,
+) -> dict:
+    """Return weighted [lat, lon, intensity] points for the tactical heatmap layer."""
+    _check_read_token(authorization, session_token, request)
+    page = _read_model().geospatial_positions_page(limit=limit, offset=0)
+    points = []
+    conflicts = 0
+    for pos in page.items:
+        is_conflict = bool(pos.get("location_conflict"))
+        if is_conflict:
+            conflicts += 1
+        points.append([pos["latitude"], pos["longitude"], 1.0 if is_conflict else 0.65])
+    return {
+        "count": len(points),
+        "conflicts": conflicts,
+        "points": points,
+    }
+
+
+@router.get("/entities/export")
+def admin_entities_export(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+    session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
+    format: Annotated[str, Query(pattern="^(json|geojson)$")] = "json",
+    limit: Annotated[int, Query(ge=1, le=5000)] = 2000,
+) -> dict:
+    """Export projected entities or GeoJSON positions for offline analysis."""
+    _check_read_token(authorization, session_token, request)
+    model = _read_model()
+    if format == "geojson":
+        page = model.geospatial_positions_page(limit=limit, offset=0)
+        features = [
+            {
+                "type": "Feature",
+                "id": f"{pos['entity_id']}|{pos['location_uri']}",
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [pos["longitude"], pos["latitude"]],
+                },
+                "properties": {
+                    "entity_id": pos["entity_id"],
+                    "name": pos["name"],
+                    "entity_type": pos["entity_type"],
+                    "observed_at": pos["observed_at"],
+                    "source_ids": pos["source_ids"],
+                    "location_conflict": pos["location_conflict"],
+                },
+            }
+            for pos in page.items
+        ]
+        return {"type": "FeatureCollection", "total": len(features), "features": features}
+
+    log = EventLog(_admin_log_path())
+    identity, _ = _admin_identity(log)
+    items = []
+    for entity_id in identity.store.entity_ids():
+        rec = identity.store.get(entity_id)
+        if rec is None:
+            continue
+        loc = model.current_location(entity_id)
+        items.append(
+            {
+                "entity_id": entity_id,
+                "entity_type": rec.entity_type,
+                "aliases": sorted(rec.aliases),
+                "location_uri": loc.location_uri if loc else None,
+            }
+        )
+        if len(items) >= limit:
+            break
+    return {"format": "json", "total": len(items), "items": items}

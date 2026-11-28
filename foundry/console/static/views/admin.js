@@ -40,6 +40,7 @@ export async function renderAdmin(viewEl) {
       <!-- Admin Tabs Navigation -->
       <div class="admin-tabs-nav">
         <button class="admin-tab-btn active" data-tab="tab-review">📑 Review Queue (<span id="tab-review-count">0</span>)</button>
+        <button class="admin-tab-btn" data-tab="tab-analytics">📊 Analytics & Export</button>
         <button class="admin-tab-btn" data-tab="tab-studio">🔀 Merge & Split Studio</button>
         <button class="admin-tab-btn" data-tab="tab-map">🗺️ Geospatial Tracker</button>
         <button class="admin-tab-btn" data-tab="tab-universe">🪐 3D Universe</button>
@@ -64,7 +65,33 @@ export async function renderAdmin(viewEl) {
           </div>
         </section>
 
-        <!-- TAB 2: MERGE & SPLIT STUDIO -->
+        <!-- TAB 2: ANALYTICS & EXPORT -->
+        <section id="tab-analytics" class="admin-tab-pane">
+          <div class="panel-section-header">
+            <div>
+              <h3>Ontology Telemetry, Timeseries & Snapshot Export</h3>
+              <p class="view-sub">Live event ingestion dynamics, entity type distribution, and geospatial conflict ratio.</p>
+            </div>
+            <div class="row">
+              <button id="btn-refresh-analytics" class="btn-subtle">↻ Refresh</button>
+              <button id="btn-export-json" class="btn-subtle">⬇ Export JSON</button>
+              <button id="btn-export-geojson" class="btn-primary">⬇ Export GeoJSON</button>
+            </div>
+          </div>
+          <div id="analytics-kpi-cards" class="cards" style="margin-bottom:16px;"></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h4>Event Ingestion Timeline</h4>
+              <div id="analytics-timeline-chart" class="d3-chart-box"></div>
+            </div>
+            <div class="panel">
+              <h4>Entity Type Breakdown</h4>
+              <div id="analytics-entity-chart" class="d3-chart-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: MERGE & SPLIT STUDIO -->
         <section id="tab-studio" class="admin-tab-pane">
           <div class="grid-2">
             <!-- Merge Workbench -->
@@ -268,14 +295,19 @@ export async function renderAdmin(viewEl) {
 
       // Auto-refresh target tab data
       if (btn.dataset.tab === "tab-review") loadReviewQueue(token());
+      if (btn.dataset.tab === "tab-analytics") loadAdminAnalytics(token());
       if (btn.dataset.tab === "tab-studio") loadMergeHistory(token());
       if (btn.dataset.tab === "tab-audit") loadAuditStream(token());
-      if (btn.dataset.tab === "tab-map") initMiniMap();
+      if (btn.dataset.tab === "tab-map") initMiniMap(token());
+      if (btn.dataset.tab === "tab-universe") loadUniverseSummary(token());
     });
   });
 
   // Wire action buttons
   document.getElementById("btn-refresh-review")?.addEventListener("click", () => loadReviewQueue(token()));
+  document.getElementById("btn-refresh-analytics")?.addEventListener("click", () => loadAdminAnalytics(token()));
+  document.getElementById("btn-export-json")?.addEventListener("click", () => exportEntitiesSnapshot("json", token()));
+  document.getElementById("btn-export-geojson")?.addEventListener("click", () => exportEntitiesSnapshot("geojson", token()));
   document.getElementById("btn-refresh-audit")?.addEventListener("click", () => loadAuditStream(token()));
 
   document.getElementById("btn-merge-preview")?.addEventListener("click", () => runMergePreview(token()));
@@ -703,9 +735,159 @@ function setupEntityAutocomplete(inputId, dropdownId, tokenFn) {
   });
 }
 
-function initMiniMap() {
+async function loadAdminAnalytics(authToken) {
+  const kpiEl = document.getElementById("analytics-kpi-cards");
+  const timelineEl = document.getElementById("analytics-timeline-chart");
+  const entityEl = document.getElementById("analytics-entity-chart");
+  if (!kpiEl) return;
+
+  try {
+    const data = await get("/api/admin/analytics/timeseries", authToken);
+    const geo = data.geospatial_summary || {};
+    kpiEl.innerHTML = `
+      <div class="card"><h4>Total Events</h4><div class="value mono">${data.total_events ?? 0}</div><div class="sub">Sampled ${data.sampled_events ?? 0}</div></div>
+      <div class="card"><h4>Located Positions</h4><div class="value mono">${geo.total_located ?? 0}</div><div class="sub">${geo.unique_sources ?? 0} distinct sources</div></div>
+      <div class="card"><h4>Location Conflicts</h4><div class="value">${badge(geo.conflicts > 0 ? "error" : "ok", String(geo.conflicts ?? 0))}</div><div class="sub">Multi-source discrepancies</div></div>
+      <div class="card"><h4>Entity Types</h4><div class="value mono">${(data.entity_types || []).length}</div><div class="sub">Projected semantic classes</div></div>
+    `;
+    renderTimelineD3(timelineEl, data.timeline || []);
+    renderEntityTypesD3(entityEl, data.entity_types || []);
+  } catch (err) {
+    kpiEl.innerHTML = `<p class="error-text">Failed to load analytics: ${esc(err.message)}</p>`;
+  }
+}
+
+function renderTimelineD3(container, timeline) {
+  if (!container) return;
+  container.innerHTML = "";
+  if (typeof d3 === "undefined" || !timeline.length) {
+    container.innerHTML = `<p class="empty">${timeline.length ? "D3 not loaded" : "No timeline events yet."}</p>`;
+    return;
+  }
+  const width = container.clientWidth || 440;
+  const height = 220;
+  const margin = { top: 14, right: 16, bottom: 28, left: 36 };
+
+  const svg = d3
+    .select(container)
+    .append("svg")
+    .attr("viewBox", `0 0 ${width} ${height}`)
+    .attr("class", "d3-svg-chart");
+
+  const x = d3
+    .scaleBand()
+    .domain(timeline.map((d) => d.date))
+    .range([margin.left, width - margin.right])
+    .padding(0.25);
+
+  const y = d3
+    .scaleLinear()
+    .domain([0, d3.max(timeline, (d) => d.total) || 1])
+    .nice()
+    .range([height - margin.bottom, margin.top]);
+
+  svg
+    .append("g")
+    .attr("transform", `translate(0,${height - margin.bottom})`)
+    .call(d3.axisBottom(x).tickSizeOuter(0))
+    .selectAll("text")
+    .style("fill", "#94a3b8")
+    .style("font-size", "10px");
+
+  svg
+    .append("g")
+    .attr("transform", `translate(${margin.left},0)`)
+    .call(d3.axisLeft(y).ticks(4))
+    .selectAll("text")
+    .style("fill", "#94a3b8")
+    .style("font-size", "10px");
+
+  svg
+    .selectAll("rect.bar")
+    .data(timeline)
+    .join("rect")
+    .attr("class", "bar")
+    .attr("x", (d) => x(d.date))
+    .attr("y", (d) => y(d.total))
+    .attr("width", x.bandwidth())
+    .attr("height", (d) => height - margin.bottom - y(d.total))
+    .attr("rx", 4)
+    .attr("fill", "#38bdf8")
+    .append("title")
+    .text((d) => `${d.date}: ${d.total} events`);
+}
+
+function renderEntityTypesD3(container, items) {
+  if (!container) return;
+  container.innerHTML = "";
+  if (!items.length) {
+    container.innerHTML = `<p class="empty">No entities projected yet.</p>`;
+    return;
+  }
+  const max = Math.max(...items.map((i) => i.count), 1);
+  container.innerHTML = `
+    <div class="analytics-bars">
+      ${items
+        .slice(0, 8)
+        .map(
+          (i) => `
+        <div class="analytics-bar-row">
+          <div class="analytics-bar-label">
+            <span class="mono">${esc(i.entity_type)}</span>
+            <strong>${i.count}</strong>
+          </div>
+          <div class="analytics-bar-track">
+            <div class="analytics-bar-fill" style="width:${Math.round((i.count / max) * 100)}%"></div>
+          </div>
+        </div>`
+        )
+        .join("")}
+    </div>`;
+}
+
+async function exportEntitiesSnapshot(format, authToken) {
+  try {
+    const data = await get(`/api/admin/entities/export?format=${format}&limit=2000`, authToken);
+    const mime = format === "geojson" ? "application/geo+json" : "application/json";
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ontology-snapshot-${new Date().toISOString().slice(0, 10)}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${data.total} records as ${format.toUpperCase()}`, "ok");
+  } catch (err) {
+    showToast(`Export failed: ${err.message}`, "error");
+  }
+}
+
+async function loadUniverseSummary(authToken) {
+  const box = document.getElementById("admin-mini-3d");
+  if (!box) return;
+  try {
+    const data = await get("/api/admin/graph/3d", authToken);
+    box.innerHTML = `
+      <div style="padding:28px;text-align:center;">
+        <div class="cards" style="max-width:560px;margin:0 auto 18px;">
+          <div class="card"><h4>Graph Nodes</h4><div class="value mono">${(data.nodes || []).length}</div></div>
+          <div class="card"><h4>Semantic Links</h4><div class="value mono">${(data.links || []).length}</div></div>
+        </div>
+        <p class="view-sub">Interactive 3D Force-Directed Knowledge Graph & Tactical Earth Globe ready.</p>
+        <a href="#/universe" class="btn-primary" style="text-decoration:none;display:inline-block;margin-top:10px;">Launch 3D Universe View ↗</a>
+      </div>`;
+  } catch {
+    // keep static fallback
+  }
+}
+
+function initMiniMap(authToken) {
   const container = document.getElementById("admin-mini-map");
-  if (!container || container._leaflet_id) return;
+  if (!container) return;
+  if (container._leaflet_map) {
+    setTimeout(() => container._leaflet_map.invalidateSize(), 120);
+    return;
+  }
   if (typeof L === "undefined") {
     container.innerHTML = "<p class='view-sub'>Leaflet library loading…</p>";
     return;
@@ -714,23 +896,36 @@ function initMiniMap() {
   const miniMap = L.map(container, {
     center: [14.0, 111.0],
     zoom: 5,
-    zoomControl: false,
+    zoomControl: true,
   });
+  container._leaflet_map = miniMap;
 
-  get("/api/admin/geospatial/features").then((geoData) => {
-    (geoData.features || []).forEach((f) => {
-      if (f.geometry?.coordinates && f.geometry.type === "Point") {
-        const [lon, lat] = f.geometry.coordinates;
-        const color = f.properties?.location_conflict ? "#f87171" : "#38bdf8";
-        L.circleMarker([lat, lon], {
-          radius: 5,
-          color,
-          fillColor: color,
-          fillOpacity: 0.8,
-        }).addTo(miniMap).bindTooltip(f.properties?.name || "Entity");
-      }
-    });
-  }).catch(() => {});
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    attribution: "&copy; CARTO &copy; OpenStreetMap",
+    subdomains: "abcd",
+    maxZoom: 18,
+  }).addTo(miniMap);
+
+  setTimeout(() => miniMap.invalidateSize(), 150);
+
+  get("/api/admin/geospatial/features?limit=500", authToken)
+    .then((geoData) => {
+      (geoData.features || []).forEach((f) => {
+        if (f.geometry?.coordinates && f.geometry.type === "Point") {
+          const [lon, lat] = f.geometry.coordinates;
+          const color = f.properties?.location_conflict ? "#f43f5e" : "#38bdf8";
+          L.circleMarker([lat, lon], {
+            radius: 5,
+            color,
+            fillColor: color,
+            fillOpacity: 0.85,
+          })
+            .addTo(miniMap)
+            .bindTooltip(`${f.properties?.name || "Entity"} (${f.properties?.entity_type || ""})`);
+        }
+      });
+    })
+    .catch(() => {});
 }
 
 // Global window helpers for quick actions

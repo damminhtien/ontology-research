@@ -1036,3 +1036,206 @@ button.primary:hover, .btn-primary:hover {
   .map-view-container, .universe-container { height: 75vh; min-height: 480px; }
   .map-drawer { width: 90%; }
 }
+
+/* ==========================================================================
+   COMMAND CENTER HERO, NEXT-LEVEL MAP HUD & ANALYTICS CHARTS
+   ========================================================================== */
+.dashboard-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 20px 24px;
+  background: linear-gradient(135deg, rgba(16, 26, 40, 0.96), rgba(11, 20, 32, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.dashboard-hero-copy h2 {
+  margin: 6px 0 4px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.dashboard-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.map-sub-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: rgba(13, 21, 32, 0.9);
+  border-bottom: 1px solid var(--border);
+}
+.map-filter-pills,
+.map-sector-bookmarks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.bookmark-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.filter-pill,
+.bookmark-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.filter-pill:hover,
+.bookmark-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+.filter-pill.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+.filter-pill.conflict.active {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: #f43f5e;
+  color: #ffe4e6;
+}
+.hud-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.map-toolbelt {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.toolbelt-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(13, 21, 32, 0.88);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.toolbelt-btn:hover,
+.toolbelt-btn.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+  color: #fff;
+}
+
+.map-tool-readout {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 450;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(13, 21, 32, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  color: #fef3c7;
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.map-tool-readout.hidden {
+  display: none;
+}
+
+.map-telemetry-hud {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 450;
+  display: flex;
+  gap: 14px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(13, 21, 32, 0.86);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.map-telemetry-hud strong {
+  color: #38bdf8;
+}
+
+.conflict-pulse {
+  animation: conflict-ring 1.6s infinite;
+}
+@keyframes conflict-ring {
+  0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); }
+  70% { box-shadow: 0 0 0 10px rgba(244, 63, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); }
+}
+
+.d3-chart-box {
+  min-height: 200px;
+  width: 100%;
+}
+.d3-svg-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.analytics-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.analytics-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.analytics-bar-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.analytics-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.analytics-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+}

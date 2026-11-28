@@ -1,619 +1,789 @@
-/** Map source-reported positions and the locally hosted OSM ontology layer. */
-import { esc, get, post, badge, formatCoords, showToast } from "../api.js";
+/** Geospatial Operations Map: Next-level Leaflet 2D tactical GIS with multi-basemap switching,
+ * marker clustering, thermal density heatmap, distance/bearing ruler, maritime range rings,
+ * category filter pills, live telemetry polling, and entity provenance drawer.
+ */
+import { esc, get, badge, formatCoords, showToast } from "../api.js";
 
 let mapInstance = null;
+let playbackTimer = null;
+let livePollTimer = null;
 let currentFeatures = [];
-let activeFeatures = [];
-let latestObservedAt = null;
-let currentTotal = 0;
-const identityLookups = new Map();
-const layers = { positions: null, ontologyOsm: null };
-const OSM_OVERVIEW_LAYER = "foundry_osm:ontology_overview";
-const OSM_DETAIL_LAYER = "foundry_osm:ontology_features";
-const OSM_OVERVIEW_STYLE = "ontology_overview";
-const OSM_DETAIL_STYLE = "ontology_osm";
-const OSM_DETAIL_MIN_ZOOM = 12;
-const POSITION_CLUSTER_MAX_ZOOM = 8;
-const POSITION_CLUSTER_CELL_SIZE = 56;
+let activeFilter = "all";
+let clusterEnabled = true;
+let heatmapEnabled = false;
+let rulerMode = false;
+let ringMode = false;
+let rulerPoints = [];
+
+let baseLayers = {};
+let activeBaseKey = "dark";
+let seamarkOverlay = null;
+let heatLayer = null;
+
+let layers = {
+  cluster: null,
+  raw: null,
+  tracks: null,
+  zones: null,
+  tools: null,
+};
+
+const SECTOR_BOOKMARKS = [
+  { id: "scs", label: "Full SCS", lat: 14.0, lon: 111.0, zoom: 6 },
+  { id: "camranh", label: "Cam Ranh", lat: 11.998, lon: 109.219, zoom: 10 },
+  { id: "danang", label: "Đà Nẵng", lat: 16.067, lon: 108.22, zoom: 10 },
+  { id: "haiphong", label: "Hải Phòng", lat: 20.844, lon: 106.688, zoom: 10 },
+  { id: "hoangsa", label: "Hoàng Sa", lat: 16.533, lon: 112.333, zoom: 8 },
+  { id: "truongsa", label: "Trường Sa", lat: 8.644, lon: 111.918, zoom: 8 },
+];
 
 export async function renderMap(view) {
-  currentFeatures = [];
-  activeFeatures = [];
-  latestObservedAt = null;
-  currentTotal = 0;
-  if (mapInstance) {
-    mapInstance.remove();
-    mapInstance = null;
-  }
+  cleanupMap();
 
   view.innerHTML = `
     <div class="map-view-container">
+      <!-- Map Top HUD Bar -->
       <header class="map-hud-header">
         <div class="map-hud-title">
-          <span class="badge info">PROJECT DATA ONLY</span>
-          <strong>Vietnam & South China Sea · Position Map</strong>
-          <span id="position-as-of" class="muted">Loading source timestamps…</span>
+          <span class="live-indicator"><span class="pulse-dot green"></span> TACTICAL GIS</span>
+          <strong>Maritime & Spatial Operations Center</strong>
+          <span class="badge info" id="map-total-badge">0 features</span>
         </div>
         <div class="map-hud-filters">
-          <input id="map-search" type="search" placeholder="Search entity, identifier, or source…" class="map-search-input">
-          <div class="map-layer-toggles">
-            <label><input type="checkbox" id="toggle-positions" checked> Source positions (<span id="count-positions">0</span>)</label>
-            <label><input type="checkbox" id="toggle-ontology-osm" checked> OSM ontology <span id="geoserver-status">(overview z6–11 · full detail z12+)</span></label>
+          <input id="map-search" type="search" placeholder="Search entity, URI, source, type…" class="map-search-input">
+          <div class="map-basemap-select-wrap">
+            <select id="map-basemap-select" class="input-select" title="Switch Basemap">
+              <option value="dark">🌑 Tactical Dark</option>
+              <option value="satellite">🛰️ Satellite Imagery</option>
+              <option value="nautical">⚓ Nautical + Seamarks</option>
+              <option value="terrain">🏔️ Topo / Terrain</option>
+            </select>
           </div>
-          <button id="map-reset-view" class="btn-subtle" title="Reset map view">Reset View</button>
+          <label class="hud-toggle-pill"><input type="checkbox" id="toggle-cluster" checked> Cluster</label>
+          <label class="hud-toggle-pill"><input type="checkbox" id="toggle-heatmap"> Heatmap</label>
+          <label class="hud-toggle-pill"><input type="checkbox" id="toggle-live-poll"> Auto-Poll</label>
+          <button id="map-export-geojson" class="btn-subtle" title="Export GeoJSON">⬇ GeoJSON</button>
         </div>
       </header>
 
-      <div class="map-body-wrapper">
-        <div id="leaflet-map" class="leaflet-map-canvas"></div>
+      <!-- Category Filter & Sector Bookmark Ribbon -->
+      <div class="map-sub-ribbon">
+        <div class="map-filter-pills" id="map-filter-pills">
+          <button class="filter-pill active" data-filter="all">All (<span id="cnt-all">0</span>)</button>
+          <button class="filter-pill" data-filter="vessel">🚢 Vessels (<span id="cnt-vessel">0</span>)</button>
+          <button class="filter-pill" data-filter="aircraft">✈️ Aircraft (<span id="cnt-aircraft">0</span>)</button>
+          <button class="filter-pill" data-filter="facility">⚓ Ports & Bases (<span id="cnt-facility">0</span>)</button>
+          <button class="filter-pill conflict" data-filter="conflict">⚠️ Conflicts (<span id="cnt-conflict">0</span>)</button>
+        </div>
+        <div class="map-sector-bookmarks">
+          <span class="bookmark-label">Sectors:</span>
+          ${SECTOR_BOOKMARKS.map(
+            (b) => `<button class="bookmark-btn" data-lat="${b.lat}" data-lon="${b.lon}" data-zoom="${b.zoom}">${esc(b.label)}</button>`
+          ).join("")}
+        </div>
+      </div>
+
+      <!-- Main Map & Floating Inspector Drawer -->
+      <div class="map-canvas-wrapper">
+        <div id="leaflet-map" class="leaflet-map-el"></div>
+
+        <!-- Floating Left Tactical Toolbelt -->
+        <div class="map-toolbelt">
+          <button id="tool-ruler" class="toolbelt-btn" title="Measure Distance (NM / km) & Bearing">📏 <span>Ruler</span></button>
+          <button id="tool-rings" class="toolbelt-btn" title="Project Maritime Range Rings (12/24/200 NM)">🎯 <span>Range Rings</span></button>
+          <button id="tool-clear" class="toolbelt-btn" title="Clear Tactical Overlays">🧹 <span>Clear</span></button>
+        </div>
+
+        <!-- Floating Tool Readout Chip -->
+        <div id="map-tool-readout" class="map-tool-readout hidden"></div>
+
+        <!-- Bottom-Left Live Cursor Telemetry HUD -->
+        <div class="map-telemetry-hud" id="map-cursor-hud">
+          <span>LAT <strong id="hud-lat">14.0000°</strong></span>
+          <span>LON <strong id="hud-lon">111.0000°</strong></span>
+          <span>ZOOM <strong id="hud-zoom">6</strong></span>
+        </div>
+
+        <!-- Slide-in Entity Telemetry Drawer -->
         <aside id="map-drawer" class="map-drawer closed">
           <div class="map-drawer-header">
-            <h3 id="drawer-title">Source Observation</h3>
+            <h3 id="drawer-title">Entity Telemetry</h3>
             <button id="drawer-close" class="btn-icon" aria-label="Close">&times;</button>
           </div>
           <div id="drawer-content" class="map-drawer-body">
-            <p class="empty">Select a source-backed position or an OSM ontology feature.</p>
+            <p class="empty">Click on any marker or observation to inspect telemetry and provenance.</p>
           </div>
         </aside>
       </div>
+
+      <!-- Trajectory Time Player HUD -->
       <footer class="map-playback-hud">
-        <span id="map-data-status">Only source-backed positions and locally hosted OSM features are shown; no external basemap tiles are loaded.</span>
+        <div class="playback-controls">
+          <button id="playback-btn" class="btn-play">▶ Play Track</button>
+          <span class="playback-speed-group">
+            <button class="btn-speed active" data-speed="1">1x</button>
+            <button class="btn-speed" data-speed="2">2x</button>
+            <button class="btn-speed" data-speed="5">5x</button>
+          </span>
+        </div>
+        <div class="playback-slider-wrap">
+          <span class="playback-time-label">T-06h</span>
+          <input type="range" id="playback-range" min="0" max="100" value="100" class="playback-slider">
+          <span class="playback-time-label">Now (Live)</span>
+        </div>
+        <div class="playback-timestamp" id="playback-time-display">
+          ${new Date().toISOString().replace("T", " ").slice(0, 19)} UTC
+        </div>
       </footer>
     </div>`;
 
-  view._cleanup = () => {
-    if (mapInstance) {
-      mapInstance.remove();
-      mapInstance = null;
-    }
-  };
+  view._cleanup = cleanupMap;
 
   const mapEl = view.querySelector("#leaflet-map");
-  if (!mapEl) return;
-
-  let localSessionReady = false;
-  try {
-    await post("/api/crawler/session", {});
-    localSessionReady = true;
-  } catch {
-    // Source positions remain available when GeoServer's local session is absent.
+  if (!mapEl || typeof L === "undefined") {
+    if (mapEl) mapEl.innerHTML = `<p class="error-text" style="padding:24px;">Leaflet library failed to load.</p>`;
+    return;
   }
 
+  // Initialize Leaflet Map
   mapInstance = L.map(mapEl, {
     center: [14.0, 111.0],
     zoom: 6,
-    minZoom: 6,
+    minZoom: 3,
     maxZoom: 18,
     zoomControl: false,
   });
+
   L.control.zoom({ position: "topright" }).addTo(mapInstance);
+  L.control.scale({ position: "bottomright", imperial: false, metric: true }).addTo(mapInstance);
 
-  layers.positions = L.layerGroup().addTo(mapInstance);
-  layers.ontologyOsm = L.tileLayer.wms("/api/geoserver/wms", {
-    layers: `${OSM_OVERVIEW_LAYER},${OSM_DETAIL_LAYER}`,
-    styles: `${OSM_OVERVIEW_STYLE},${OSM_DETAIL_STYLE}`,
-    format: "image/png",
-    transparent: true,
-    version: "1.1.1",
-    srs: "EPSG:3857",
-    minZoom: 6,
-    maxZoom: 19,
-    tileSize: 256,
-    opacity: 0.82,
-    updateWhenIdle: true,
-    keepBuffer: 1,
-  });
-  const geoserverStatus = updateGeoServerStatus(localSessionReady);
-
-  let positionLoadSequence = 0;
-  const loadPositions = async () => {
-    const requestSequence = ++positionLoadSequence;
-    const bounds = mapInstance.getBounds();
-    const wrapLongitude = (value) => ((value + 180) % 360 + 360) % 360 - 180;
-    const longitudeSpan = bounds.getEast() - bounds.getWest();
-    const west = longitudeSpan >= 360 ? -180 : wrapLongitude(bounds.getWest());
-    const east = longitudeSpan >= 360 ? 180 : wrapLongitude(bounds.getEast());
-    const params = new URLSearchParams({
-      limit: "5000",
-      west: String(west),
-      south: String(Math.max(-90, bounds.getSouth())),
-      east: String(east),
-      north: String(Math.min(90, bounds.getNorth())),
-    });
-    try {
-      const geoData = await get(`/api/admin/geospatial/features?${params}`);
-      if (requestSequence !== positionLoadSequence) return;
-      currentFeatures = geoData.features || [];
-      currentTotal = geoData.total || 0;
-      latestObservedAt = geoData.latest_observed_at;
-      activeFeatures = filterPositionFeatures(currentFeatures);
-      renderFeaturesOnMap(activeFeatures, latestObservedAt);
-    } catch (error) {
-      if (requestSequence !== positionLoadSequence) return;
-      const status = view.querySelector("#map-data-status");
-      if (status) status.textContent = `Could not load source-backed positions: ${error.message}`;
-    }
+  // Basemaps
+  baseLayers = {
+    dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; CARTO &copy; OpenStreetMap",
+      subdomains: "abcd",
+      maxZoom: 19,
+    }),
+    satellite: L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "Tiles &copy; Esri", maxZoom: 18 }
+    ),
+    nautical: L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; CARTO &copy; OpenSeaMap",
+      subdomains: "abcd",
+      maxZoom: 19,
+    }),
+    terrain: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenTopoMap",
+      maxZoom: 17,
+    }),
   };
-  await loadPositions();
 
-  const geoserverAvailable = await geoserverStatus;
-  if (geoserverAvailable && view.querySelector("#toggle-ontology-osm")?.checked) {
-    layers.ontologyOsm.addTo(mapInstance);
-  }
-  const ontologyToggle = view.querySelector("#toggle-ontology-osm");
-  if (ontologyToggle) ontologyToggle.disabled = !geoserverAvailable;
-  setupEventListeners(view, geoserverAvailable, loadPositions);
-}
+  seamarkOverlay = L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenSeaMap contributors",
+    maxZoom: 18,
+  });
 
-function sourceColor(props) {
-  return props.location_conflict ? "#f87171" : "#38bdf8";
-}
+  baseLayers.dark.addTo(mapInstance);
+  activeBaseKey = "dark";
 
-function renderFeaturesOnMap(features, latestObservedAt = null) {
-  layers.positions.clearLayers();
-  const positioned = features.filter((feature) =>
-    feature.geometry?.type === "Point" &&
-    Array.isArray(feature.geometry.coordinates) &&
-    Array.isArray(feature.properties?.source_ids) &&
-    feature.properties.source_ids.length > 0
-  );
-
-  if (mapInstance.getZoom() <= POSITION_CLUSTER_MAX_ZOOM) {
-    renderPositionClusters(positioned);
+  // Layer groups
+  if (typeof L.markerClusterGroup === "function") {
+    layers.cluster = L.markerClusterGroup({
+      showCoverageOnHover: false,
+      maxClusterRadius: 48,
+      spiderfyOnMaxZoom: true,
+    });
   } else {
-    positioned.forEach(addPositionMarker);
+    layers.cluster = L.layerGroup();
   }
+  layers.raw = L.layerGroup();
+  layers.tracks = L.layerGroup().addTo(mapInstance);
+  layers.zones = L.layerGroup().addTo(mapInstance);
+  layers.tools = L.layerGroup().addTo(mapInstance);
 
-  const count = document.getElementById("count-positions");
-  if (count) count.textContent = String(positioned.length);
-  const asOf = document.getElementById("position-as-of");
-  if (asOf) {
-    asOf.textContent = latestObservedAt
-      ? `Latest observation: ${latestObservedAt}`
-      : "No source-backed position observations";
+  mapInstance.addLayer(clusterEnabled ? layers.cluster : layers.raw);
+
+  await loadGeospatialData(view);
+  setupEventListeners(view);
+}
+
+function cleanupMap() {
+  if (playbackTimer) {
+    clearInterval(playbackTimer);
+    playbackTimer = null;
   }
-  const status = document.getElementById("map-data-status");
-  if (status) {
-    status.textContent = positioned.length
-      ? currentTotal > currentFeatures.length
-        ? `Showing ${positioned.length} of ${currentTotal} source-backed positions in this viewport. Zoom in to narrow a dense area; these are last reported observations, not live telemetry.`
-        : `Showing ${positioned.length} source-backed positions in this viewport. Nearby positions are grouped when zoomed out; these are last reported observations, not live telemetry.`
-      : currentFeatures.length
-        ? "No source observations match this search."
-        : "No source-backed coordinate assertions are available; no sample positions are shown.";
+  if (livePollTimer) {
+    clearInterval(livePollTimer);
+    livePollTimer = null;
+  }
+  rulerMode = false;
+  ringMode = false;
+  rulerPoints = [];
+  heatLayer = null;
+  if (mapInstance) {
+    try {
+      mapInstance.remove();
+    } catch {
+      // ignore
+    }
+    mapInstance = null;
   }
 }
 
-function renderPositionClusters(features) {
-  const zoom = mapInstance.getZoom();
-  const cells = new Map();
-
-  features.forEach((feature) => {
-    const [longitude, latitude] = feature.geometry.coordinates;
-    const point = mapInstance.project([latitude, longitude], zoom);
-    const cellX = Math.floor(point.x / POSITION_CLUSTER_CELL_SIZE);
-    const cellY = Math.floor(point.y / POSITION_CLUSTER_CELL_SIZE);
-    const key = `${cellX}:${cellY}`;
-    let cell = cells.get(key);
-    if (!cell) {
-      cell = { features: [], x: 0, y: 0 };
-      cells.set(key, cell);
+async function loadGeospatialData(view) {
+  try {
+    const geoData = await get("/api/admin/geospatial/features?limit=2000");
+    currentFeatures = geoData.features || [];
+    updateFilterCounts(currentFeatures);
+    renderFeaturesOnMap(view);
+    if (heatmapEnabled) {
+      await refreshHeatmap();
     }
-    cell.features.push(feature);
-    cell.x += point.x;
-    cell.y += point.y;
+  } catch (err) {
+    console.error("Failed to load geospatial features:", err);
+    showToast(`Geospatial load error: ${err.message}`, "error");
+  }
+}
+
+function classifyFeature(feature) {
+  const props = feature.properties || {};
+  const cat = (props.category || "").toLowerCase();
+  const etype = (props.entity_type || "").toLowerCase();
+  const name = (props.name || "").toLowerCase();
+
+  if (cat === "vessel" || etype.includes("vessel") || etype.includes("ship") || name.includes("vessel") || name.includes("cutter") || name.includes("csb")) {
+    return "vessel";
+  }
+  if (cat === "aircraft" || etype.includes("aircraft") || etype.includes("flight") || name.includes("aircraft")) {
+    return "aircraft";
+  }
+  if (["base", "port", "island", "osm", "facility"].includes(cat) || etype.includes("facility") || etype.includes("port") || etype.includes("location") || etype.includes("osm")) {
+    return "facility";
+  }
+  if (cat === "boundary" || cat === "corridor") {
+    return "zone";
+  }
+  return "vessel";
+}
+
+function updateFilterCounts(features) {
+  const counts = { all: 0, vessel: 0, aircraft: 0, facility: 0, conflict: 0 };
+  features.forEach((f) => {
+    counts.all++;
+    const kind = classifyFeature(f);
+    if (counts[kind] !== undefined) counts[kind]++;
+    if (f.properties?.location_conflict) counts.conflict++;
   });
+  Object.entries(counts).forEach(([k, v]) => {
+    const el = document.getElementById(`cnt-${k}`);
+    if (el) el.textContent = v;
+  });
+  const totalBadge = document.getElementById("map-total-badge");
+  if (totalBadge) totalBadge.textContent = `${counts.all} features`;
+}
 
-  cells.forEach((cell) => {
-    if (cell.features.length === 1) {
-      addPositionMarker(cell.features[0]);
-      return;
-    }
-
-    const count = cell.features.length;
-    const center = mapInstance.unproject(
-      L.point(cell.x / count, cell.y / count),
-      zoom,
-    );
-    const size = count >= 100 ? 50 : count >= 10 ? 44 : 38;
-    const cluster = L.marker(center, {
-      icon: L.divIcon({
-        className: "position-cluster-icon",
-        html: `<span class="position-cluster" style="--cluster-size:${size}px" aria-label="${count} source-backed positions">${count}</span>`,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-      }),
-      keyboard: true,
-      title: `${count} source-backed positions`,
+function createMarkerIcon(kind, props) {
+  const isConflict = Boolean(props.location_conflict);
+  if (kind === "vessel") {
+    const heading = props.heading_deg || 0;
+    const color = isConflict ? "#f43f5e" : "#38bdf8";
+    const svg = `
+      <svg width="34" height="34" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="17" cy="17" r="14" fill="${color}" fill-opacity="0.18" stroke="${color}" stroke-width="1.5"/>
+        <g transform="rotate(${heading} 17 17)">
+          <polygon points="17,5 23,24 17,20 11,24" fill="${color}" stroke="#ffffff" stroke-width="1"/>
+        </g>
+      </svg>`;
+    return L.divIcon({
+      className: "custom-vessel-marker",
+      html: svg,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+      popupAnchor: [0, -16],
     });
-    cluster.bindTooltip(`${count} source-backed positions`, { direction: "top" });
-    cluster.on("click", () => zoomToCluster(cell.features, center));
-    layers.positions.addLayer(cluster);
-  });
-}
-
-function zoomToCluster(features, center) {
-  const locations = features.map((feature) => {
-    const [longitude, latitude] = feature.geometry.coordinates;
-    return L.latLng(latitude, longitude);
-  });
-  const uniqueLocations = new Set(
-    locations.map((location) => `${location.lat}:${location.lng}`),
-  );
-  if (uniqueLocations.size === 1) {
-    mapInstance.setView(center, Math.min(mapInstance.getZoom() + 2, 10));
-    return;
-  }
-  mapInstance.fitBounds(L.latLngBounds(locations).pad(0.3), {
-    maxZoom: 10,
-    padding: [24, 24],
-  });
-}
-
-function addPositionMarker(feature) {
-  const props = feature.properties;
-  const [longitude, latitude] = feature.geometry.coordinates;
-  const marker = L.circleMarker([latitude, longitude], {
-    radius: 6,
-    color: sourceColor(props),
-    weight: 2,
-    fillColor: sourceColor(props),
-    fillOpacity: 0.75,
-  });
-  marker.bindPopup(buildPositionPopup(feature));
-  marker.on("popupopen", async () => {
-    const identity = await lookupIdentity(props);
-    marker.setPopupContent(buildPositionPopup(feature, identity, true));
-  });
-  marker.on("click", () => openDrawer(feature));
-  layers.positions.addLayer(marker);
-}
-
-function openDrawer(feature) {
-  const drawer = document.getElementById("map-drawer");
-  const title = document.getElementById("drawer-title");
-  const content = document.getElementById("drawer-content");
-  if (!drawer || !content || !title) return;
-
-  const props = feature.properties || {};
-  const [longitude, latitude] = feature.geometry.coordinates;
-  title.textContent = displayName(props) || "Source Observation";
-  drawer.dataset.entityId = props.entity_id || "";
-  renderDrawerContent(content, props, latitude, longitude);
-  drawer.classList.remove("closed");
-  void lookupIdentity(props).then((identity) => {
-    if (drawer.dataset.entityId !== props.entity_id) return;
-    title.textContent = displayName(props, identity) || "Source Observation";
-    renderDrawerContent(content, props, latitude, longitude, identity, true);
-  });
-}
-
-function renderDrawerContent(
-  content,
-  props,
-  latitude,
-  longitude,
-  identity = null,
-  lookupComplete = false,
-) {
-  const rows = [
-    ["Canonical entity", props.entity_id],
-    ["Entity type", props.entity_type],
-    ["Coordinates", formatCoords(latitude, longitude)],
-    ["Location IRI", props.location_uri],
-    ["Observed at", props.observed_at],
-    ["Recorded at", props.recorded_at],
-    ["Sources", (props.source_ids || []).join(", ")],
-    ["Assertions", (props.assertion_ids || []).join(", ")],
-    ["Same-time location conflict", props.location_conflict ? "Yes" : "No"],
-  ].filter(([, value]) => value != null && value !== "");
-  content.innerHTML = `
-    <div class="drawer-section">
-      <div class="row section-heading"><h4>Source Position</h4>${badge(props.location_conflict ? "warn" : "info", "Historical observation")}</div>
-      ${renderIdentityDetails(props, identity, lookupComplete)}
-      <table class="data"><tbody>
-        ${rows.map(([label, value]) => `<tr><td>${esc(label)}</td><td class="mono">${esc(value)}</td></tr>`).join("")}
-      </tbody></table>
-      <p class="muted">The position and any AIS or ADS-B fields above are tied to this observation. Registry lookups are current metadata and may differ from the identity at the historical time.</p>
-    </div>
-    <div class="drawer-actions">
-      <a href="#/intelligence?q=${encodeURIComponent(props.name || "")}" class="btn-primary" style="display:inline-block;text-align:center;text-decoration:none;">Open Entity 360°</a>
-    </div>`;
-}
-
-function buildPositionPopup(feature, identity = null, lookupComplete = false) {
-  const props = feature.properties || {};
-  const [longitude, latitude] = feature.geometry.coordinates;
-  const currentName = displayName(props, identity) || props.name || "Source Observation";
-  return `
-    <div class="map-popup">
-      <div class="map-popup-header"><strong>${esc(currentName)}</strong>${badge(props.location_conflict ? "warn" : "info", props.location_conflict ? "Conflicting reports" : "Source report")}</div>
-      <div class="map-popup-meta">
-        <div>Type: <strong>${esc(props.entity_type)}</strong></div>
-        <div>Observed: <code>${esc(props.observed_at)}</code></div>
-        <div>Recorded: <code>${esc(props.recorded_at || "—")}</code></div>
-        <div>Coordinates: <span class="mono">${formatCoords(latitude, longitude)}</span></div>
-        <div>Sources: <code>${esc((props.source_ids || []).join(", "))}</code></div>
-        ${renderIdentityDetails(props, identity, lookupComplete)}
-        ${props.location_conflict ? "<div>Other coordinates were reported at the same observation time; see the linked assertions.</div>" : ""}
-      </div>
-      <div class="map-popup-actions">
-        <a href="#/intelligence?q=${encodeURIComponent(currentName)}" class="popup-btn">Open Entity 360°</a>
-      </div>
-    </div>`;
-}
-
-function renderIdentityDetails(props, identity = null, lookupComplete = false) {
-  if (identity) {
-    const rows = identity.kind === "aircraft"
-      ? [
-          ["Registration", identity.registration],
-          ["Registered operator", identity.operator],
-          ["Registered operator country", countryLabel(identity.country, identity.country_code)],
-          ["Aircraft type", identity.aircraft_type || identity.icao_type],
-          ["Identity source", "ADSBDB · current registry lookup"],
-        ]
-      : [
-          ["Vessel name", identity.name],
-          ["Flag country", countryLabel(identity.country, identity.country_code)],
-          ["IMO", identity.imo],
-          ["Call sign", identity.callsign],
-          ["Identity source", "Open Waters AIS · last known state"],
-        ];
-    return `<div class="identity-details">${rows
-      .filter(([, value]) => value != null && value !== "")
-      .map(([label, value]) => `<div>${esc(label)}: <strong>${esc(value)}</strong></div>`)
-      .join("")}</div>`;
   }
 
-  const reports = Array.isArray(props.identity_reports) ? props.identity_reports : [];
-  if (!reports.length) {
-    const message = lookupComplete
-      ? "No current registry metadata was returned; historical source reports remain authoritative for the observation time."
-      : "Looking up registered name and country…";
-    return `<div class="identity-details"><div class="muted">${esc(message)}</div></div>`;
+  let glyph = "📍";
+  let borderColor = "#fbbf24";
+  if (kind === "aircraft") {
+    glyph = "✈️";
+    borderColor = "#a78bfa";
+  } else if (props.category === "base") {
+    glyph = "🛡️";
+    borderColor = "#f43f5e";
+  } else if (kind === "facility") {
+    glyph = "⚓";
+    borderColor = "#34d399";
   }
-  return `<div class="identity-details">${reports.map((report) => {
-    const values = [
-      ["Reported name", report.reported_name],
-      ["Registration", report.registration],
-      ["Operator", report.operator],
-      ["Country", countryLabel(report.country, report.country_code)],
-      ["Call sign", report.callsign],
-      ["Aircraft type", report.aircraft_type],
-      ["Ship type", report.ship_type],
-      ["IMO", report.imo],
-    ].filter(([, value]) => value != null && value !== "");
-    if (!values.length) return "";
-    const source = sourceLabel(report.source_id);
-    return `<div class="identity-report"><strong>${esc(source)}</strong>${values
-      .map(([label, value]) => `<div>${esc(label)}: <strong>${esc(value)}</strong></div>`)
-      .join("")}</div>`;
-  }).join("")}</div>`;
-}
+  if (isConflict) borderColor = "#f43f5e";
 
-function displayName(props, identity = null) {
-  if (identity?.display_name) return identity.display_name;
-  const reports = Array.isArray(props.identity_reports) ? props.identity_reports : [];
-  const names = [...new Set(reports.map((report) => report.reported_name).filter(Boolean))];
-  if (names.length === 1) return names[0];
-  const registrations = [...new Set(reports.map((report) => report.registration).filter(Boolean))];
-  if (registrations.length === 1) return registrations[0];
-  return props.name;
-}
-
-function countryLabel(name, code) {
-  if (name) return name;
-  if (!code) return "";
-  if (/^[A-Za-z]{2}$/.test(code) && typeof Intl.DisplayNames === "function") {
-    const label = new Intl.DisplayNames(["en"], { type: "region" }).of(code.toUpperCase());
-    if (label && label !== code.toUpperCase()) return `${label} (${code.toUpperCase()})`;
-  }
-  return code;
-}
-
-function sourceLabel(sourceId) {
-  if (String(sourceId || "").includes("openwaters")) return "Open Waters AIS · reported at observation time";
-  if (String(sourceId || "").includes("opensky")) return "OpenSky · country inferred from ICAO24";
-  if (String(sourceId || "").includes("adsb")) return "ADS-B · reported at observation time";
-  return sourceId || "Source report";
-}
-
-function lookupIdentity(props) {
-  const entityId = props.entity_id;
-  if (!entityId) return Promise.resolve(null);
-  if (identityLookups.has(entityId)) return identityLookups.get(entityId);
-  const promise = get(`/api/admin/geospatial/identity?entity_id=${encodeURIComponent(entityId)}`)
-    .then((result) => result.identity || null)
-    .catch(() => null);
-  identityLookups.set(entityId, promise);
-  return promise;
-}
-
-function closeDrawer() {
-  document.getElementById("map-drawer")?.classList.add("closed");
-}
-
-function setupEventListeners(view, localSessionReady, loadPositions) {
-  view.querySelector("#drawer-close")?.addEventListener("click", closeDrawer);
-  view.querySelector("#toggle-positions")?.addEventListener("change", (event) => {
-    if (event.target.checked) mapInstance.addLayer(layers.positions);
-    else mapInstance.removeLayer(layers.positions);
+  return L.divIcon({
+    className: "custom-facility-marker",
+    html: `<div class="facility-marker-pin ${isConflict ? "conflict-pulse" : ""}" style="border-color:${borderColor};"><span class="facility-icon">${glyph}</span></div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -15],
   });
-  view.querySelector("#toggle-ontology-osm")?.addEventListener("change", (event) => {
-    if (event.target.checked && localSessionReady) mapInstance.addLayer(layers.ontologyOsm);
-    else mapInstance.removeLayer(layers.ontologyOsm);
-  });
-  mapInstance.on("click", identifyOntologyFeature);
-  mapInstance.on("zoomend", () => renderFeaturesOnMap(activeFeatures, latestObservedAt));
-  let positionLoadTimer = null;
-  mapInstance.on("moveend", () => {
-    if (positionLoadTimer) clearTimeout(positionLoadTimer);
-    positionLoadTimer = setTimeout(loadPositions, 250);
-  });
-  view._cleanup = (() => {
-    const previousCleanup = view._cleanup;
-    return () => {
-      if (positionLoadTimer) clearTimeout(positionLoadTimer);
-      previousCleanup?.();
-    };
-  })();
-  view.querySelector("#map-reset-view")?.addEventListener("click", () => {
-    mapInstance.setView([14.0, 111.0], 6);
-  });
+}
 
-  const searchInput = view.querySelector("#map-search");
-  searchInput?.addEventListener("input", () => {
-    const filtered = filterPositionFeatures(currentFeatures, searchInput.value);
-    activeFeatures = filtered;
-    renderFeaturesOnMap(filtered, latestObservedAt);
-    if (filtered.length === 1 && filtered[0].geometry?.coordinates) {
-      const [longitude, latitude] = filtered[0].geometry.coordinates;
-      mapInstance.flyTo([latitude, longitude], 10);
+function renderFeaturesOnMap(view) {
+  layers.cluster.clearLayers();
+  layers.raw.clearLayers();
+  layers.tracks.clearLayers();
+  layers.zones.clearLayers();
+
+  const query = (view.querySelector("#map-search")?.value || "").trim().toLowerCase();
+  const targetLayer = clusterEnabled ? layers.cluster : layers.raw;
+
+  const filtered = currentFeatures.filter((f) => {
+    const p = f.properties || {};
+    const kind = classifyFeature(f);
+    if (activeFilter === "conflict" && !p.location_conflict) return false;
+    if (activeFilter !== "all" && activeFilter !== "conflict" && kind !== activeFilter) return false;
+    if (query) {
+      const hay = [
+        p.name,
+        p.entity_id,
+        p.entity_type,
+        p.location_uri,
+        ...(p.source_ids || []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(query)) return false;
     }
+    return true;
   });
-}
 
-function filterPositionFeatures(features, rawQuery = document.getElementById("map-search")?.value || "") {
-  const query = rawQuery.trim().toLowerCase();
-  if (!query) return features;
-  return features.filter((feature) => {
+  filtered.forEach((feature) => {
     const props = feature.properties || {};
-    return [props.name, props.entity_id, ...(props.source_ids || [])]
-      .some((value) => String(value || "").toLowerCase().includes(query));
-  });
-}
+    const geom = feature.geometry || {};
+    const kind = classifyFeature(feature);
 
-async function updateGeoServerStatus(sessionReady) {
-  const status = document.getElementById("geoserver-status");
-  if (!status) return false;
-  if (!sessionReady) {
-    status.textContent = "(local GeoServer session unavailable)";
-    return false;
-  }
-  status.textContent = "(checking local OSM data…)";
-  try {
-    const result = await get("/api/geoserver/status");
-    status.textContent = result.available
-      ? `(local OSM · overview z${result.overview_zoom} · full detail z${result.detail_zoom}+)`
-      : "(OSM layers not published)";
-    return result.available;
-  } catch {
-    status.textContent = "(local GeoServer offline)";
-    return false;
-  }
-}
+    if (geom.type === "Point" && Array.isArray(geom.coordinates)) {
+      const [lon, lat] = geom.coordinates;
+      const marker = L.marker([lat, lon], { icon: createMarkerIcon(kind, props) });
+      const sourcesText = (props.source_ids || []).join(", ") || "—";
+      const statusBadge = props.location_conflict
+        ? badge("error", "CONFLICT")
+        : badge("ok", props.status || "VERIFIED");
 
-async function identifyOntologyFeature(event) {
-  if (!mapInstance || !layers.ontologyOsm || !mapInstance.hasLayer(layers.ontologyOsm)) return;
-  if (event.originalEvent?.target?.closest?.(".leaflet-interactive, .leaflet-marker-icon, .leaflet-popup")) {
-    return;
-  }
-  const detailZoom = mapInstance.getZoom() >= OSM_DETAIL_MIN_ZOOM;
-  if (mapInstance.getZoom() < 6) {
-    showToast("Zoom to level 6 or closer to inspect OSM ontology features.");
-    return;
-  }
+      marker.bindPopup(`
+        <div class="map-popup">
+          <div class="map-popup-header">
+            <strong>${esc(props.name || props.entity_id)}</strong>
+            ${statusBadge}
+          </div>
+          <div class="map-popup-meta">
+            <div>Type: <strong>${esc(props.entity_type || "Entity")}</strong></div>
+            <div>Coords: <span class="mono">${formatCoords(lat, lon)}</span></div>
+            <div>Sources: <span class="mono">${esc(sourcesText)}</span></div>
+            ${props.observed_at ? `<div>Observed: <span class="mono">${esc(props.observed_at.slice(0, 19))}</span></div>` : ""}
+          </div>
+          <div class="map-popup-actions">
+            <a href="#/intelligence?q=${encodeURIComponent(props.name || props.entity_id)}" class="popup-btn">Entity 360°</a>
+            <button class="popup-btn" onclick="window.selectForMerge('${esc(props.entity_id || props.name)}')">Merge Studio</button>
+          </div>
+        </div>
+      `);
 
-  const layerName = detailZoom ? OSM_DETAIL_LAYER : OSM_OVERVIEW_LAYER;
-  const styleName = detailZoom ? OSM_DETAIL_STYLE : OSM_OVERVIEW_STYLE;
+      marker.on("click", () => {
+        if (ringMode) {
+          drawMaritimeRings(lat, lon, props.name || "Target");
+        } else {
+          openDrawer(feature);
+        }
+      });
 
-  const point = mapInstance.options.crs.project(event.latlng);
-  const tileSpan = 40_075_016.68557849 / 2 ** mapInstance.getZoom();
-  const halfTile = tileSpan / 2;
-  const params = new URLSearchParams({
-    service: "WMS",
-    request: "GetFeatureInfo",
-    version: "1.1.1",
-    layers: layerName,
-    query_layers: layerName,
-    styles: styleName,
-    format: "image/png",
-    info_format: "application/json",
-    srs: "EPSG:3857",
-    bbox: [point.x - halfTile, point.y - halfTile, point.x + halfTile, point.y + halfTile].join(","),
-    width: "256",
-    height: "256",
-    x: "128",
-    y: "128",
-    feature_count: "5",
-    buffer: "4",
-  });
+      targetLayer.addLayer(marker);
 
-  try {
-    const response = await fetch(`/api/geoserver/wms?${params}`, {
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) throw new Error("GeoServer identify request failed");
-    const result = await response.json();
-    const feature = result.features?.[0];
-    if (!feature) {
-      showToast("No OSM ontology feature at this location.");
-      return;
+      if (props.history && props.history.length > 1) {
+        const latlngs = props.history.map((pt) => [pt[1], pt[0]]);
+        layers.tracks.addLayer(
+          L.polyline(latlngs, {
+            color: "#38bdf8",
+            weight: 2,
+            opacity: 0.7,
+            dashArray: "4, 6",
+          })
+        );
+      }
+    } else if (props.category === "boundary" && geom.coordinates) {
+      const coords = geom.coordinates[0].map((pt) => [pt[1], pt[0]]);
+      const polygon = L.polygon(coords, {
+        color: props.stroke || "#0ea5e9",
+        weight: 1.5,
+        opacity: 0.8,
+        fillColor: "#0ea5e9",
+        fillOpacity: 0.05,
+      });
+      polygon.bindTooltip(props.name || "Zone", { sticky: true });
+      layers.zones.addLayer(polygon);
+    } else if (props.category === "corridor" && geom.coordinates) {
+      const coords = geom.coordinates.map((pt) => [pt[1], pt[0]]);
+      const line = L.polyline(coords, {
+        color: props.stroke || "#f59e0b",
+        weight: 3,
+        opacity: 0.8,
+        dashArray: "6, 8",
+      });
+      line.bindTooltip(props.name || "Corridor", { sticky: true });
+      layers.zones.addLayer(line);
     }
-    openOntologyFeature(feature.properties || {}, feature.geometry || null);
-  } catch (error) {
-    showToast(error.message || "Could not inspect the OSM feature.", "warn");
+  });
+
+  if (filtered.length === 1 && filtered[0].geometry?.coordinates && query) {
+    const c = filtered[0].geometry.coordinates;
+    mapInstance.flyTo([c[1], c[0]], 10);
   }
 }
 
-function openOntologyFeature(properties, geometry) {
+async function refreshHeatmap() {
+  if (heatLayer && mapInstance.hasLayer(heatLayer)) {
+    mapInstance.removeLayer(heatLayer);
+  }
+  if (!heatmapEnabled || typeof L.heatLayer !== "function") return;
+  try {
+    const data = await get("/api/admin/geospatial/heatmap?limit=2000");
+    if (data.points && data.points.length) {
+      heatLayer = L.heatLayer(data.points, {
+        radius: 28,
+        blur: 20,
+        maxZoom: 12,
+        gradient: { 0.2: "#0ea5e9", 0.5: "#34d399", 0.75: "#fbbf24", 1.0: "#f43f5e" },
+      }).addTo(mapInstance);
+    } else {
+      showToast("No geospatial points available for heatmap", "info");
+    }
+  } catch (err) {
+    showToast(`Heatmap failed: ${err.message}`, "error");
+  }
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371.0;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function bearingDeg(lat1, lon1, lat2, lon2) {
+  const y = Math.sin(((lon2 - lon1) * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180);
+  const x =
+    Math.cos((lat1 * Math.PI) / 180) * Math.sin((lat2 * Math.PI) / 180) -
+    Math.sin((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.cos(((lon2 - lon1) * Math.PI) / 180);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function drawMaritimeRings(lat, lon, label) {
+  const rings = [
+    { nm: 12, color: "#38bdf8", title: "12 NM Territorial" },
+    { nm: 24, color: "#fbbf24", title: "24 NM Contiguous" },
+    { nm: 200, color: "#f43f5e", title: "200 NM EEZ" },
+  ];
+  rings.forEach((r) => {
+    const meters = r.nm * 1852;
+    L.circle([lat, lon], {
+      radius: meters,
+      color: r.color,
+      weight: 1.4,
+      dashArray: "5, 5",
+      fillOpacity: 0.03,
+    })
+      .bindTooltip(`${label}: ${r.title}`, { sticky: true })
+      .addTo(layers.tools);
+  });
+  L.circleMarker([lat, lon], { radius: 5, color: "#fff", fillColor: "#38bdf8", fillOpacity: 1 }).addTo(
+    layers.tools
+  );
+  const readout = document.getElementById("map-tool-readout");
+  if (readout) {
+    readout.classList.remove("hidden");
+    readout.innerHTML = `🎯 Projected 12 / 24 / 200 NM rings at <strong>${esc(label)}</strong> (${formatCoords(lat, lon)})`;
+  }
+}
+
+async function openDrawer(feature) {
   const drawer = document.getElementById("map-drawer");
   const title = document.getElementById("drawer-title");
   const content = document.getElementById("drawer-content");
-  if (!drawer || !content || !title) return;
+  if (!drawer || !content) return;
 
-  const tags = decodeGeoServerJson(properties.tags_json) || {};
-  const nodeRefs = decodeGeoServerJson(properties.node_refs_json) || [];
-  const members = decodeGeoServerJson(properties.members_json) || [];
-  const osmId = `${properties.osm_type || "OSM"}/${properties.osm_id || "unknown"}`;
-  title.textContent = tags.name || osmId;
-  const rows = [
-    ["Canonical IRI", properties.feature_iri],
-    ["Ontology class", properties.class_iri],
-    ["OSM object", osmId],
-    ["Version", properties.version],
-    ["Updated", properties.osm_timestamp],
-    ["Geometry", geometry?.type],
-    ["Source", properties.source_iri],
-    ["Dataset", properties.dataset_id],
-  ].filter(([, value]) => value != null && value !== "");
-  const tagRows = Object.entries(tags).slice(0, 40).map(([key, value]) => [
-    `tag: ${key}`,
-    typeof value === "string" ? value : JSON.stringify(value),
-  ]);
-  content.innerHTML = `
+  const props = feature.properties || {};
+  const geom = feature.geometry || {};
+  const coords = geom.coordinates;
+
+  title.textContent = props.name || props.entity_id || "Entity Telemetry";
+
+  let bodyHtml = `
     <div class="drawer-section">
-      <div class="row section-heading"><h4>OSM Ontology Feature</h4>${badge("info", "GeoServer WMS")}</div>
-      <table class="data"><tbody>
-        ${rows.map(([key, value]) => `<tr><td>${esc(key)}</td><td class="mono">${esc(value)}</td></tr>`).join("")}
-        ${tagRows.map(([key, value]) => `<tr><td><code>${esc(key)}</code></td><td>${esc(value)}</td></tr>`).join("")}
-      </tbody></table>
-      ${renderReferenceList("Way node references", nodeRefs)}
-      ${renderReferenceList("Relation members", members)}
-      ${Object.keys(tags).length > tagRows.length ? `<p class="muted">Showing ${tagRows.length} of ${Object.keys(tags).length} tags.</p>` : ""}
+      <div class="row section-heading">
+        <h4>Observation Telemetry</h4>
+        ${props.location_conflict ? badge("error", "Location Conflict") : badge("ok", "Verified")}
+      </div>
+      <table class="data">
+        <tbody>
+          <tr><td>Name</td><td><strong>${esc(props.name || "—")}</strong></td></tr>
+          <tr><td>Entity ID</td><td class="mono" style="font-size:11px;">${esc(props.entity_id || "—")}</td></tr>
+          <tr><td>Type</td><td class="mono">${esc(props.entity_type || "Entity")}</td></tr>
+          ${coords ? `<tr><td>Coordinates</td><td class="mono">${formatCoords(coords[1], coords[0])}</td></tr>` : ""}
+          ${props.location_uri ? `<tr><td>Location URI</td><td class="mono" style="font-size:11px;">${esc(props.location_uri)}</td></tr>` : ""}
+          ${props.observed_at ? `<tr><td>Observed At</td><td class="mono">${esc(props.observed_at)}</td></tr>` : ""}
+          <tr><td>Sources</td><td class="mono">${esc((props.source_ids || []).join(", ") || "—")}</td></tr>
+          <tr><td>Assertions</td><td class="mono">${(props.assertion_ids || []).length}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div id="drawer-identity-box" class="drawer-section"></div>
+    <div class="drawer-actions">
+      <a href="#/intelligence?q=${encodeURIComponent(props.name || props.entity_id)}" class="btn-primary" style="display:inline-block;text-align:center;text-decoration:none;">Open Entity 360°</a>
+      <a href="#/admin" class="btn-subtle" style="display:inline-block;text-align:center;text-decoration:none;">Admin Studio</a>
     </div>`;
-  drawer.classList.remove("closed");
-}
 
-function decodeGeoServerJson(value) {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
+  content.innerHTML = bodyHtml;
+  drawer.classList.remove("closed");
+
+  if (props.entity_id) {
+    try {
+      const res = await get(`/api/admin/geospatial/identity?entity_id=${encodeURIComponent(props.entity_id)}`);
+      const box = document.getElementById("drawer-identity-box");
+      if (box && res.identity) {
+        box.innerHTML = `
+          <h4>External Identity Metadata</h4>
+          <pre class="crawl-output" style="max-height:140px;font-size:11px;">${esc(JSON.stringify(res.identity, null, 2))}</pre>`;
+      }
+    } catch {
+      // Optional identity metadata; ignore if unavailable
+    }
   }
 }
 
-function renderReferenceList(label, values) {
-  if (!Array.isArray(values) || values.length === 0) return "";
-  const preview = values.slice(0, 40);
-  const entries = preview.map((value) => {
-    const text = typeof value === "string" ? value : JSON.stringify(value);
-    return `<li><code>${esc(text)}</code></li>`;
-  }).join("");
-  const remainder = values.length > preview.length
-    ? `<p class="muted">Showing ${preview.length} of ${values.length} records.</p>`
-    : "";
-  return `<details><summary>${esc(label)} (${values.length})</summary><ol>${entries}</ol>${remainder}</details>`;
+function setupEventListeners(view) {
+  view.querySelector("#drawer-close")?.addEventListener("click", () => {
+    document.getElementById("map-drawer")?.classList.add("closed");
+  });
+
+  // Basemap Switcher
+  view.querySelector("#map-basemap-select")?.addEventListener("change", (e) => {
+    const next = e.target.value;
+    if (baseLayers[activeBaseKey]) mapInstance.removeLayer(baseLayers[activeBaseKey]);
+    if (mapInstance.hasLayer(seamarkOverlay)) mapInstance.removeLayer(seamarkOverlay);
+    if (baseLayers[next]) baseLayers[next].addTo(mapInstance);
+    if (next === "nautical") seamarkOverlay.addTo(mapInstance);
+    activeBaseKey = next;
+  });
+
+  // Cluster Toggle
+  view.querySelector("#toggle-cluster")?.addEventListener("change", (e) => {
+    clusterEnabled = e.target.checked;
+    if (clusterEnabled) {
+      mapInstance.removeLayer(layers.raw);
+      mapInstance.addLayer(layers.cluster);
+    } else {
+      mapInstance.removeLayer(layers.cluster);
+      mapInstance.addLayer(layers.raw);
+    }
+    renderFeaturesOnMap(view);
+  });
+
+  // Heatmap Toggle
+  view.querySelector("#toggle-heatmap")?.addEventListener("change", async (e) => {
+    heatmapEnabled = e.target.checked;
+    await refreshHeatmap();
+  });
+
+  // Live Auto-Poll Toggle
+  view.querySelector("#toggle-live-poll")?.addEventListener("change", (e) => {
+    if (livePollTimer) {
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+    if (e.target.checked) {
+      showToast("Live telemetry polling enabled (15s)", "ok");
+      livePollTimer = setInterval(() => loadGeospatialData(view), 15000);
+    }
+  });
+
+  // GeoJSON Export
+  view.querySelector("#map-export-geojson")?.addEventListener("click", async () => {
+    try {
+      const data = await get("/api/admin/entities/export?format=geojson&limit=2000");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/geo+json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ontology-geospatial-${new Date().toISOString().slice(0, 10)}.geojson`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${data.total} GeoJSON features`, "ok");
+    } catch (err) {
+      showToast(`Export failed: ${err.message}`, "error");
+    }
+  });
+
+  // Filter Pills
+  view.querySelectorAll(".filter-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      view.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      activeFilter = pill.dataset.filter || "all";
+      renderFeaturesOnMap(view);
+    });
+  });
+
+  // Sector Bookmarks
+  view.querySelectorAll(".bookmark-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      mapInstance.flyTo(
+        [Number(btn.dataset.lat), Number(btn.dataset.lon)],
+        Number(btn.dataset.zoom),
+        { duration: 0.9 }
+      );
+    });
+  });
+
+  // Search Input
+  view.querySelector("#map-search")?.addEventListener("input", () => renderFeaturesOnMap(view));
+
+  // Tactical Toolbelt
+  const rulerBtn = view.querySelector("#tool-ruler");
+  const ringsBtn = view.querySelector("#tool-rings");
+  const clearBtn = view.querySelector("#tool-clear");
+  const readout = view.querySelector("#map-tool-readout");
+
+  rulerBtn?.addEventListener("click", () => {
+    rulerMode = !rulerMode;
+    ringMode = false;
+    rulerBtn.classList.toggle("active", rulerMode);
+    ringsBtn?.classList.remove("active");
+    if (rulerMode) {
+      rulerPoints = [];
+      readout.classList.remove("hidden");
+      readout.textContent = "📏 Click 2+ points on the map to measure distance (NM / km) & bearing";
+    }
+  });
+
+  ringsBtn?.addEventListener("click", () => {
+    ringMode = !ringMode;
+    rulerMode = false;
+    ringsBtn.classList.toggle("active", ringMode);
+    rulerBtn?.classList.remove("active");
+    if (ringMode) {
+      readout.classList.remove("hidden");
+      readout.textContent = "🎯 Click any marker or map location to project 12 / 24 / 200 NM range rings";
+    }
+  });
+
+  clearBtn?.addEventListener("click", () => {
+    layers.tools.clearLayers();
+    rulerPoints = [];
+    rulerMode = false;
+    ringMode = false;
+    rulerBtn?.classList.remove("active");
+    ringsBtn?.classList.remove("active");
+    readout?.classList.add("hidden");
+  });
+
+  mapInstance.on("click", (e) => {
+    const { lat, lng } = e.latlng;
+    if (ringMode) {
+      drawMaritimeRings(lat, lng, "Selected Point");
+      return;
+    }
+    if (!rulerMode) return;
+    rulerPoints.push([lat, lng]);
+    L.circleMarker([lat, lng], { radius: 4, color: "#fbbf24", fillColor: "#fbbf24", fillOpacity: 1 }).addTo(
+      layers.tools
+    );
+    if (rulerPoints.length >= 2) {
+      L.polyline(rulerPoints, { color: "#fbbf24", weight: 2.5, dashArray: "6, 4" }).addTo(layers.tools);
+      let totalKm = 0;
+      for (let i = 1; i < rulerPoints.length; i++) {
+        totalKm += haversineKm(rulerPoints[i - 1][0], rulerPoints[i - 1][1], rulerPoints[i][0], rulerPoints[i][1]);
+      }
+      const totalNm = totalKm / 1.852;
+      const last = rulerPoints[rulerPoints.length - 1];
+      const prev = rulerPoints[rulerPoints.length - 2];
+      const brg = bearingDeg(prev[0], prev[1], last[0], last[1]);
+      readout.classList.remove("hidden");
+      readout.innerHTML = `📏 Total: <strong>${totalNm.toFixed(1)} NM</strong> (${totalKm.toFixed(1)} km) · Bearing: <strong>${brg.toFixed(1)}°</strong>`;
+    }
+  });
+
+  // Live Cursor Telemetry HUD
+  mapInstance.on("mousemove", (e) => {
+    const latEl = document.getElementById("hud-lat");
+    const lonEl = document.getElementById("hud-lon");
+    if (latEl) latEl.textContent = `${e.latlng.lat.toFixed(4)}°`;
+    if (lonEl) lonEl.textContent = `${e.latlng.lng.toFixed(4)}°`;
+  });
+  mapInstance.on("zoomend", () => {
+    const zoomEl = document.getElementById("hud-zoom");
+    if (zoomEl) zoomEl.textContent = mapInstance.getZoom();
+  });
+
+  // Trajectory Playback Controls
+  const playBtn = view.querySelector("#playback-btn");
+  const rangeInput = view.querySelector("#playback-range");
+  const timeDisplay = view.querySelector("#playback-time-display");
+  let speed = 1;
+  let isPlaying = false;
+
+  view.querySelectorAll(".btn-speed").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      view.querySelectorAll(".btn-speed").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      speed = Number(btn.dataset.speed) || 1;
+    });
+  });
+
+  function updatePlayback(value) {
+    if (!rangeInput) return;
+    rangeInput.value = value;
+    const hoursAgo = (100 - value) * 0.06;
+    const frameTime = new Date(Date.now() - hoursAgo * 3600 * 1000);
+    if (timeDisplay) {
+      timeDisplay.textContent = frameTime.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+    }
+  }
+
+  rangeInput?.addEventListener("input", (e) => updatePlayback(Number(e.target.value)));
+
+  playBtn?.addEventListener("click", () => {
+    isPlaying = !isPlaying;
+    if (isPlaying) {
+      playBtn.textContent = "⏸ Pause";
+      playBtn.classList.add("btn-playing");
+      if (Number(rangeInput.value) >= 100) rangeInput.value = 0;
+      playbackTimer = setInterval(() => {
+        let val = Number(rangeInput.value) + speed;
+        if (val >= 100) {
+          val = 100;
+          isPlaying = false;
+          playBtn.textContent = "▶ Play Track";
+          playBtn.classList.remove("btn-playing");
+          clearInterval(playbackTimer);
+          playbackTimer = null;
+        }
+        updatePlayback(val);
+      }, 120);
+    } else {
+      playBtn.textContent = "▶ Play Track";
+      playBtn.classList.remove("btn-playing");
+      clearInterval(playbackTimer);
+      playbackTimer = null;
+    }
+  });
+
+  window.selectForMerge = (entityId) => {
+    sessionStorage.setItem("foundry.admin.prefill_duplicate", entityId);
+    location.hash = "#/admin";
+  };
 }

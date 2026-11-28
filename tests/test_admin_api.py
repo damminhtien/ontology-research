@@ -552,3 +552,34 @@ class TestAdminExtendedFeatures:
         data = res.json()
         assert data["total"] == 51
         assert "questions" in data
+
+    def test_analytics_timeseries(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/analytics/timeseries", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert data["total_events"] >= 2
+        assert "by_type" in data
+        assert "timeline" in data
+        assert "entity_types" in data
+        assert "geospatial_summary" in data
+
+    def test_geospatial_heatmap(self, client):
+        c, _tmp, _s, _d = client
+        res = c.get("/api/admin/geospatial/heatmap", headers=_auth())
+        assert res.status_code == 200
+        data = res.json()
+        assert "points" in data
+        assert "count" in data
+        assert isinstance(data["points"], list)
+
+    def test_entities_export_json_and_geojson(self, client):
+        c, _tmp, _s, _d = client
+        res_json = c.get("/api/admin/entities/export?format=json", headers=_auth())
+        assert res_json.status_code == 200
+        assert res_json.json()["format"] == "json"
+        assert res_json.json()["total"] >= 2
+
+        res_geo = c.get("/api/admin/entities/export?format=geojson", headers=_auth())
+        assert res_geo.status_code == 200
+        assert res_geo.json()["type"] == "FeatureCollection"
