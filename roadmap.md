@@ -130,10 +130,10 @@ lane trong snapshot lịch sử ở §1. Commit `722e666` đã bổ sung lịch 
 tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bước 7 sẽ nối
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
-**Trạng thái ngày 2026-11-28:** Giai đoạn 0–6 tạo Reference KG MVP đã hoàn tất;
-Giai đoạn 7–9 về production OSINT, đánh giá độc lập và refresh tự động còn mở.
-Default reference
-root hiện có năm nguồn: ITU (109 concepts), Wikidata (2.339 records), FAA
+**Trạng thái ngày 2026-11-28:** Giai đoạn 0–6 đã triển khai Reference KG MVP
+trên local stack. Giai đoạn 7–9 về Entity 360 production, đánh giá độc lập và
+refresh tự động còn mở. Default reference root hiện có năm nguồn: ITU (109
+concepts), Wikidata (2.339 records), FAA
 (5.122 records), DOC 8643 mirror (2.614 concepts, 23.200 assertions) và
 resolution (103.635 assertions). Tổng 137.019 records đã được promote vào
 PostgreSQL `ontology_research`; projection pending = 0, stale/dangling crosswalk
