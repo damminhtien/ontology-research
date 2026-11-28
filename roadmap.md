@@ -144,8 +144,9 @@ Wikidata có 18 quantity statements thuộc 6 aircraft models và 3 quantity
 statements cho ship design class Q1061474; các claim giữ unit, statement
 locator và qualifiers. FAA `ACFTREF.txt` kiểm tra toàn bộ bảng 94.239 mã, còn
 snapshot giữ mẫu ổn định 500 model, 559 manufacturer codes và 30 code concepts.
-Có 21 AIS, 1.637 FAA và 12.747 mirror-to-Wikidata candidates; tất cả vẫn chờ
-review và không có accepted mapping. Mirror được pin tại commit
+Crosswalk snapshot hiện có 101 AIS, 1.957 FAA và 12.747 mirror-to-Wikidata
+candidates (14.805 tổng); tất cả vẫn chờ review và chưa có accepted mapping.
+Mirror được pin tại commit
 `eedae034d2bc17f51da68d62faffe08cfc428329`; payload ghi lần fetch upstream
 2026-11-13. Đây là source bên thứ ba, không phải export do ICAO phát hành;
 license metadata được giữ là `NOASSERTION` theo yêu cầu tiếp tục triển khai.
@@ -154,9 +155,9 @@ Bước 7 có API lịch sử owner/operator có phân trang, nhưng chưa xác 
 feed OSINT production. Bước 8 có pilot A/B/C trên fixture và benchmark
 PostgreSQL adapter synthetic 10K/100K; gold set độc lập và phép đo production
 traffic chưa có. Bước 9 có refresh, diff, preflight và status tooling; refresh
-vẫn chạy thủ công. Status hiện cho thấy mọi projection và crosswalk đều current;
-lệnh status vẫn báo mã lỗi do log lịch sử giữ 2 refresh failures và 2 lần bị
-ngắt.
+vẫn chạy thủ công. Hai builder mới nhất đều thành công; status xác nhận mọi
+projection và crosswalk current, exit code 0. Append-only log vẫn giữ hai lỗi
+và hai lần interruption trước đó.
 
 #### Kiến trúc đích
 
@@ -580,20 +581,38 @@ snapshot, candidate page TestClient p95 giảm từ 72,085 ms xuống 14,477 ms 
 các temporary PostgreSQL 18.7 clusters riêng. Xem
 `benchmarks/evaluations/reports/vehicle-reference-crosswalk-index-v1.json`.
 
-**Default application projection (2026-11-27):** mirror và resolution snapshots
-đã được phát hành vào default reference root; crosswalks được rebuild theo đúng
-snapshot ID mới trước khi promote. PostgreSQL `ontology_research` hiện có đủ năm
-nguồn và 134.219 records; status xác nhận projection pending 0, stale crosswalk
-0 và 51 CQs/SHACL/DAG pass. AIS, mirror B738, FAA và Wikidata model lookups đều
-trả HTTP 200. Candidate page p95 trên database này là 2,478 ms (p50 2,325 ms;
-10 warm-up, 51 đo). TestClient không đo TCP hoặc tải đồng thời. Bản dump các
-bảng reference trước promotion và backup manifest được giữ ngoài repo. Status
-CLI vẫn exit 1 do hai lỗi và hai interruption lịch sử trong refresh log. Xem
-`benchmarks/evaluations/reports/vehicle-reference-application-projection-v1.json`.
+**Initial application projection (2026-11-27, 14:42 UTC):** mirror và
+resolution snapshots được phát hành vào default reference root; crosswalks
+được rebuild trước khi promote. PostgreSQL `ontology_research` có năm nguồn và
+134.219 records; pending 0, stale crosswalk 0, 51 CQs/SHACL/DAG pass. Candidate
+page p50/p95 là 2,325/2,478 ms với 14.405 candidates. Tại thời điểm đó status
+CLI exit 1 vì maritime refresh mới nhất đang `interrupted`, dù projection và
+crosswalk đều current. Xem report v1 để giữ nguyên số đo ban đầu.
+
+**Current application projection (2026-11-27, 15:55 UTC):** offline replay của
+maritime Wikidata thành công; ba source-to-Wikidata crosswalks được rebuild theo
+snapshot mới. `ontology_research` có năm nguồn và 137.019 records: 101 AIS,
+1.957 FAA và 12.747 mirror candidates, tất cả candidate-only. Status hiện exit
+0, projection pending 0, stale/dangling crosswalk 0; hai latest refreshes
+succeeded. Bốn exact API smoke lookups và candidate page trả HTTP 200. Ngày
+2026-11-28, sau khi khởi động lại PostgreSQL local, kiểm tra lại thấy 137.019
+records, migration 008 applied, status exit 0 và cả năm API smoke routes vẫn HTTP
+200. Dump trước crosswalk refresh cũng restore thành công vào test database độc lập,
+khôi phục đúng 134.219 records và 14.405 candidate links.
+
+Candidate page mới p50/p95 là 3,293/3,596 ms, 10 warm-up và 51 đo. Lần đo sau
+refresh nhưng trước tối ưu và maintenance đạt p95 164,739 ms. Migration 008 thêm
+MCV statistics cho `predicate_iri` và `literal_value`; query tổng trang dùng
+`GROUP BY subject_id`, và publisher chạy `ANALYZE` sau promotion. Sau query rewrite
+và `VACUUM ANALYZE` hai bảng reference được cập nhật, p95 còn 3,596 ms. Đây là
+hiệu quả kết hợp của query change và maintenance; TestClient không đo TCP hay
+tải đồng thời. Xem
+`benchmarks/evaluations/reports/vehicle-reference-application-projection-v2.json`.
 
 **Hoàn tất implementation khi:** API trả type/model/specification kèm nguồn,
-phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Benchmark
-trên data thật là điều kiện nghiệm thu kế tiếp, không phải kết quả đã đo.
+phục vụ lookup có index PostgreSQL và giữ query contracts bounded. Local
+application benchmark hiện đã có; production traffic benchmark và gold-set
+accuracy vẫn là điều kiện nghiệm thu.
 
 ##### Bước 7 — Liên kết individual vehicles với Reference KG
 

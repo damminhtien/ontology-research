@@ -114,7 +114,9 @@
     "stale_crosswalk_count": 0,
     "historical_refresh_failures": 2,
     "historical_refresh_interruptions": 2,
-    "note": "Exit status reflects append-only historical refresh attempts, not the current projection or crosswalk state."
+    "latest_maritime_state_at_capture": "interrupted",
+    "latest_aviation_state_at_capture": "succeeded",
+    "note": "Exit status was nonzero because the latest maritime refresh attempt was interrupted; current projection and crosswalk counts were clean. A later offline replay succeeded; see vehicle-reference-application-projection-v2.json."
   },
   "limits": [
     "TestClient measurements exclude TCP transport and concurrent request load; they are not production traffic SLOs.",

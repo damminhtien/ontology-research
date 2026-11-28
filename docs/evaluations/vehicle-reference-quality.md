@@ -161,36 +161,60 @@ after runs used separate temporary clusters, without TCP, concurrent load or
 production data. Results and code hashes are in
 `benchmarks/evaluations/reports/vehicle-reference-crosswalk-index-v1.json`.
 
-## Default application projection
+## Initial default application projection
 
-On 2026-11-27, the pinned mirror snapshot and a refreshed resolution snapshot
-were added to the default reference root. The crosswalks were rebuilt against
-the new mirror snapshot ID before publication. The local application database
-`ontology_research` now projects five sources and 134,219 records. Publication
-preflight passed 51 competency queries, SHACL and the dependency DAG; current
-projection pending count and stale crosswalk count are both zero. Four exact
-AIS, mirror, FAA and Wikidata model smoke queries returned HTTP 200.
+At the initial publication on 2026-11-27, the pinned mirror snapshot and a
+resolution snapshot were added to the default reference root. The local
+application database `ontology_research` projected five sources and 134,219
+records. Publication preflight passed 51 competency queries, SHACL and the
+dependency DAG; projection pending count and stale crosswalk count were both
+zero. Four exact AIS, mirror, FAA and Wikidata model smoke queries returned
+HTTP 200.
 
 The one-row candidate page returned all 14,405 candidate mappings in the total
 count, returned one candidate, and measured p50 2.325 ms/p95 2.478 ms over 10
 warm-ups and 51 `TestClient` requests. This is a local in-process measurement
 against the persistent application PostgreSQL database. It excludes TCP and
-concurrent traffic. The status CLI exits nonzero because its append-only log
-still contains two historical refresh failures and two interruptions, although
-the current projection is complete and the crosswalks are fresh. A backup of
-the prior reference tables and manifests is recorded in the report:
+concurrent traffic. At capture time the status CLI exited nonzero because the
+latest maritime refresh attempt was interrupted; pending projection and stale
+crosswalk counts were zero. The append-only log contained two failures and two
+interruptions. A backup of the prior reference tables and manifests is
+recorded in the report:
 `benchmarks/evaluations/reports/vehicle-reference-application-projection-v1.json`.
+
+## Current projection and crosswalk pagination
+
+The offline maritime replay completed on 2026-11-27, and all three
+source-to-Wikidata crosswalk groups were rebuilt against the new Wikidata
+snapshot. The default application database now projects five sources and
+137,019 records. The resolution snapshot contains 14,805 candidate-only
+crosswalks: 101 AIS, 1,957 FAA and 12,747 DOC 8643 mirror mappings. None have
+been accepted. Projection pending, stale crosswalk and dangling candidate
+counts are all zero; all 51 CQs, SHACL and dependency DAG checks passed.
+
+The grouped crosswalk count query and PostgreSQL MCV statistics are now applied.
+The publisher refreshes query-planner statistics after a changed promotion.
+After the query rewrite and targeted `VACUUM ANALYZE`, the candidate page
+measured p50 3.293 ms/p95 3.596 ms (10 warm-ups, 51 requests, nearest-rank
+percentiles). A same-database measurement before those changes was p95 164.739
+ms; the reduction combines the SQL rewrite with database maintenance. The
+reported API timing uses one in-process `TestClient`; it does not cover TCP,
+concurrent clients or production traffic. The current status CLI exits 0; the
+append-only log still records two earlier failures and two interruptions. The
+snapshot IDs, hashes, API smoke results, query plan, backup and limits are in
+`benchmarks/evaluations/reports/vehicle-reference-application-projection-v2.json`.
+A 2026-11-28 recheck after restarting PostgreSQL confirmed the same record and
+candidate counts, clean status, and HTTP 200 for all five smoke routes. The prior
+reference dump also restored into an isolated test database with its recorded
+134,219-row and 14,405-candidate counts.
 
 Crosswalk precision and global classification accuracy remain unestimated:
 the fixture has no independent human adjudication, and a `candidate` mapping is
 a review state rather than an accepted identity. The report also surfaces
 incomplete fixture assertions instead of treating missing evidence as a
-correctly sourced fact. The current local source snapshots contain 21 AIS to
-Wikidata ship-type candidates (147 crosswalk assertions); each remains in the
-review queue, and this count does not measure precision. The default reference
-root now contains maritime and aviation snapshots; a human-adjudicated gold set
-and representative production traffic are still needed to measure accuracy and
-production latency.
+correctly sourced fact. The 14,805 current candidate count records review work,
+not measured precision. A human-adjudicated gold set and representative
+production traffic are still needed to measure accuracy and production latency.
 
 ## Design targets
 
