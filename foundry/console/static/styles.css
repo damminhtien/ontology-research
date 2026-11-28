@@ -1479,3 +1479,119 @@ button.primary:hover, .btn-primary:hover {
   font-weight: 600;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
+
+/* ==========================================================================
+   C4I SYSTEM STYLES: POSTURE, IFF, MULTI-INT, C2 ORDERS & LINK-16
+   ========================================================================== */
+.posture-select {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hud-accent);
+  background: rgba(11, 18, 28, 0.92);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.posture-defcon-2 .map-hud-header {
+  border-bottom-color: rgba(244, 63, 94, 0.65);
+  box-shadow: inset 0 -2px 18px rgba(244, 63, 94, 0.18);
+}
+
+.sitrep-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sitrep-tab {
+  padding: 7px 4px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.sitrep-tab.active {
+  color: var(--hud-accent);
+  border-bottom-color: var(--hud-accent);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.iff-pill {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.iff-friendly { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+.iff-neutral { background: rgba(52, 211, 153, 0.2); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.45); }
+.iff-suspect { background: rgba(251, 191, 36, 0.2); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); }
+.iff-hostile { background: rgba(244, 63, 94, 0.25); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.6); }
+
+.iff-selector-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.iff-btn {
+  padding: 5px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.iff-btn.active {
+  border-color: var(--hud-accent);
+  background: var(--hud-glow);
+  color: #fff;
+}
+
+.c4i-alert-row,
+.c4i-order-card {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+}
+.c4i-alert-row.sev-critical {
+  border-color: rgba(244, 63, 94, 0.55);
+  background: rgba(244, 63, 94, 0.08);
+}
+.c4i-alert-row.sev-warning {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.06);
+}
+.c4i-alert-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.c4i-alert-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.c4i-alert-detail {
+  font-size: 10px;
+  color: var(--muted);
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+.datalink-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}

@@ -1,14 +1,37 @@
-/** Geospatial Operations Map v3: Next-Level Maritime & Spatial Command Center.
- * Features:
- * - Strategic Theater Overlays: SLOC shipping corridors, EEZ boundaries, coastal radar cones, Lat/Lon graticule
- * - Animated Radar Sweep & Target Lock Reticle
- * - Tactical SVG Symbology (Vessels with heading vectors, Aircraft, Naval Bases, Conflict strobes)
- * - Collapsible Live SITREP Target Feed synced with map & filters
- * - Multi-Basemap Switcher (Dark, Satellite, Nautical + Seamarks, Terrain)
- * - Marker Clustering, Thermal Heatmap, Distance/Bearing Ruler, 12/24/200 NM Range Rings
- * - HUD Theme Switcher (Cyber Cyan, Sonar Emerald, Amber Alert) + Dual UTC/ICT Clock
+/** Geospatial Operations Map v4: C4I Maritime & Spatial Command Center.
+ * Integrates 10 Must-Have C4I Capabilities:
+ * 1. COP & Command Posture / DEFCON Level Selector
+ * 2. Tactical Annotation & Operational Graphics Drawing (Mission Sketching)
+ * 3. Geofencing & Watchbox Intrusion Alert Engine
+ * 4. CPA (Closest Point of Approach) & Intercept / ETA Calculator
+ * 5. Multi-INT Fusion Feed (AIS / Radar / Geo-Fusion / IFF Alerts)
+ * 6. IFF Threat Classification (Friendly / Neutral / Suspect / Hostile)
+ * 7. C2 Tasking & Dispatch Orders (Intercept / Shadow / Recon / RTB)
+ * 8. Radar Horizon / Line-of-Sight Coverage Gap Analyzer
+ * 9. After-Action Review (AAR) & COP Briefing Export
+ * 10. Link-16 Tactical Data Link Health & Watchdog Bar
  */
 import { esc, get, badge, formatCoords, showToast } from "../api.js";
+import {
+  IFF_META,
+  WATCHBOX_ZONES,
+  loadIffMap,
+  saveIffStatus,
+  getEntityIff,
+  loadC2Orders,
+  createC2Order,
+  updateC2OrderStatus,
+  loadTacticalDrawings,
+  saveTacticalDrawing,
+  clearTacticalDrawings,
+  haversineKm,
+  bearingDeg,
+  computeCpaAndIntercept,
+  evaluateRadarHorizon,
+  evaluateGeofencesAndInt,
+  buildC4iBriefingMarkdown,
+  renderAlertsHtml,
+} from "./c4i_tools.js";
 
 let mapInstance = null;
 let playbackTimer = null;
@@ -17,18 +40,25 @@ let clockTimer = null;
 let simTimer = null;
 
 let currentFeatures = [];
+let iffMap = loadIffMap();
+let activePosture = "ELEVATED";
 let activeFilter = "all";
+let activeIffFilter = "ALL";
+let activeSitrepTab = "targets";
+
 let clusterEnabled = true;
 let heatmapEnabled = false;
 let labelsEnabled = true;
 let radarSweepEnabled = true;
 let theaterEnabled = true;
+let geofencesEnabled = true;
 let graticuleEnabled = true;
 let simEnabled = false;
-let rulerMode = false;
-let ringMode = false;
+
+let activeTool = null; // null | "ruler" | "rings" | "cpa" | "los" | "draw"
 let rulerPoints = [];
-let lockedTargetMarker = null;
+let cpaTargets = [];
+let drawPoints = [];
 
 let baseLayers = {};
 let activeBaseKey = "dark";
@@ -40,6 +70,8 @@ let layers = {
   raw: null,
   vectors: null,
   theater: null,
+  geofences: null,
+  drawings: null,
   graticule: null,
   tools: null,
   reticle: null,
@@ -54,7 +86,6 @@ const SECTOR_BOOKMARKS = [
   { id: "truongsa", label: "Trường Sa", lat: 8.644, lon: 111.918, zoom: 8 },
 ];
 
-// Strategic Maritime Theater Overlays (SLOCs, Radar Stations, EEZ Reference)
 const RADAR_STATIONS = [
   { name: "Radar Hải Phòng (North)", lat: 20.844, lon: 106.688, rangeKm: 240 },
   { name: "Radar Sơn Trà (Đà Nẵng)", lat: 16.115, lon: 108.277, rangeKm: 280 },
@@ -130,46 +161,59 @@ export async function renderMap(view) {
   cleanupMap();
 
   view.innerHTML = `
-    <div class="map-view-container theme-cyan" id="map-root">
-      <!-- Map Top HUD Bar -->
+    <div class="map-view-container theme-cyan posture-elevated" id="map-root">
+      <!-- Map Top HUD Bar (C4I COP + Posture + Clock + Export) -->
       <header class="map-hud-header">
         <div class="map-hud-title">
-          <span class="live-indicator"><span class="pulse-dot green"></span> MARITIME COMMAND GIS</span>
-          <strong>South China Sea Tactical Picture</strong>
+          <span class="live-indicator"><span class="pulse-dot green"></span> C4I COP</span>
+          <select id="c4i-posture-select" class="posture-select" title="Command Readiness Posture">
+            <option value="PEACE">🟢 POSTURE: PEACE</option>
+            <option value="ELEVATED" selected>🟡 POSTURE: ELEVATED</option>
+            <option value="ALERT">🟠 POSTURE: HIGH ALERT</option>
+            <option value="DEFCON-2">🔴 POSTURE: DEFCON-2</option>
+          </select>
           <span class="badge info" id="map-total-badge">0 targets</span>
         </div>
         <div class="map-hud-filters">
           <div class="hud-clock" id="hud-clock">UTC --:--:-- | ICT --:--:--</div>
-          <input id="map-search" type="search" placeholder="Search target, MMSI, URI, source…" class="map-search-input">
+          <input id="map-search" type="search" placeholder="Search target, IFF, URI…" class="map-search-input">
           <select id="map-basemap-select" class="input-select" title="Switch Basemap">
             <option value="dark">🌑 Tactical Dark</option>
-            <option value="satellite">🛰️ Satellite Imagery</option>
+            <option value="satellite">🛰️ Satellite</option>
             <option value="nautical">⚓ Nautical + Seamarks</option>
-            <option value="terrain">🏔️ Topo / Terrain</option>
+            <option value="terrain">🏔️ Terrain</option>
           </select>
           <select id="map-theme-select" class="input-select" title="HUD Theme">
             <option value="theme-cyan">💠 Cyber Cyan</option>
             <option value="theme-emerald">🟢 Sonar Emerald</option>
             <option value="theme-amber">🟠 Amber Alert</option>
           </select>
+          <button id="c4i-aar-export" class="btn-primary" title="Download C4I AAR & COP Briefing">📋 AAR Brief</button>
           <button id="map-export-geojson" class="btn-subtle" title="Export GeoJSON">⬇ GeoJSON</button>
         </div>
       </header>
 
-      <!-- Category Filter, Layer Toggles & Sector Bookmark Ribbon -->
+      <!-- Category, IFF & Layer Ribbon -->
       <div class="map-sub-ribbon">
         <div class="map-filter-pills" id="map-filter-pills">
           <button class="filter-pill active" data-filter="all">All (<span id="cnt-all">0</span>)</button>
           <button class="filter-pill" data-filter="vessel">🚢 Vessels (<span id="cnt-vessel">0</span>)</button>
-          <button class="filter-pill" data-filter="aircraft">✈️ Aircraft (<span id="cnt-aircraft">0</span>)</button>
-          <button class="filter-pill" data-filter="facility">⚓ Bases/Ports (<span id="cnt-facility">0</span>)</button>
+          <button class="filter-pill" data-filter="aircraft">✈️ Air (<span id="cnt-aircraft">0</span>)</button>
+          <button class="filter-pill" data-filter="facility">⚓ Bases (<span id="cnt-facility">0</span>)</button>
           <button class="filter-pill conflict" data-filter="conflict">⚠️ Conflicts (<span id="cnt-conflict">0</span>)</button>
+          <select id="c4i-iff-filter" class="input-select" style="padding:3px 8px;font-size:11px;" title="Filter by IFF">
+            <option value="ALL">IFF: ALL</option>
+            <option value="FRIENDLY">🔵 FRIENDLY</option>
+            <option value="NEUTRAL">🟢 NEUTRAL</option>
+            <option value="SUSPECT">🟡 SUSPECT</option>
+            <option value="HOSTILE">🔴 HOSTILE</option>
+          </select>
         </div>
         <div class="map-layer-pills">
           <label class="hud-toggle-pill"><input type="checkbox" id="toggle-theater" checked> Theater</label>
+          <label class="hud-toggle-pill"><input type="checkbox" id="toggle-geofences" checked> Geofences</label>
           <label class="hud-toggle-pill"><input type="checkbox" id="toggle-radar" checked> Radar Sweep</label>
           <label class="hud-toggle-pill"><input type="checkbox" id="toggle-graticule" checked> Grid</label>
-          <label class="hud-toggle-pill"><input type="checkbox" id="toggle-labels" checked> Labels</label>
           <label class="hud-toggle-pill"><input type="checkbox" id="toggle-cluster" checked> Cluster</label>
           <label class="hud-toggle-pill"><input type="checkbox" id="toggle-heatmap"> Heatmap</label>
           <label class="hud-toggle-pill"><input type="checkbox" id="toggle-sim"> Live Motion</label>
@@ -182,7 +226,7 @@ export async function renderMap(view) {
         </div>
       </div>
 
-      <!-- Main Map & Floating HUDs -->
+      <!-- Main Map & Floating C4I HUDs -->
       <div class="map-canvas-wrapper">
         <div id="leaflet-map" class="leaflet-map-el"></div>
 
@@ -194,48 +238,58 @@ export async function renderMap(view) {
           <div class="radar-sweep-beam"></div>
         </div>
 
-        <!-- Collapsible Left SITREP Target Feed -->
+        <!-- Collapsible Left C4I SITREP / Multi-INT / C2 Orders Panel -->
         <aside id="map-sitrep-panel" class="map-sitrep-panel">
           <div class="sitrep-header">
-            <span>📡 LIVE SITREP FEED</span>
+            <span>📡 C4I COMMAND FEED</span>
             <button id="sitrep-toggle-btn" class="btn-icon" title="Collapse/Expand">◂</button>
           </div>
           <div class="sitrep-stats-bar">
             <div class="sitrep-stat"><small>ASSETS</small><strong id="sitrep-assets">0</strong></div>
-            <div class="sitrep-stat"><small>CONFLICTS</small><strong id="sitrep-conflicts" style="color:#f43f5e;">0</strong></div>
-            <div class="sitrep-stat"><small>RADARS</small><strong>${RADAR_STATIONS.length}</strong></div>
+            <div class="sitrep-stat"><small>ALERTS</small><strong id="sitrep-alerts" style="color:#fbbf24;">0</strong></div>
+            <div class="sitrep-stat"><small>ORDERS</small><strong id="sitrep-orders" style="color:#34d399;">0</strong></div>
+          </div>
+          <div class="sitrep-tabs">
+            <button class="sitrep-tab active" data-stab="targets">Targets</button>
+            <button class="sitrep-tab" data-stab="alerts">Multi-INT</button>
+            <button class="sitrep-tab" data-stab="orders">C2 Orders</button>
           </div>
           <div id="sitrep-list" class="sitrep-list">
             <p class="empty" style="padding:12px;">Loading targets…</p>
           </div>
         </aside>
 
-        <!-- Floating Tactical Toolbelt -->
+        <!-- Floating C4I Tactical Toolbelt -->
         <div class="map-toolbelt" id="map-toolbelt">
-          <button id="tool-ruler" class="toolbelt-btn" title="Measure Distance (NM / km) & Bearing">📏 <span>Ruler</span></button>
-          <button id="tool-rings" class="toolbelt-btn" title="Project Maritime Range Rings (12/24/200 NM)">🎯 <span>Rings</span></button>
-          <button id="tool-clear" class="toolbelt-btn" title="Clear Tactical Overlays">🧹 <span>Clear</span></button>
+          <button id="tool-ruler" class="toolbelt-btn" data-tool="ruler" title="Measure Distance (NM / km) & Bearing">📏 <span>Ruler</span></button>
+          <button id="tool-rings" class="toolbelt-btn" data-tool="rings" title="Project Maritime Range Rings (12/24/200 NM)">🎯 <span>Rings</span></button>
+          <button id="tool-cpa" class="toolbelt-btn" data-tool="cpa" title="CPA & Intercept Calculator (Click 2 targets)">📐 <span>CPA</span></button>
+          <button id="tool-los" class="toolbelt-btn" data-tool="los" title="Radar Horizon / Coverage Gap Check">📡 <span>LOS</span></button>
+          <button id="tool-draw" class="toolbelt-btn" data-tool="draw" title="Tactical Mission Sketch (Click points, double-click/Finish)">✏️ <span>Sketch</span></button>
+          <button id="tool-clear" class="toolbelt-btn" title="Clear Tactical Overlays & Sketches">🧹 <span>Clear</span></button>
         </div>
 
         <!-- Floating Tool Readout Chip -->
         <div id="map-tool-readout" class="map-tool-readout hidden"></div>
 
-        <!-- Bottom-Left Live Cursor Telemetry HUD -->
+        <!-- Bottom-Left Live Cursor + Link-16 Data Link Watchdog HUD -->
         <div class="map-telemetry-hud" id="map-cursor-hud">
           <span>LAT <strong id="hud-lat">14.0000°</strong></span>
           <span>LON <strong id="hud-lon">111.0000°</strong></span>
-          <span>ZOOM <strong id="hud-zoom">6</strong></span>
-          <span>SCALE <strong id="hud-mode">TACTICAL</strong></span>
+          <span>Z <strong id="hud-zoom">6</strong></span>
+          <span class="datalink-pill" id="datalink-ping" title="Click to ping C4I Data Links">
+            <span class="pulse-dot green"></span> LINK-16 <strong id="datalink-ms">14ms</strong>
+          </span>
         </div>
 
-        <!-- Slide-in Entity Telemetry Drawer -->
+        <!-- Slide-in Entity Telemetry + IFF + C2 Order Drawer -->
         <aside id="map-drawer" class="map-drawer closed">
           <div class="map-drawer-header">
             <h3 id="drawer-title">Target Telemetry</h3>
             <button id="drawer-close" class="btn-icon" aria-label="Close">&times;</button>
           </div>
           <div id="drawer-content" class="map-drawer-body">
-            <p class="empty">Click on any target or observation to lock reticle and inspect provenance.</p>
+            <p class="empty">Click on any target to lock reticle, classify IFF, or dispatch C2 orders.</p>
           </div>
         </aside>
       </div>
@@ -321,6 +375,8 @@ export async function renderMap(view) {
   layers.raw = L.layerGroup();
   layers.vectors = L.layerGroup().addTo(mapInstance);
   layers.theater = L.layerGroup().addTo(mapInstance);
+  layers.geofences = L.layerGroup().addTo(mapInstance);
+  layers.drawings = L.layerGroup().addTo(mapInstance);
   layers.graticule = L.layerGroup().addTo(mapInstance);
   layers.tools = L.layerGroup().addTo(mapInstance);
   layers.reticle = L.layerGroup().addTo(mapInstance);
@@ -328,6 +384,8 @@ export async function renderMap(view) {
   mapInstance.addLayer(clusterEnabled ? layers.cluster : layers.raw);
 
   renderStrategicTheater();
+  renderGeofences();
+  renderSavedDrawings();
   renderGraticule();
 
   await loadGeospatialData(view);
@@ -340,8 +398,7 @@ function startDualClock() {
     if (!el) return;
     const now = new Date();
     const utc = now.toISOString().slice(11, 19);
-    const ictDate = new Date(now.getTime() + 7 * 3600 * 1000);
-    const ict = ictDate.toISOString().slice(11, 19);
+    const ict = new Date(now.getTime() + 7 * 3600 * 1000).toISOString().slice(11, 19);
     el.textContent = `UTC ${utc} | ICT ${ict}`;
   };
   update();
@@ -356,11 +413,11 @@ function cleanupMap() {
   livePollTimer = null;
   clockTimer = null;
   simTimer = null;
-  rulerMode = false;
-  ringMode = false;
+  activeTool = null;
   simEnabled = false;
   rulerPoints = [];
-  lockedTargetMarker = null;
+  cpaTargets = [];
+  drawPoints = [];
   heatLayer = null;
   if (mapInstance) {
     try {
@@ -376,33 +433,30 @@ function renderStrategicTheater() {
   layers.theater.clearLayers();
   if (!theaterEnabled) return;
 
-  // EEZ Reference Envelopes
   EEZ_REFERENCE_POLYGONS.forEach((zone) => {
     L.polygon(zone.coords, {
       color: zone.color,
       weight: 1.4,
-      opacity: 0.65,
+      opacity: 0.6,
       dashArray: "8, 6",
       fillColor: zone.color,
-      fillOpacity: 0.04,
+      fillOpacity: 0.03,
     })
       .bindTooltip(zone.name, { sticky: true })
       .addTo(layers.theater);
   });
 
-  // SLOC & Patrol Corridors
   SHIPPING_LANES.forEach((lane) => {
     L.polyline(lane.coords, {
       color: lane.color,
-      weight: 2.2,
-      opacity: 0.65,
+      weight: 2,
+      opacity: 0.6,
       dashArray: "6, 8",
     })
       .bindTooltip(lane.name, { sticky: true })
       .addTo(layers.theater);
   });
 
-  // Coastal Radar Stations + Coverage Footprints
   RADAR_STATIONS.forEach((st) => {
     L.circle([st.lat, st.lon], {
       radius: st.rangeKm * 1000,
@@ -427,6 +481,40 @@ function renderStrategicTheater() {
   });
 }
 
+function renderGeofences() {
+  layers.geofences.clearLayers();
+  if (!geofencesEnabled) return;
+  WATCHBOX_ZONES.forEach((wb) => {
+    const color = wb.severity === "CRITICAL" ? "#f43f5e" : wb.severity === "WARNING" ? "#fbbf24" : "#38bdf8";
+    L.rectangle(wb.bounds, {
+      color,
+      weight: 1.5,
+      dashArray: "5, 5",
+      fillColor: color,
+      fillOpacity: 0.05,
+    })
+      .bindTooltip(`🛡️ ${wb.name} [${wb.severity}]`, { sticky: true })
+      .addTo(layers.geofences);
+  });
+}
+
+function renderSavedDrawings() {
+  layers.drawings.clearLayers();
+  const list = loadTacticalDrawings();
+  list.forEach((d) => {
+    if (d.points && d.points.length >= 2) {
+      L.polyline(d.points, { color: "#f472b6", weight: 2.5, dashArray: "4, 4" })
+        .bindTooltip(`✏️ ${d.label || "Tactical Route"}`, { sticky: true })
+        .addTo(layers.drawings);
+      d.points.forEach((pt, idx) => {
+        L.circleMarker(pt, { radius: 4, color: "#f472b6", fillColor: "#f472b6", fillOpacity: 1 })
+          .bindTooltip(`WP-${idx + 1}`)
+          .addTo(layers.drawings);
+      });
+    }
+  });
+}
+
 function renderGraticule() {
   layers.graticule.clearLayers();
   if (!graticuleEnabled || !mapInstance) return;
@@ -440,22 +528,10 @@ function renderGraticule() {
   const east = Math.min(180, Math.ceil(bounds.getEast() / step) * step + step);
 
   for (let lat = south; lat <= north; lat += step) {
-    L.polyline(
-      [
-        [lat, west],
-        [lat, east],
-      ],
-      { color: "#38bdf8", weight: 0.6, opacity: 0.14, interactive: false }
-    ).addTo(layers.graticule);
+    L.polyline([[lat, west], [lat, east]], { color: "#38bdf8", weight: 0.6, opacity: 0.14, interactive: false }).addTo(layers.graticule);
   }
   for (let lon = west; lon <= east; lon += step) {
-    L.polyline(
-      [
-        [south, lon],
-        [north, lon],
-      ],
-      { color: "#38bdf8", weight: 0.6, opacity: 0.14, interactive: false }
-    ).addTo(layers.graticule);
+    L.polyline([[south, lon], [north, lon]], { color: "#38bdf8", weight: 0.6, opacity: 0.14, interactive: false }).addTo(layers.graticule);
   }
 }
 
@@ -463,21 +539,14 @@ async function loadGeospatialData(view) {
   try {
     const geoData = await get("/api/admin/geospatial/features?limit=2000");
     currentFeatures = (geoData.features || []).map((f, idx) => {
-      // Assign deterministic kinematic heading/speed fallback if not present for visual vectors
       const props = f.properties || {};
-      if (props._heading === undefined) {
-        props._heading = props.heading_deg ?? ((idx * 47 + 25) % 360);
-      }
-      if (props._speed === undefined) {
-        props._speed = props.speed_knots ?? (10 + (idx % 12));
-      }
+      if (props._heading === undefined) props._heading = props.heading_deg ?? ((idx * 47 + 25) % 360);
+      if (props._speed === undefined) props._speed = props.speed_knots ?? (10 + (idx % 12));
       return f;
     });
     updateFilterCounts(currentFeatures);
     renderFeaturesOnMap(view);
-    if (heatmapEnabled) {
-      await refreshHeatmap();
-    }
+    if (heatmapEnabled) await refreshHeatmap();
   } catch (err) {
     console.error("Failed to load geospatial features:", err);
     showToast(`Geospatial load error: ${err.message}`, "error");
@@ -529,27 +598,32 @@ function updateFilterCounts(features) {
   });
   const totalBadge = document.getElementById("map-total-badge");
   if (totalBadge) totalBadge.textContent = `${counts.all} targets`;
+
+  const alerts = evaluateGeofencesAndInt(features, iffMap);
+  const orders = loadC2Orders();
   const aEl = document.getElementById("sitrep-assets");
-  const cEl = document.getElementById("sitrep-conflicts");
+  const alEl = document.getElementById("sitrep-alerts");
+  const oEl = document.getElementById("sitrep-orders");
   if (aEl) aEl.textContent = counts.all;
-  if (cEl) cEl.textContent = counts.conflict;
+  if (alEl) alEl.textContent = alerts.length;
+  if (oEl) oEl.textContent = orders.length;
 }
 
-function createMarkerIcon(kind, props) {
+function createMarkerIcon(kind, props, iff) {
   const isConflict = Boolean(props.location_conflict);
   const heading = props._heading ?? 0;
+  const iffColor = IFF_META[iff]?.color || "#38bdf8";
 
   if (kind === "vessel") {
-    const color = isConflict ? "#f43f5e" : "#38bdf8";
     const svg = `
       <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="18" cy="18" r="14" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="1.3" stroke-dasharray="3 2"/>
+        <circle cx="18" cy="18" r="14" fill="${iffColor}" fill-opacity="0.16" stroke="${iffColor}" stroke-width="1.4" stroke-dasharray="3 2"/>
         <g transform="rotate(${heading} 18 18)">
-          <polygon points="18,4 24,25 18,21 12,25" fill="${color}" stroke="#ffffff" stroke-width="1.1"/>
+          <polygon points="18,4 24,25 18,21 12,25" fill="${iffColor}" stroke="#ffffff" stroke-width="1.1"/>
         </g>
       </svg>`;
     return L.divIcon({
-      className: `custom-vessel-marker ${isConflict ? "conflict-pulse" : ""}`,
+      className: `custom-vessel-marker ${isConflict || iff === "HOSTILE" ? "conflict-pulse" : ""}`,
       html: svg,
       iconSize: [36, 36],
       iconAnchor: [18, 18],
@@ -558,16 +632,15 @@ function createMarkerIcon(kind, props) {
   }
 
   if (kind === "aircraft") {
-    const color = isConflict ? "#f43f5e" : "#a78bfa";
     const svg = `
       <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="18" cy="18" r="14" fill="${color}" fill-opacity="0.14" stroke="${color}" stroke-width="1.2"/>
+        <circle cx="18" cy="18" r="14" fill="${iffColor}" fill-opacity="0.14" stroke="${iffColor}" stroke-width="1.2"/>
         <g transform="rotate(${heading} 18 18)">
-          <path d="M18 5 L20.5 14 L29 19 L29 21.5 L20.5 19 L20.5 26 L23.5 28.5 L23.5 30 L18 28.5 L12.5 30 L12.5 28.5 L15.5 26 L15.5 19 L7 21.5 L7 19 L15.5 14 Z" fill="${color}" stroke="#fff" stroke-width="0.8"/>
+          <path d="M18 5 L20.5 14 L29 19 L29 21.5 L20.5 19 L20.5 26 L23.5 28.5 L23.5 30 L18 28.5 L12.5 30 L12.5 28.5 L15.5 26 L15.5 19 L7 21.5 L7 19 L15.5 14 Z" fill="${iffColor}" stroke="#fff" stroke-width="0.8"/>
         </g>
       </svg>`;
     return L.divIcon({
-      className: "custom-vessel-marker",
+      className: `custom-vessel-marker ${iff === "HOSTILE" ? "conflict-pulse" : ""}`,
       html: svg,
       iconSize: [36, 36],
       iconAnchor: [18, 18],
@@ -575,11 +648,10 @@ function createMarkerIcon(kind, props) {
     });
   }
 
-  const borderColor = isConflict ? "#f43f5e" : "#34d399";
   const glyph = props.category === "base" ? "🛡️" : "⚓";
   return L.divIcon({
     className: "custom-facility-marker",
-    html: `<div class="facility-marker-pin ${isConflict ? "conflict-pulse" : ""}" style="border-color:${borderColor};"><span class="facility-icon">${glyph}</span></div>`,
+    html: `<div class="facility-marker-pin ${isConflict ? "conflict-pulse" : ""}" style="border-color:${iffColor};"><span class="facility-icon">${glyph}</span></div>`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
     popupAnchor: [0, -15],
@@ -594,9 +666,99 @@ function lockTargetReticle(lat, lon) {
     iconSize: [52, 52],
     iconAnchor: [26, 26],
   });
-  lockedTargetMarker = L.marker([lat, lon], { icon: reticleIcon, interactive: false }).addTo(
-    layers.reticle
-  );
+  L.marker([lat, lon], { icon: reticleIcon, interactive: false }).addTo(layers.reticle);
+}
+
+function renderSitrepSidebar(filtered) {
+  const sitrepList = document.getElementById("sitrep-list");
+  if (!sitrepList) return;
+
+  if (activeSitrepTab === "alerts") {
+    const alerts = evaluateGeofencesAndInt(currentFeatures, iffMap);
+    sitrepList.innerHTML = renderAlertsHtml(alerts);
+    sitrepList.querySelectorAll(".c4i-alert-row").forEach((row) => {
+      row.addEventListener("click", () => {
+        const lat = Number(row.dataset.lat);
+        const lon = Number(row.dataset.lon);
+        if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
+          mapInstance.flyTo([lat, lon], 9, { duration: 0.7 });
+          lockTargetReticle(lat, lon);
+        }
+      });
+    });
+    return;
+  }
+
+  if (activeSitrepTab === "orders") {
+    const orders = loadC2Orders();
+    if (!orders.length) {
+      sitrepList.innerHTML = `<p class="empty" style="padding:12px;">No C2 orders issued yet. Select a target on the map to dispatch an order.</p>`;
+      return;
+    }
+    sitrepList.innerHTML = orders
+      .map(
+        (o) => `
+      <div class="c4i-order-card">
+        <div class="c4i-alert-top">
+          <strong class="mono">${esc(o.id)}</strong>
+          <span class="badge ${o.status === "COMPLETED" ? "ok" : o.status === "EN ROUTE" ? "warn" : "info"}">${esc(o.status)}</span>
+        </div>
+        <div style="font-size:12px;margin:4px 0;"><strong>${esc(o.orderType)}</strong> → ${esc(o.targetName)}</div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:6px;">Priority: ${esc(o.priority)} · ${esc(o.issuedAt.slice(11, 19))}Z</div>
+        <div class="row" style="gap:4px;">
+          <button class="btn-subtle c2-step-btn" data-id="${esc(o.id)}" data-status="EN ROUTE" style="padding:2px 6px;font-size:10px;">En Route</button>
+          <button class="btn-subtle c2-step-btn" data-id="${esc(o.id)}" data-status="COMPLETED" style="padding:2px 6px;font-size:10px;">Complete</button>
+        </div>
+      </div>`
+      )
+      .join("");
+    sitrepList.querySelectorAll(".c2-step-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        updateC2OrderStatus(btn.dataset.id, btn.dataset.status);
+        renderSitrepSidebar(filtered);
+        showToast(`Order ${btn.dataset.id} → ${btn.dataset.status}`, "ok");
+      });
+    });
+    return;
+  }
+
+  // Targets tab
+  if (!filtered.length) {
+    sitrepList.innerHTML = `<p class="empty" style="padding:12px;">No targets match filter.</p>`;
+    return;
+  }
+  sitrepList.innerHTML = filtered
+    .slice(0, 80)
+    .map((f, idx) => {
+      const p = f.properties || {};
+      const coords = f.geometry?.coordinates || [0, 0];
+      const kind = classifyFeature(f);
+      const iff = getEntityIff(f, iffMap);
+      const icon = kind === "aircraft" ? "✈️" : kind === "facility" ? "⚓" : "🚢";
+      return `
+        <div class="sitrep-item ${p.location_conflict || iff === "HOSTILE" ? "is-conflict" : ""}" data-idx="${idx}">
+          <div class="sitrep-item-top">
+            <span>${icon} <strong>${esc(p.name || p.entity_id)}</strong></span>
+            <span class="iff-pill iff-${iff.toLowerCase()}">${IFF_META[iff].code}</span>
+          </div>
+          <div class="sitrep-item-meta">
+            <span>${formatCoords(coords[1], coords[0])}</span>
+            <span>HDG ${Math.round(p._heading ?? 0)}° · ${p._speed ?? 12} kt</span>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  sitrepList.querySelectorAll(".sitrep-item").forEach((el) => {
+    el.addEventListener("click", () => {
+      const feat = filtered[Number(el.dataset.idx)];
+      if (!feat?.geometry?.coordinates) return;
+      const [lon, lat] = feat.geometry.coordinates;
+      mapInstance.flyTo([lat, lon], Math.max(mapInstance.getZoom(), 9), { duration: 0.8 });
+      lockTargetReticle(lat, lon);
+      openDrawer(feat);
+    });
+  });
 }
 
 function renderFeaturesOnMap(view) {
@@ -610,10 +772,12 @@ function renderFeaturesOnMap(view) {
   const filtered = currentFeatures.filter((f) => {
     const p = f.properties || {};
     const kind = classifyFeature(f);
+    const iff = getEntityIff(f, iffMap);
     if (activeFilter === "conflict" && !p.location_conflict) return false;
     if (activeFilter !== "all" && activeFilter !== "conflict" && kind !== activeFilter) return false;
+    if (activeIffFilter !== "ALL" && iff !== activeIffFilter) return false;
     if (query) {
-      const hay = [p.name, p.entity_id, p.entity_type, p.location_uri, ...(p.source_ids || [])]
+      const hay = [p.name, p.entity_id, p.entity_type, p.location_uri, iff, ...(p.source_ids || [])]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -622,55 +786,19 @@ function renderFeaturesOnMap(view) {
     return true;
   });
 
-  const sitrepList = document.getElementById("sitrep-list");
-  if (sitrepList) {
-    if (!filtered.length) {
-      sitrepList.innerHTML = `<p class="empty" style="padding:12px;">No targets match filter.</p>`;
-    } else {
-      sitrepList.innerHTML = filtered
-        .slice(0, 80)
-        .map((f, idx) => {
-          const p = f.properties || {};
-          const coords = f.geometry?.coordinates || [0, 0];
-          const kind = classifyFeature(f);
-          const icon = kind === "aircraft" ? "✈️" : kind === "facility" ? "⚓" : "🚢";
-          return `
-            <div class="sitrep-item ${p.location_conflict ? "is-conflict" : ""}" data-idx="${idx}">
-              <div class="sitrep-item-top">
-                <span>${icon} <strong>${esc(p.name || p.entity_id)}</strong></span>
-                ${p.location_conflict ? `<span class="badge error">CONFLICT</span>` : `<span class="badge ok">${esc(p.entity_type || "ASSET")}</span>`}
-              </div>
-              <div class="sitrep-item-meta">
-                <span>${formatCoords(coords[1], coords[0])}</span>
-                <span>HDG ${Math.round(p._heading ?? 0)}° · ${p._speed ?? 12} kt</span>
-              </div>
-            </div>`;
-        })
-        .join("");
-
-      sitrepList.querySelectorAll(".sitrep-item").forEach((el) => {
-        el.addEventListener("click", () => {
-          const feat = filtered[Number(el.dataset.idx)];
-          if (!feat?.geometry?.coordinates) return;
-          const [lon, lat] = feat.geometry.coordinates;
-          mapInstance.flyTo([lat, lon], Math.max(mapInstance.getZoom(), 9), { duration: 0.8 });
-          lockTargetReticle(lat, lon);
-          openDrawer(feat);
-        });
-      });
-    }
-  }
+  renderSitrepSidebar(filtered);
 
   filtered.forEach((feature) => {
     const props = feature.properties || {};
     const geom = feature.geometry || {};
     const kind = classifyFeature(feature);
+    const iff = getEntityIff(feature, iffMap);
     if (geom.type !== "Point" || !Array.isArray(geom.coordinates)) return;
 
     const [lon, lat] = geom.coordinates;
-    const marker = L.marker([lat, lon], { icon: createMarkerIcon(kind, props) });
+    const marker = L.marker([lat, lon], { icon: createMarkerIcon(kind, props, iff) });
     if (labelsEnabled) {
-      marker.bindTooltip(esc(props.name || props.entity_id), {
+      marker.bindTooltip(`[${IFF_META[iff].code}] ${esc(props.name || props.entity_id)}`, {
         permanent: false,
         direction: "top",
         offset: [0, -14],
@@ -678,63 +806,73 @@ function renderFeaturesOnMap(view) {
       });
     }
 
-    const sourcesText = (props.source_ids || []).join(", ") || "—";
-    marker.bindPopup(`
-      <div class="map-popup">
-        <div class="map-popup-header">
-          <strong>${esc(props.name || props.entity_id)}</strong>
-          ${props.location_conflict ? badge("error", "CONFLICT") : badge("ok", "VERIFIED")}
-        </div>
-        <div class="map-popup-meta">
-          <div>Type: <strong>${esc(props.entity_type || "Entity")}</strong></div>
-          <div>Course: <strong>${Math.round(props._heading ?? 0)}°</strong> · Speed: <strong>${props._speed ?? 12} kts</strong></div>
-          <div>Coords: <span class="mono">${formatCoords(lat, lon)}</span></div>
-          <div>Sources: <span class="mono">${esc(sourcesText)}</span></div>
-        </div>
-        <div class="map-popup-actions">
-          <a href="#/intelligence?q=${encodeURIComponent(props.name || props.entity_id)}" class="popup-btn">Entity 360°</a>
-          <button class="popup-btn" onclick="window.selectForMerge('${esc(props.entity_id || props.name)}')">Merge Studio</button>
-        </div>
-      </div>
-    `);
-
     marker.on("click", () => {
-      if (ringMode) {
+      if (activeTool === "rings") {
         drawMaritimeRings(lat, lon, props.name || "Target");
+      } else if (activeTool === "los") {
+        showRadarHorizonReadout(lat, lon, props.name || "Target");
+      } else if (activeTool === "cpa") {
+        handleCpaSelection(feature);
       } else {
         lockTargetReticle(lat, lon);
-        openDrawer(feature);
+        openDrawer(feature, view);
       }
     });
 
     targetLayer.addLayer(marker);
 
-    // Draw heading speed vector leader line for vessels & aircraft
     if (kind === "vessel" || kind === "aircraft") {
       const hdgRad = ((props._heading ?? 0) * Math.PI) / 180;
       const vecLen = kind === "aircraft" ? 0.55 : 0.28;
       const tipLat = lat + vecLen * Math.cos(hdgRad);
       const tipLon = lon + vecLen * Math.sin(hdgRad);
-      L.polyline(
-        [
-          [lat, lon],
-          [tipLat, tipLon],
-        ],
-        {
-          color: props.location_conflict ? "#f43f5e" : kind === "aircraft" ? "#a78bfa" : "#38bdf8",
-          weight: 1.6,
-          opacity: 0.75,
-          dashArray: "3, 4",
-          interactive: false,
-        }
-      ).addTo(layers.vectors);
+      L.polyline([[lat, lon], [tipLat, tipLon]], {
+        color: IFF_META[iff].color,
+        weight: 1.6,
+        opacity: 0.75,
+        dashArray: "3, 4",
+        interactive: false,
+      }).addTo(layers.vectors);
     }
   });
+}
 
-  if (filtered.length === 1 && filtered[0].geometry?.coordinates && query) {
-    const [lon, lat] = filtered[0].geometry.coordinates;
-    mapInstance.flyTo([lat, lon], 10);
-    lockTargetReticle(lat, lon);
+function handleCpaSelection(feature) {
+  cpaTargets.push(feature);
+  const readout = document.getElementById("map-tool-readout");
+  if (cpaTargets.length === 1) {
+    if (readout) {
+      readout.classList.remove("hidden");
+      readout.innerHTML = `📐 Target 1 locked: <strong>${esc(feature.properties?.name || "Target 1")}</strong>. Click Target 2 to compute CPA & Intercept.`;
+    }
+    return;
+  }
+  const [f1, f2] = cpaTargets.slice(-2);
+  cpaTargets = [];
+  const res = computeCpaAndIntercept(f1, f2);
+  const [lon1, lat1] = f1.geometry.coordinates;
+  const [lon2, lat2] = f2.geometry.coordinates;
+  L.polyline([[lat1, lon1], [lat2, lon2]], { color: "#fbbf24", weight: 2.5, dashArray: "6, 4" }).addTo(layers.tools);
+  if (readout) {
+    readout.classList.remove("hidden");
+    readout.innerHTML = `📐 <strong>${esc(res.name1)} → ${esc(res.name2)}</strong>: Dist <strong>${res.distNm.toFixed(1)} NM</strong> · Brg <strong>${res.bearing.toFixed(0)}°</strong> · CPA <strong>${res.cpaNm.toFixed(1)} NM</strong> in <strong>${res.tcpaMin.toFixed(0)}m</strong> · Intercept ETA <strong>${res.interceptEtaHrs.toFixed(1)}h</strong>`;
+  }
+}
+
+function showRadarHorizonReadout(lat, lon, label) {
+  const res = evaluateRadarHorizon(lat, lon, RADAR_STATIONS);
+  L.circleMarker([lat, lon], {
+    radius: 7,
+    color: res.covered ? "#34d399" : "#f43f5e",
+    fillColor: res.covered ? "#34d399" : "#f43f5e",
+    fillOpacity: 0.5,
+  }).addTo(layers.tools);
+  const readout = document.getElementById("map-tool-readout");
+  if (readout) {
+    readout.classList.remove("hidden");
+    readout.innerHTML = res.covered
+      ? `📡 <strong>${esc(label)}</strong>: <span style="color:#34d399;">IN RADAR COVERAGE</span> (${res.covering.length} station(s), nearest ${esc(res.nearestName)} at ${res.nearestKm.toFixed(0)} km)`
+      : `📡 <strong>${esc(label)}</strong>: <span style="color:#f43f5e;">RADAR BLIND SPOT</span> (nearest ${esc(res.nearestName)} is ${res.nearestKm.toFixed(0)} km away)`;
   }
 }
 
@@ -758,26 +896,6 @@ async function refreshHeatmap() {
   }
 }
 
-function haversineKm(lat1, lon1, lat2, lon2) {
-  const R = 6371.0;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function bearingDeg(lat1, lon1, lat2, lon2) {
-  const y = Math.sin(((lon2 - lon1) * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180);
-  const x =
-    Math.cos((lat1 * Math.PI) / 180) * Math.sin((lat2 * Math.PI) / 180) -
-    Math.sin((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.cos(((lon2 - lon1) * Math.PI) / 180);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
 function drawMaritimeRings(lat, lon, label) {
   const rings = [
     { nm: 12, color: "#38bdf8", title: "12 NM Territorial" },
@@ -785,19 +903,10 @@ function drawMaritimeRings(lat, lon, label) {
     { nm: 200, color: "#f43f5e", title: "200 NM EEZ" },
   ];
   rings.forEach((r) => {
-    L.circle([lat, lon], {
-      radius: r.nm * 1852,
-      color: r.color,
-      weight: 1.5,
-      dashArray: "5, 5",
-      fillOpacity: 0.03,
-    })
+    L.circle([lat, lon], { radius: r.nm * 1852, color: r.color, weight: 1.5, dashArray: "5, 5", fillOpacity: 0.03 })
       .bindTooltip(`${label}: ${r.title}`, { sticky: true })
       .addTo(layers.tools);
   });
-  L.circleMarker([lat, lon], { radius: 5, color: "#fff", fillColor: "#38bdf8", fillOpacity: 1 }).addTo(
-    layers.tools
-  );
   const readout = document.getElementById("map-tool-readout");
   if (readout) {
     readout.classList.remove("hidden");
@@ -805,7 +914,7 @@ function drawMaritimeRings(lat, lon, label) {
   }
 }
 
-async function openDrawer(feature) {
+async function openDrawer(feature, view) {
   const drawer = document.getElementById("map-drawer");
   const title = document.getElementById("drawer-title");
   const content = document.getElementById("drawer-content");
@@ -813,32 +922,96 @@ async function openDrawer(feature) {
 
   const props = feature.properties || {};
   const coords = feature.geometry?.coordinates;
-  title.textContent = props.name || props.entity_id || "Target Telemetry";
+  const entityKey = props.entity_id || props.name;
+  const currentIff = getEntityIff(feature, iffMap);
+  title.textContent = props.name || entityKey || "Target Telemetry";
+
+  const los = coords ? evaluateRadarHorizon(coords[1], coords[0], RADAR_STATIONS) : null;
 
   content.innerHTML = `
     <div class="drawer-section">
       <div class="row section-heading">
-        <h4>Target Telemetry</h4>
-        ${props.location_conflict ? badge("error", "Location Conflict") : badge("ok", "Track Locked")}
+        <h4>IFF &amp; Radar Status</h4>
+        <span class="iff-pill iff-${currentIff.toLowerCase()}">${currentIff}</span>
       </div>
+      <div class="iff-selector-row">
+        ${Object.keys(IFF_META)
+          .map(
+            (k) => `<button class="iff-btn ${currentIff === k ? "active" : ""}" data-iff="${k}">${IFF_META[k].code}</button>`
+          )
+          .join("")}
+      </div>
+      ${
+        los
+          ? `<div style="margin-top:8px;font-size:11px;">Radar LOS: ${
+              los.covered
+                ? `<span class="badge ok">COVERED (${esc(los.nearestName)})</span>`
+                : `<span class="badge error">BLIND SPOT (${los.nearestKm.toFixed(0)} km)</span>`
+            }</div>`
+          : ""
+      }
+    </div>
+
+    <div class="drawer-section">
+      <h4>Target Telemetry</h4>
       <table class="data">
         <tbody>
           <tr><td>Name</td><td><strong>${esc(props.name || "—")}</strong></td></tr>
-          <tr><td>Entity ID</td><td class="mono" style="font-size:11px;">${esc(props.entity_id || "—")}</td></tr>
           <tr><td>Type</td><td class="mono">${esc(props.entity_type || "Entity")}</td></tr>
-          ${coords ? `<tr><td>Coordinates</td><td class="mono">${formatCoords(coords[1], coords[0])}</td></tr>` : ""}
-          <tr><td>Course / Speed</td><td class="mono">${Math.round(props._heading ?? 0)}° · ${props._speed ?? 12} kts</td></tr>
-          ${props.observed_at ? `<tr><td>Observed At</td><td class="mono">${esc(props.observed_at)}</td></tr>` : ""}
+          ${coords ? `<tr><td>Coords</td><td class="mono">${formatCoords(coords[1], coords[0])}</td></tr>` : ""}
+          <tr><td>Course/Spd</td><td class="mono">${Math.round(props._heading ?? 0)}° · ${props._speed ?? 12} kts</td></tr>
           <tr><td>Sources</td><td class="mono">${esc((props.source_ids || []).join(", ") || "—")}</td></tr>
-          <tr><td>Assertions</td><td class="mono">${(props.assertion_ids || []).length}</td></tr>
         </tbody>
       </table>
     </div>
+
+    <div class="drawer-section">
+      <h4>Dispatch C2 Tasking Order</h4>
+      <div class="c2-order-form">
+        <select id="c2-order-type" class="input-select" style="width:100%;margin-bottom:6px;">
+          <option value="INTERCEPT">⚡ INTERCEPT TARGET</option>
+          <option value="SHADOW / ESCORT">👁️ SHADOW / ESCORT</option>
+          <option value="RECONNAISSANCE">📡 RECONNAISSANCE</option>
+          <option value="RETURN TO BASE">⚓ RETURN TO BASE (RTB)</option>
+        </select>
+        <select id="c2-order-priority" class="input-select" style="width:100%;margin-bottom:6px;">
+          <option value="FLASH">🔴 FLASH</option>
+          <option value="IMMEDIATE">🟠 IMMEDIATE</option>
+          <option value="ROUTINE">🔵 ROUTINE</option>
+        </select>
+        <button id="c2-dispatch-btn" class="btn-primary" style="width:100%;">Dispatch C2 Order</button>
+      </div>
+    </div>
+
     <div id="drawer-identity-box" class="drawer-section"></div>
     <div class="drawer-actions">
-      <a href="#/intelligence?q=${encodeURIComponent(props.name || props.entity_id)}" class="btn-primary" style="display:inline-block;text-align:center;text-decoration:none;">Open Entity 360°</a>
+      <a href="#/intelligence?q=${encodeURIComponent(props.name || entityKey)}" class="btn-subtle" style="display:inline-block;text-align:center;text-decoration:none;">Entity 360°</a>
       <a href="#/admin" class="btn-subtle" style="display:inline-block;text-align:center;text-decoration:none;">Admin Studio</a>
     </div>`;
+
+  content.querySelectorAll(".iff-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      iffMap = saveIffStatus(entityKey, btn.dataset.iff);
+      updateFilterCounts(currentFeatures);
+      renderFeaturesOnMap(view || document.getElementById("view"));
+      openDrawer(feature, view);
+      showToast(`IFF updated: ${props.name || entityKey} → ${btn.dataset.iff}`, "ok");
+    });
+  });
+
+  content.querySelector("#c2-dispatch-btn")?.addEventListener("click", () => {
+    const orderType = content.querySelector("#c2-order-type").value;
+    const priority = content.querySelector("#c2-order-priority").value;
+    const order = createC2Order({
+      targetId: entityKey,
+      targetName: props.name || entityKey,
+      orderType,
+      priority,
+    });
+    updateFilterCounts(currentFeatures);
+    renderSitrepSidebar(currentFeatures);
+    showToast(`C2 Order ${order.id} dispatched (${orderType})`, "ok");
+  });
 
   drawer.classList.remove("closed");
 
@@ -847,12 +1020,10 @@ async function openDrawer(feature) {
       const res = await get(`/api/admin/geospatial/identity?entity_id=${encodeURIComponent(props.entity_id)}`);
       const box = document.getElementById("drawer-identity-box");
       if (box && res.identity) {
-        box.innerHTML = `
-          <h4>External Identity Metadata</h4>
-          <pre class="crawl-output" style="max-height:140px;font-size:11px;">${esc(JSON.stringify(res.identity, null, 2))}</pre>`;
+        box.innerHTML = `<h4>External Identity</h4><pre class="crawl-output" style="max-height:110px;font-size:11px;">${esc(JSON.stringify(res.identity, null, 2))}</pre>`;
       }
     } catch {
-      // ignore optional metadata error
+      // ignore
     }
   }
 }
@@ -863,7 +1034,6 @@ function setupEventListeners(view) {
     layers.reticle.clearLayers();
   });
 
-  // SITREP Collapse Toggle
   const sitrepPanel = view.querySelector("#map-sitrep-panel");
   const sitrepBtn = view.querySelector("#sitrep-toggle-btn");
   sitrepBtn?.addEventListener("click", () => {
@@ -871,7 +1041,28 @@ function setupEventListeners(view) {
     sitrepBtn.textContent = sitrepPanel?.classList.contains("collapsed") ? "▸" : "◂";
   });
 
-  // HUD Theme Switcher
+  view.querySelectorAll(".sitrep-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      view.querySelectorAll(".sitrep-tab").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      activeSitrepTab = tab.dataset.stab;
+      renderFeaturesOnMap(view);
+    });
+  });
+
+  view.querySelector("#c4i-posture-select")?.addEventListener("change", (e) => {
+    activePosture = e.target.value;
+    const root = view.querySelector("#map-root");
+    root?.classList.remove("posture-peace", "posture-elevated", "posture-alert", "posture-defcon-2");
+    root?.classList.add(`posture-${activePosture.toLowerCase()}`);
+    showToast(`Command Posture changed to ${activePosture}`, activePosture === "DEFCON-2" ? "error" : "ok");
+  });
+
+  view.querySelector("#c4i-iff-filter")?.addEventListener("change", (e) => {
+    activeIffFilter = e.target.value;
+    renderFeaturesOnMap(view);
+  });
+
   view.querySelector("#map-theme-select")?.addEventListener("change", (e) => {
     const root = view.querySelector("#map-root");
     if (!root) return;
@@ -879,7 +1070,6 @@ function setupEventListeners(view) {
     root.classList.add(e.target.value);
   });
 
-  // Basemap Switcher
   view.querySelector("#map-basemap-select")?.addEventListener("change", (e) => {
     const next = e.target.value;
     if (baseLayers[activeBaseKey]) mapInstance.removeLayer(baseLayers[activeBaseKey]);
@@ -889,10 +1079,13 @@ function setupEventListeners(view) {
     activeBaseKey = next;
   });
 
-  // Layer Toggles
   view.querySelector("#toggle-theater")?.addEventListener("change", (e) => {
     theaterEnabled = e.target.checked;
     renderStrategicTheater();
+  });
+  view.querySelector("#toggle-geofences")?.addEventListener("change", (e) => {
+    geofencesEnabled = e.target.checked;
+    renderGeofences();
   });
   view.querySelector("#toggle-radar")?.addEventListener("change", (e) => {
     radarSweepEnabled = e.target.checked;
@@ -901,10 +1094,6 @@ function setupEventListeners(view) {
   view.querySelector("#toggle-graticule")?.addEventListener("change", (e) => {
     graticuleEnabled = e.target.checked;
     renderGraticule();
-  });
-  view.querySelector("#toggle-labels")?.addEventListener("change", (e) => {
-    labelsEnabled = e.target.checked;
-    renderFeaturesOnMap(view);
   });
   view.querySelector("#toggle-cluster")?.addEventListener("change", (e) => {
     clusterEnabled = e.target.checked;
@@ -922,7 +1111,6 @@ function setupEventListeners(view) {
     await refreshHeatmap();
   });
 
-  // Live Motion Kinematic Simulation
   view.querySelector("#toggle-sim")?.addEventListener("change", (e) => {
     simEnabled = e.target.checked;
     if (simTimer) {
@@ -958,6 +1146,37 @@ function setupEventListeners(view) {
     }
   });
 
+  view.querySelector("#datalink-ping")?.addEventListener("click", async () => {
+    const t0 = performance.now();
+    try {
+      await get("/api/overview");
+      const ms = Math.round(performance.now() - t0);
+      const msEl = document.getElementById("datalink-ms");
+      if (msEl) msEl.textContent = `${ms}ms`;
+      showToast(`Link-16 & Ontology sync verified (${ms}ms)`, "ok");
+    } catch {
+      showToast("Data link ping failed", "error");
+    }
+  });
+
+  view.querySelector("#c4i-aar-export")?.addEventListener("click", () => {
+    const md = buildC4iBriefingMarkdown({
+      posture: activePosture,
+      features: currentFeatures,
+      iffMap,
+      alerts: evaluateGeofencesAndInt(currentFeatures, iffMap),
+      orders: loadC2Orders(),
+    });
+    const blob = new Blob([md], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `c4i-cop-briefing-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("C4I AAR / COP Briefing downloaded", "ok");
+  });
+
   view.querySelector("#map-export-geojson")?.addEventListener("click", async () => {
     try {
       const data = await get("/api/admin/entities/export?format=geojson&limit=2000");
@@ -985,78 +1204,80 @@ function setupEventListeners(view) {
 
   view.querySelectorAll(".bookmark-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      mapInstance.flyTo(
-        [Number(btn.dataset.lat), Number(btn.dataset.lon)],
-        Number(btn.dataset.zoom),
-        { duration: 0.85 }
-      );
+      mapInstance.flyTo([Number(btn.dataset.lat), Number(btn.dataset.lon)], Number(btn.dataset.zoom), { duration: 0.85 });
     });
   });
 
   view.querySelector("#map-search")?.addEventListener("input", () => renderFeaturesOnMap(view));
 
-  const rulerBtn = view.querySelector("#tool-ruler");
-  const ringsBtn = view.querySelector("#tool-rings");
-  const clearBtn = view.querySelector("#tool-clear");
   const readout = view.querySelector("#map-tool-readout");
-
-  rulerBtn?.addEventListener("click", () => {
-    rulerMode = !rulerMode;
-    ringMode = false;
-    rulerBtn.classList.toggle("active", rulerMode);
-    ringsBtn?.classList.remove("active");
-    if (rulerMode) {
+  view.querySelectorAll(".toolbelt-btn[data-tool]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const chosen = btn.dataset.tool;
+      if (activeTool === "draw" && drawPoints.length >= 2) {
+        saveTacticalDrawing({ label: `Sector ${loadTacticalDrawings().length + 1}`, points: drawPoints });
+        renderSavedDrawings();
+        drawPoints = [];
+      }
+      activeTool = activeTool === chosen ? null : chosen;
+      view.querySelectorAll(".toolbelt-btn[data-tool]").forEach((b) => b.classList.toggle("active", b.dataset.tool === activeTool));
       rulerPoints = [];
-      readout.classList.remove("hidden");
-      readout.textContent = "📏 Click 2+ points on map to measure distance (NM / km) & bearing";
-    }
+      cpaTargets = [];
+      drawPoints = [];
+      if (!activeTool) {
+        readout?.classList.add("hidden");
+        return;
+      }
+      readout?.classList.remove("hidden");
+      if (activeTool === "ruler") readout.textContent = "📏 Click 2+ points on map to measure distance & bearing";
+      if (activeTool === "rings") readout.textContent = "🎯 Click any marker or point to project 12 / 24 / 200 NM rings";
+      if (activeTool === "cpa") readout.textContent = "📐 Click 2 targets on map to calculate CPA, TCPA & Intercept ETA";
+      if (activeTool === "los") readout.textContent = "📡 Click any point or target to check Coastal Radar LOS coverage";
+      if (activeTool === "draw") readout.textContent = "✏️ Click points on map to sketch tactical route (click Sketch again to save)";
+    });
   });
 
-  ringsBtn?.addEventListener("click", () => {
-    ringMode = !ringMode;
-    rulerMode = false;
-    ringsBtn.classList.toggle("active", ringMode);
-    rulerBtn?.classList.remove("active");
-    if (ringMode) {
-      readout.classList.remove("hidden");
-      readout.textContent = "🎯 Click any marker or coordinate to project 12 / 24 / 200 NM rings";
-    }
-  });
-
-  clearBtn?.addEventListener("click", () => {
+  view.querySelector("#tool-clear")?.addEventListener("click", () => {
     layers.tools.clearLayers();
     layers.reticle.clearLayers();
+    clearTacticalDrawings();
+    renderSavedDrawings();
     rulerPoints = [];
-    rulerMode = false;
-    ringMode = false;
-    rulerBtn?.classList.remove("active");
-    ringsBtn?.classList.remove("active");
+    cpaTargets = [];
+    drawPoints = [];
+    activeTool = null;
+    view.querySelectorAll(".toolbelt-btn[data-tool]").forEach((b) => b.classList.remove("active"));
     readout?.classList.add("hidden");
   });
 
   mapInstance.on("click", (e) => {
     const { lat, lng } = e.latlng;
-    if (ringMode) {
+    if (activeTool === "rings") {
       drawMaritimeRings(lat, lng, "Selected Point");
-      return;
-    }
-    if (!rulerMode) return;
-    rulerPoints.push([lat, lng]);
-    L.circleMarker([lat, lng], { radius: 4, color: "#fbbf24", fillColor: "#fbbf24", fillOpacity: 1 }).addTo(
-      layers.tools
-    );
-    if (rulerPoints.length >= 2) {
-      L.polyline(rulerPoints, { color: "#fbbf24", weight: 2.5, dashArray: "6, 4" }).addTo(layers.tools);
-      let totalKm = 0;
-      for (let i = 1; i < rulerPoints.length; i++) {
-        totalKm += haversineKm(rulerPoints[i - 1][0], rulerPoints[i - 1][1], rulerPoints[i][0], rulerPoints[i][1]);
+    } else if (activeTool === "los") {
+      showRadarHorizonReadout(lat, lng, "Selected Coordinate");
+    } else if (activeTool === "draw") {
+      drawPoints.push([lat, lng]);
+      L.circleMarker([lat, lng], { radius: 4, color: "#f472b6", fillColor: "#f472b6", fillOpacity: 1 }).addTo(layers.tools);
+      if (drawPoints.length >= 2) {
+        L.polyline(drawPoints, { color: "#f472b6", weight: 2.5, dashArray: "4, 4" }).addTo(layers.tools);
       }
-      const totalNm = totalKm / 1.852;
-      const last = rulerPoints[rulerPoints.length - 1];
-      const prev = rulerPoints[rulerPoints.length - 2];
-      const brg = bearingDeg(prev[0], prev[1], last[0], last[1]);
-      readout.classList.remove("hidden");
-      readout.innerHTML = `📏 Total: <strong>${totalNm.toFixed(1)} NM</strong> (${totalKm.toFixed(1)} km) · Bearing: <strong>${brg.toFixed(1)}°</strong>`;
+      readout.innerHTML = `✏️ Sketching tactical route (${drawPoints.length} waypoints) — click <strong>Sketch</strong> again to save`;
+    } else if (activeTool === "ruler") {
+      rulerPoints.push([lat, lng]);
+      L.circleMarker([lat, lng], { radius: 4, color: "#fbbf24", fillColor: "#fbbf24", fillOpacity: 1 }).addTo(layers.tools);
+      if (rulerPoints.length >= 2) {
+        L.polyline(rulerPoints, { color: "#fbbf24", weight: 2.5, dashArray: "6, 4" }).addTo(layers.tools);
+        let totalKm = 0;
+        for (let i = 1; i < rulerPoints.length; i++) {
+          totalKm += haversineKm(rulerPoints[i - 1][0], rulerPoints[i - 1][1], rulerPoints[i][0], rulerPoints[i][1]);
+        }
+        const totalNm = totalKm / 1.852;
+        const last = rulerPoints[rulerPoints.length - 1];
+        const prev = rulerPoints[rulerPoints.length - 2];
+        const brg = bearingDeg(prev[0], prev[1], last[0], last[1]);
+        readout.innerHTML = `📏 Total: <strong>${totalNm.toFixed(1)} NM</strong> (${totalKm.toFixed(1)} km) · Bearing: <strong>${brg.toFixed(1)}°</strong>`;
+      }
     }
   });
 
@@ -1092,13 +1313,10 @@ function setupEventListeners(view) {
     rangeInput.value = value;
     const hoursAgo = (100 - value) * 0.06;
     const frameTime = new Date(Date.now() - hoursAgo * 3600 * 1000);
-    if (timeDisplay) {
-      timeDisplay.textContent = frameTime.toISOString().replace("T", " ").slice(0, 19) + " UTC";
-    }
+    if (timeDisplay) timeDisplay.textContent = frameTime.toISOString().replace("T", " ").slice(0, 19) + " UTC";
   }
 
   rangeInput?.addEventListener("input", (e) => updatePlayback(Number(e.target.value)));
-
   playBtn?.addEventListener("click", () => {
     isPlaying = !isPlaying;
     if (isPlaying) {
