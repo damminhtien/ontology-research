@@ -131,9 +131,10 @@ tàu từ AIS và tra cứu registry theo yêu cầu cho tàu và máy bay. Bư�
 các entity đó với Reference KG bằng assertion có bằng chứng.
 
 **Trạng thái ngày 2026-11-28:** Giai đoạn 0–6 đã triển khai Reference KG MVP
-trên local stack. Giai đoạn 7–9 về Entity 360 production, đánh giá độc lập và
-refresh tự động còn mở. Default reference root hiện có năm nguồn: ITU (109
-concepts), Wikidata (2.339 records), FAA
+trên local stack. Còn mở: Entity 360 production, gold set độc lập, benchmark
+production và lần chạy weekly refresh đầu tiên; LaunchAgent đã được nạp lịch
+thứ Hai 03:15 giờ địa phương. Default reference root hiện có năm nguồn: ITU
+(109 concepts), Wikidata (2.339 records), FAA
 (5.122 records), DOC 8643 mirror (2.614 concepts, 23.200 assertions) và
 resolution (103.635 assertions). Tổng 137.019 records đã được promote vào
 PostgreSQL `ontology_research`; projection pending = 0, stale/dangling crosswalk
@@ -203,7 +204,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Năm nguồn, 137.019 records đã project; 14.805 candidates; năm route probes trả 200; candidate page p95 3,596 ms trên TestClient |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
 | 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
-| 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion, status tooling và synthetic 10K/100K adapter probe đã có; refresh còn thủ công, production/API benchmark còn chờ |
+| 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion và status tooling đã có; weekly LaunchAgent đã nạp, lần chạy đầu và benchmark production/API còn chờ |
 
 Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,
 chốt ontology và contract trước khi nạp dữ liệu. Chạy kiểm tra semantic và
@@ -782,6 +783,12 @@ root. A file lock prevents overlapping runs.
 `tools/manage_vehicle_reference_schedule.py` can install or remove a per-user
 macOS LaunchAgent for Monday 03:15 local time; the job does not run immediately
 when installed. Embedded database passwords are rejected.
+
+**Scheduler activation (2026-11-28):** launchd now reports the weekly vehicle
+reference LaunchAgent loaded for Monday 03:15 local time with `RunAtLoad=false`;
+the service has not run yet, so the first scheduled pipeline result is pending.
+Its dry-run contains the AIS, FAA and current ICAO mirror crosswalk rebuilds;
+the source-ID omission found before installation was fixed in commit `8ff7ce2`.
 
 **Status audit (2026-11-24):** `make vehicle-reference-check` passed with 51
 competency queries, SHACL and dependency DAG checks. The status report shows
