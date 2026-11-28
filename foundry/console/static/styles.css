@@ -1239,3 +1239,243 @@ button.primary:hover, .btn-primary:hover {
   border-radius: 999px;
   background: linear-gradient(90deg, #38bdf8, #34d399);
 }
+
+/* ==========================================================================
+   100X TACTICAL MAP: RADAR SWEEP, RETICLE, SITREP FEED & HUD THEMES
+   ========================================================================== */
+.map-view-container {
+  --hud-accent: #38bdf8;
+  --hud-glow: rgba(56, 189, 248, 0.25);
+}
+.map-view-container.theme-emerald {
+  --hud-accent: #34d399;
+  --hud-glow: rgba(52, 211, 153, 0.25);
+}
+.map-view-container.theme-amber {
+  --hud-accent: #fbbf24;
+  --hud-glow: rgba(251, 191, 36, 0.25);
+}
+
+.hud-clock {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hud-accent);
+  background: rgba(8, 14, 22, 0.85);
+  color: var(--hud-accent);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 0 12px var(--hud-glow);
+}
+
+.map-layer-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Animated Radar Sweep Overlay (pointer-events: none so map stays 100% interactive) */
+.map-radar-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 380;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.map-radar-overlay.hidden {
+  display: none;
+}
+.radar-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px dashed var(--hud-accent);
+  opacity: 0.18;
+}
+.radar-ring.r1 { width: 260px; height: 260px; }
+.radar-ring.r2 { width: 520px; height: 520px; }
+.radar-ring.r3 { width: 820px; height: 820px; }
+
+.radar-sweep-beam {
+  position: absolute;
+  width: 900px;
+  height: 900px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    var(--hud-glow) 0deg,
+    rgba(56, 189, 248, 0) 48deg,
+    transparent 360deg
+  );
+  animation: radar-rotate 7s linear infinite;
+  opacity: 0.55;
+}
+@keyframes radar-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Radar Station Beacon */
+.radar-beacon {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(52, 211, 153, 0.25);
+  border: 1.5px solid #34d399;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.radar-beacon span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+
+/* Target Lock Reticle */
+.reticle-box {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  animation: reticle-spin 6s linear infinite;
+}
+.reticle-box span {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--hud-accent);
+  box-shadow: 0 0 8px var(--hud-accent);
+}
+.reticle-box span:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; }
+.reticle-box span:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; }
+.reticle-box span:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; }
+.reticle-box span:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; }
+@keyframes reticle-spin {
+  0% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.08) rotate(180deg); }
+  100% { transform: scale(1) rotate(360deg); }
+}
+
+/* Collapsible Left SITREP Target Feed */
+.map-sitrep-panel {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  bottom: 58px;
+  width: 268px;
+  z-index: 460;
+  display: flex;
+  flex-direction: column;
+  background: rgba(9, 15, 24, 0.88);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--hud-accent);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 16px var(--hud-glow);
+  transition: width 0.2s ease, height 0.2s ease;
+  overflow: hidden;
+}
+.map-sitrep-panel.collapsed {
+  width: 170px;
+  bottom: auto;
+  height: 40px;
+}
+.map-sitrep-panel.collapsed .sitrep-stats-bar,
+.map-sitrep-panel.collapsed .sitrep-list {
+  display: none;
+}
+.sitrep-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--hud-accent);
+}
+.sitrep-stats-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.02);
+}
+.sitrep-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sitrep-stat small {
+  font-size: 9px;
+  color: var(--muted);
+}
+.sitrep-stat strong {
+  font-size: 14px;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.sitrep-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sitrep-item {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.sitrep-item:hover {
+  border-color: var(--hud-accent);
+  background: var(--hud-glow);
+}
+.sitrep-item.is-conflict {
+  border-color: rgba(244, 63, 94, 0.5);
+  background: rgba(244, 63, 94, 0.08);
+}
+.sitrep-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.sitrep-item-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+/* Reposition toolbelt & telemetry HUD clear of SITREP panel */
+.map-toolbelt {
+  left: 294px;
+}
+.map-telemetry-hud {
+  left: 294px;
+  border-color: var(--hud-accent);
+}
+.map-telemetry-hud strong {
+  color: var(--hud-accent);
+}
+.tactical-tooltip {
+  background: rgba(9, 15, 24, 0.92);
+  border: 1px solid var(--hud-accent);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
