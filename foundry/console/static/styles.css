@@ -1595,3 +1595,63 @@ button.primary:hover, .btn-primary:hover {
   border-left: 1px solid rgba(255, 255, 255, 0.14);
   cursor: pointer;
 }
+
+/* ==========================================================================
+   SEMANTIC FOUNDRY PLATFORM WORKSPACES (LINEAGE, STUDIO, HEADER)
+   ========================================================================== */
+.platform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 18px 22px;
+}
+.platform-header h2 {
+  margin: 4px 0;
+  font-size: 20px;
+}
+
+.lineage-pipeline {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lineage-stage {
+  flex: 1;
+  min-width: 170px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(13, 21, 32, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lineage-stage small {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #38bdf8;
+}
+.lineage-arrow {
+  display: flex;
+  align-items: center;
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.studio-code-editor {
+  width: 100%;
+  min-height: 360px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #070b11;
+  color: #e2e8f0;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}

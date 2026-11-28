@@ -1,5 +1,5 @@
-/** Hash router for the console SPA. */
-import { get, post } from "./api.js";
+/** Hash router for the Semantic Foundry Console SPA. */
+import { get } from "./api.js";
 import { renderDashboard } from "./views/dashboard.js";
 import { renderExplorer } from "./views/explorer.js";
 import { renderUniverse } from "./views/universe.js";
@@ -12,14 +12,34 @@ import { renderAdmin } from "./views/admin.js";
 import { renderCrawler } from "./views/crawler.js";
 import { renderIntelligence } from "./views/intelligence.js";
 import { renderSemanticQuery } from "./views/semantic.js";
+import { renderCatalog } from "./views/catalog.js";
+import { renderQuality } from "./views/quality.js";
+import { renderGraphExplorer } from "./views/graph_explorer.js";
+import { renderOntologyStudio } from "./views/ontology_studio.js";
+import { renderLineage } from "./views/lineage.js";
+import { renderResolution } from "./views/resolution.js";
+import { renderCuration } from "./views/curation.js";
+import { renderMapping } from "./views/mapping.js";
+import { renderQueryBuilder } from "./views/query_builder.js";
+import { renderTemporal } from "./views/temporal.js";
 
 const routes = {
   dashboard: { title: "Dashboard", render: renderDashboard },
+  catalog: { title: "Data Catalog & Lake Explorer", render: renderCatalog },
+  quality: { title: "Data Quality Center", render: renderQuality },
+  lineage: { title: "Data Lineage Explorer", render: renderLineage },
+  "ontology-studio": { title: "Ontology Studio", render: renderOntologyStudio },
+  mapping: { title: "Ontology Mapping Studio", render: renderMapping },
   explorer: { title: "Ontology Explorer", render: renderExplorer },
-  universe: { title: "3D Universe & Knowledge Graph", render: renderUniverse },
-  map: { title: "Geospatial Operations Map", render: renderMap },
   versions: { title: "Versions & Releases", render: renderVersions },
   impact: { title: "Impact Analysis", render: renderImpact },
+  "graph-explorer": { title: "Knowledge Graph Explorer", render: renderGraphExplorer },
+  resolution: { title: "Entity Resolution Workbench", render: renderResolution },
+  curation: { title: "Knowledge Curation Studio", render: renderCuration },
+  temporal: { title: "Temporal Knowledge Explorer", render: renderTemporal },
+  "query-builder": { title: "Semantic Query Builder", render: renderQueryBuilder },
+  universe: { title: "3D Universe & Knowledge Graph", render: renderUniverse },
+  map: { title: "C4I Tactical Map", render: renderMap },
   monitor: { title: "Data Monitor", render: renderMonitor },
   crawler: { title: "Crawl Control", render: renderCrawler },
   projection: { title: "Projection", render: renderProjection },

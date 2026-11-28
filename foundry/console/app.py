@@ -38,6 +38,7 @@ from foundry.console.api import (  # noqa: E402
     monitor,
     ontology,
     overview,
+    platform,
     projection,
     reference,
     registry,
@@ -94,6 +95,7 @@ def create_app(*, semantic_intent_selector: IntentSelector | None = None) -> Fas
         crawler.router,
         geoserver.router,
         intelligence.router,
+        platform.router,
         admin.router,
     ):
         application.include_router(router, prefix="/api")

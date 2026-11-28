@@ -23,30 +23,45 @@
 <div id="app">
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-badge">PRO</div>
-      Ontology<br><span>Command Center</span>
+      <div class="brand-badge">SF</div>
+      Semantic<br><span>Foundry</span>
     </div>
     <nav id="nav">
-      <div class="nav-section-label">Core Platform</div>
+      <div class="nav-section-label">Overview</div>
       <a href="#/dashboard" data-view="dashboard">Dashboard</a>
-      <a href="#/explorer" data-view="explorer">Explorer</a>
-      <a href="#/universe" data-view="universe" class="nav-highlight">🪐 3D Universe</a>
-      <a href="#/map" data-view="map" class="nav-highlight">🗺️ Position Map</a>
-      <div class="nav-section-label">Operations & Data</div>
+
+      <div class="nav-section-label">Data Management</div>
+      <a href="#/catalog" data-view="catalog">📦 Data Catalog</a>
+      <a href="#/quality" data-view="quality">🩺 Data Quality</a>
+      <a href="#/lineage" data-view="lineage">🧬 Data Lineage</a>
+      <a href="#/crawler" data-view="crawler">Crawl Control</a>
+
+      <div class="nav-section-label">Ontology</div>
+      <a href="#/ontology-studio" data-view="ontology-studio">📐 Ontology Studio</a>
+      <a href="#/mapping" data-view="mapping">🔗 Mapping Studio</a>
+      <a href="#/explorer" data-view="explorer">Ontology Explorer</a>
+      <a href="#/versions" data-view="versions">Versions</a>
+      <a href="#/impact" data-view="impact">Impact</a>
+
+      <div class="nav-section-label">Knowledge</div>
+      <a href="#/graph-explorer" data-view="graph-explorer">🕸️ Graph Explorer</a>
+      <a href="#/resolution" data-view="resolution">⚖️ Entity Resolution</a>
+      <a href="#/curation" data-view="curation">✍️ Knowledge Curation</a>
+      <a href="#/temporal" data-view="temporal">⏳ Temporal Explorer</a>
+      <a href="#/query-builder" data-view="query-builder">🔍 Query Builder</a>
       <a href="#/intelligence" data-view="intelligence">Entity 360°</a>
       <a href="#/semantic" data-view="semantic">Semantic Query</a>
-      <a href="#/crawler" data-view="crawler">Crawl Control</a>
-      <a href="#/projection" data-view="projection">Projection</a>
-      <div class="nav-section-label">Governance & Quality</div>
+      <a href="#/map" data-view="map" class="nav-highlight">🗺️ C4I Tactical Map</a>
+      <a href="#/universe" data-view="universe" class="nav-highlight">🪐 3D Universe</a>
+
+      <div class="nav-section-label">Operations</div>
       <a href="#/monitor" data-view="monitor">Data Monitor</a>
-      <a href="#/impact" data-view="impact">Impact</a>
-      <a href="#/versions" data-view="versions">Versions</a>
-      <div class="nav-section-label">Control & Security</div>
+      <a href="#/projection" data-view="projection">Projection</a>
       <a href="#/admin" data-view="admin" class="nav-admin">🛡️ Admin Portal</a>
     </nav>
     <div class="sidebar-status">
       <div id="health-badge" class="badge info">loading…</div>
-      <div class="sidebar-note"><span class="pulse-dot"></span> Admin Token Gated</div>
+      <div class="sidebar-note"><span class="pulse-dot"></span> Semantic Foundry</div>
     </div>
   </aside>
   <main id="view"></main>
