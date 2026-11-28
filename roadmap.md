@@ -203,7 +203,7 @@ trở thành identity của một tàu hoặc airframe cụ thể.
 | 5 | Entity/model resolution | Candidate crosswalk và review queue | 101 AIS-to-Wikidata, 1.957 FAA-to-Wikidata và 12.747 mirror-to-Wikidata candidates đang chờ review; chưa có accepted mapping |
 | 6 | Reference KG query engine | QueryService, PostgreSQL projection và API | Năm nguồn, 137.019 records đã project; 14.805 candidates; năm route probes trả 200; candidate page p95 3,596 ms trên TestClient |
 | 7 | Liên kết dữ liệu OSINT | Entity enrichment | API và fixture hỗ trợ lịch sử operator/owner, classification và model kèm provenance; archive replay đã qua; production log chưa có vehicle assertions nên tích hợp Entity 360 production còn chờ |
-| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K probe và archive-backed PostgreSQL/TestClient probes đã đo; gold độc lập và benchmark production dưới tải còn chờ |
+| 8 | Validation và benchmarking | Quality report và ablation | Pilot A/B/C, 51 CQ, synthetic PostgreSQL 100K, archive-backed TestClient và loopback TCP với 10 clients đã đo; gold độc lập và traffic production còn chờ |
 | 9 | Scale và production | Versioned update pipeline | Snapshot diff, preflight, PostgreSQL promotion và status tooling đã có; weekly LaunchAgent đã nạp, lần chạy đầu và benchmark production/API còn chờ |
 
 Giai đoạn 0–6 tạo **Reference KG MVP**. Sau khi bộ CQ ở Bước 0 ổn định,

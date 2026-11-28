@@ -216,6 +216,52 @@ correctly sourced fact. The 14,805 current candidate count records review work,
 not measured precision. A human-adjudicated gold set and representative
 production traffic are still needed to measure accuracy and production latency.
 
+## TCP loopback and concurrent HTTP probe
+
+`tools/benchmark_vehicle_reference_http.py` measures the exact AIS code `70`
+lookup and one-row candidate crosswalk page over TCP loopback. It runs each route
+with one worker and with the configured concurrent worker count, validates HTTP
+200 and response shape, and records nearest-rank p50/p95/p99 latency plus
+throughput. The benchmark refuses non-loopback hosts and sends only GET
+requests. It uses the API's configured PostgreSQL read model, but remains a
+local service benchmark rather than representative external production traffic.
+
+Start the API in one terminal with the local application database:
+
+```sh
+FOUNDRY_DATABASE_URL=postgresql:///ontology_research \
+  .venv/bin/uvicorn foundry.console.app:app --host 127.0.0.1 --port 8765
+```
+
+Then run the default workload in another terminal:
+
+```sh
+make vehicle-reference-http-benchmark
+```
+
+The default report path is
+`benchmarks/evaluations/reports/vehicle-reference-http-tcp-v1.json`.
+
+The 2026-11-28 run used the local `ontology_research` projection. The status
+report checked at 10:42 UTC showed 137,019 projected records and 14,805
+candidate crosswalks. This benchmark sent 10 warm-ups and 51 measured requests
+per worker and route; the concurrent case used 10 workers. All requests returned
+HTTP 200. The AIS lookup returned one concept, and the candidate page reported
+14,805 rows. Percentiles use nearest-rank calculation.
+
+| Route | Workers | Requests | p50 (ms) | p95 (ms) | p99 (ms) | Requests/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AIS code `70` lookup | 1 | 51 | 1.910 | 5.085 | 8.890 | 427.45 |
+| AIS code `70` lookup | 10 | 510 | 10.577 | 16.837 | 25.662 | 884.19 |
+| Candidate page, limit 1 | 1 | 51 | 3.224 | 3.802 | 4.074 | 303.42 |
+| Candidate page, limit 1 | 10 | 510 | 9.589 | 13.604 | 26.153 | 978.77 |
+
+This measures HTTP over TCP loopback with connection reuse against the current
+local PostgreSQL read model. It covers concurrent requests over the reference
+projection, but does not represent an external network, load balancer or
+observed production traffic. The benchmark report records the request parameters
+and response sizes.
+
 ## Design targets
 
 These are acceptance targets, not current results:
@@ -240,5 +286,7 @@ make vehicle-reference-eval
 
 The evaluator is offline. Its report includes checksums for the source fixture,
 queries, expected results, relevant ontology files and evaluator code. The
-PostgreSQL scale probe is separate and synthetic; HTTP/API and production data
+PostgreSQL scale probe is separate and synthetic. The loopback HTTP benchmark
+measures the current local PostgreSQL projection; representative external
+production traffic, crosswalk precision and global classification accuracy
 remain unmeasured.
