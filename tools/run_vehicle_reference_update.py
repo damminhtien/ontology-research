@@ -28,7 +28,11 @@ from foundry.reference_resolution import REFERENCE_RESOLUTION_SOURCE_ID  # noqa:
 
 DEFAULT_DATABASE_URL = "postgresql:///ontology_research"
 AIS_SOURCE_ID = "urn:source:itu-r-m1371"
-ICAO_SOURCE_ID = "urn:source:icao-doc8643"
+FAA_SOURCE_ID = "urn:source:faa-aircraft-reference"
+ICAO_SOURCE_IDS = (
+    "urn:source:icao-doc8643",
+    "urn:source:icao-doc8643-mirror-github",
+)
 WIKIDATA_SOURCE_ID = "urn:source:wikidata"
 WIKIDATA_SHIP_TYPE_SCHEME_ID = "urn:vehicle:scheme:wikidata:ship-type"
 
@@ -124,7 +128,9 @@ def build_update_commands(
                 WIKIDATA_SHIP_TYPE_SCHEME_ID,
             ]
         )
-    if ICAO_SOURCE_ID in available_sources:
+    for source_id in (FAA_SOURCE_ID, *ICAO_SOURCE_IDS):
+        if source_id not in available_sources:
+            continue
         commands.append(
             [
                 python,
@@ -132,7 +138,7 @@ def build_update_commands(
                 "--root",
                 str(root),
                 "--source-id",
-                ICAO_SOURCE_ID,
+                source_id,
                 "--target-id",
                 "wikidata",
                 "--target-kind",

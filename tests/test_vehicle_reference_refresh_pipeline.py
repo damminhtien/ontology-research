@@ -11,7 +11,8 @@ import manage_vehicle_reference_schedule as schedule
 import refresh_vehicle_reference as refresh
 from run_vehicle_reference_update import (
     AIS_SOURCE_ID,
-    ICAO_SOURCE_ID,
+    FAA_SOURCE_ID,
+    ICAO_SOURCE_IDS,
     REFERENCE_RESOLUTION_SOURCE_ID,
     _available_sources,
     _display_command,
@@ -34,7 +35,11 @@ def _commands(root: Path, sources: set[str]) -> list[list[str]]:
 
 
 def test_update_plan_refreshes_bounded_wikidata_and_rebuilds_candidate_crosswalks(tmp_path):
-    commands = _commands(tmp_path, {AIS_SOURCE_ID, ICAO_SOURCE_ID, "urn:source:wikidata"})
+    mirror_source_id = ICAO_SOURCE_IDS[1]
+    commands = _commands(
+        tmp_path,
+        {AIS_SOURCE_ID, FAA_SOURCE_ID, mirror_source_id, "urn:source:wikidata"},
+    )
 
     builders = commands[:3]
     assert all("refresh_vehicle_reference.py" in command[1] for command in builders)
@@ -51,11 +56,27 @@ def test_update_plan_refreshes_bounded_wikidata_and_rebuilds_candidate_crosswalk
         for command in commands
         if any("build_reference_crosswalks.py" in argument for argument in command)
     ]
-    assert len(crosswalks) == 2
+    assert len(crosswalks) == 3
     assert AIS_SOURCE_ID in crosswalks[0]
     assert "concept" in crosswalks[0]
-    assert ICAO_SOURCE_ID in crosswalks[1]
-    assert "vehicle-model" in crosswalks[1]
+    assert [command[command.index("--source-id") + 1] for command in crosswalks[1:]] == [
+        FAA_SOURCE_ID,
+        mirror_source_id,
+    ]
+    assert all("vehicle-model" in command for command in crosswalks[1:])
+
+
+def test_update_plan_recognizes_official_icao_source_id(tmp_path):
+    source_id = ICAO_SOURCE_IDS[0]
+    commands = _commands(tmp_path, {source_id, "urn:source:wikidata"})
+
+    crosswalks = [
+        command
+        for command in commands
+        if any("build_reference_crosswalks.py" in argument for argument in command)
+    ]
+    assert len(crosswalks) == 1
+    assert crosswalks[0][crosswalks[0].index("--source-id") + 1] == source_id
 
     diffs = [
         command

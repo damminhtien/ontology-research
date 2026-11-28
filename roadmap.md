@@ -775,9 +775,10 @@ freshness against a caller-provided threshold, refresh failures, stale
 crosswalks, pending projections and ontology changes since the latest receipt.
 `tools/run_vehicle_reference_update.py` now composes weekly bounded Wikidata
 refreshes, up to 25 model specification refreshes, candidate crosswalk
-regeneration, snapshot diff reports, publication and a final status report. ITU
-remains edition-driven and is not fetched weekly; ICAO is remapped only from an
-existing authorized snapshot. A file lock prevents overlapping runs.
+regeneration for AIS, FAA and available ICAO sources, snapshot diff reports,
+publication and a final status report. ITU remains edition-driven and is not
+fetched weekly; ICAO is remapped only from a snapshot already in the reference
+root. A file lock prevents overlapping runs.
 `tools/manage_vehicle_reference_schedule.py` can install or remove a per-user
 macOS LaunchAgent for Monday 03:15 local time; the job does not run immediately
 when installed. Embedded database passwords are rejected.

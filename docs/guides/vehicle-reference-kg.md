@@ -382,9 +382,10 @@ exit code as `interrupted`; a positive nonzero exit code is `failed`.
 The bounded public-source refresh runs weekly on Monday at 03:15 in the
 machine's local timezone. It refreshes maritime and aviation Wikidata records,
 refreshes up to 25 vehicle-model specification records, rebuilds the AIS to
-Wikidata candidate crosswalk, and also rebuilds ICAO candidates when an
-authorized `icao-doc8643` snapshot exists. It writes record-key/hash diffs and
-a latest status report under `<reference-root>/reports/vehicle-reference/`.
+Wikidata concept crosswalk, and rebuilds FAA and available official or mirror
+ICAO designator crosswalks to Wikidata vehicle models. It writes
+record-key/hash diffs and a latest status report under
+`<reference-root>/reports/vehicle-reference/`.
 The pipeline then runs the existing snapshot validation, 51 competency queries,
 SHACL fixtures and DAG check before PostgreSQL projection. A failed refresh,
 crosswalk build, publication preflight or status check stops the run; source
@@ -397,10 +398,10 @@ Wikidata retry delays above 300 seconds fail the run and wait for a later
 scheduled attempt.
 
 The ITU AIS vocabulary is edition-driven and is not fetched every week. Add a
-new normalized ITU snapshot when an authorized standard edition changes; the
-next weekly pipeline run will rebuild its candidate crosswalk. ICAO DOC 8643
-is likewise only remapped from an existing authorized snapshot. The schedule
-does not fetch ICAO data or mark candidate mappings accepted.
+new normalized ITU snapshot when a new standard edition is available; the next
+weekly pipeline run will rebuild its candidate crosswalk. ICAO data is likewise
+only remapped from a snapshot already in the reference root. The schedule does
+not fetch ICAO data or mark candidate mappings accepted.
 
 Preview the exact commands without network or database writes, then inspect the
 LaunchAgent configuration:
