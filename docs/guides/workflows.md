@@ -34,9 +34,8 @@ Wikidata SPARQL ──► build_reference_lane.py ─► reference/ (typed Parqu
 Wikidata là **reference data**, không phải fact vận hành. Tách hai bước:
 
 ```bash
-# 1. fetch snapshot typed Parquet (cursor paging theo QID — không mất item
-#    qua trần LIMIT, snapshot versioned + manifest authoritative)
-.venv/bin/python tools/build_reference_lane.py --class Q3918 --pages 3
+# 1. fetch tối đa ba trang (cursor paging theo QID; snapshot Parquet có manifest)
+.venv/bin/python tools/build_reference_lane.py --class Q3918 --page-size 2000 --max-records 6000
 
 # 2. ingest TỪ lane (không mạng, vẫn qua identity + SHACL + review gate)
 .venv/bin/python tools/ingest_wikidata.py --from-lane --class Q3918
@@ -46,6 +45,55 @@ Chạy lại bước 2 an toàn. Nếu PostgreSQL chưa được cấu hình, in
 registry từ log. Khi dùng PostgreSQL, projector phải theo kịp event log trước
 khi ingest. Khóa ổn định của source record và external ID giúp nhận diện dữ
 liệu đã nạp.
+
+Reference lane contract v2 cũng cung cấp các record chuẩn hóa
+`ReferenceConcept`, `ReferenceEntity` và `ReferenceAssertion` trong ba bảng
+Parquet riêng, có source version, license, retrieval time, evidence và
+qualifiers. `build_reference_lane.py` tiếp tục ghi lane Wikidata tương thích;
+các snapshot schema v1 vẫn đọc được.
+
+### Maritime Vehicle Reference
+
+```bash
+.venv/bin/python tools/build_maritime_reference.py \
+  --source all --page-size 500 --max-records 500
+```
+
+Lệnh tạo hai snapshot độc lập: mã phân loại AIS 0 và 01–99 từ ITU-R M.1371-6,
+cùng tối đa 500 ship type concepts và 500 ship classes từ Wikidata. Raw DOCX và
+SPARQL JSON pages được lưu dưới `raw/` trong reference root để có thể replay;
+Parquet concepts/entities được lưu dưới `sources/` theo source contract. Ship
+type là `ReferenceConcept`, ship class là `design_class`; P279/P176 được giữ
+như relation do Wikidata báo cáo. AIS code chỉ tạo classification concept,
+không tự gán model hoặc design class cho một tàu.
+
+Wikidata structured data dùng CC0. Snapshot ITU ghi `NOASSERTION` và URL terms
+của ITU; metadata không khẳng định quyền phân phối lại tài liệu. Xem [Vehicle
+Reference KG](vehicle-reference-kg.md) để biết cách giới hạn và kiểm tra dữ
+liệu.
+
+### Aviation Vehicle Reference
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source wikidata --page-size 500 --max-records 500
+```
+
+Lệnh lấy riêng aircraft family và model từ Wikidata, giữ `P279` và
+manufacturer `P176`, rồi archive từng trang raw để replay bằng `--from-raw`.
+Model/family không trở thành individual aircraft. Để nhập mã DOC 8643 từ một
+export ICAO được cấp quyền:
+
+```bash
+.venv/bin/python tools/build_aviation_reference.py \
+  --source icao --icao-file data/doc8643.csv --icao-source-version 2026-11
+```
+
+Snapshot giữ designator thành concept và các trường nhà sản xuất/model/động cơ
+thành assertions có provenance. Tool không tự tải ICAO data và không tự nối
+designator với Wikidata model; metadata license để `NOASSERTION` cho đến khi
+điều khoản của export được xác định. `--source icao --icao-from-raw` replay
+export đã archive.
 
 ## 2. Nạp feed tracking (sensor → observation → track)
 
@@ -138,8 +186,9 @@ term đổi cùng các consumer được tìm trong ontology, SHACL, event contr
 Console/API, projector/read model, lake và benchmark queries. `--data` nhận RDF,
 JSON/JSONL, Parquet hoặc thư mục lake; thư mục có `manifest.json` chỉ scan các
 Parquet file đã đăng ký. Truyền mỗi nguồn authoritative bằng một cờ. Thiếu nguồn
-thì preflight dừng. Count unit là RDF triple, JSON item, JSONL record hoặc
-Parquet row. Khi ghi MAJOR release cùng script, lệnh yêu cầu report khớp
+thì preflight dừng. Lake manifest v1 đọc file list trong `manifest.json`; v2
+ghép baseline snapshot với `manifest.jsonl`. Count unit là RDF triple, JSON
+item, JSONL record hoặc Parquet row. Khi ghi MAJOR release cùng script, lệnh yêu cầu report khớp
 module/phiên bản, có lịch sử data đã scan và SHA-256 khớp script hiện tại. Các
 kết quả consumer là lexical leads để review, còn data match không thay SHACL
 hay application validation. Chỉ áp dụng migration sau khi report và script đã

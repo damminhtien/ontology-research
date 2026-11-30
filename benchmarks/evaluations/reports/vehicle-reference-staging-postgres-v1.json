@@ -1,0 +1,104 @@
+{
+  "report_version": 1,
+  "measured_on": "2026-11-27",
+  "purpose": "Staging-only PostgreSQL projection and read-path probe for the public DOC 8643 mirror.",
+  "repository_commit": "00cc576",
+  "staging_root": "/Users/macbook/Data/ontology-research/data/reference-staging/icao-doc8643-mirror",
+  "source_snapshots": [
+    {
+      "source_id": "urn:source:icao-doc8643-mirror-github",
+      "snapshot_id": "snap-20261127T135954Z-4572c8a7",
+      "source_version": "eedae034d2bc17f51da68d62faffe08cfc428329|2026-11-13T19:09:00.447Z",
+      "content_sha256": "016f620ef59bc75b158ffef65567e995fd373dcfb2299d05b31de97d96a1c70f",
+      "license_id": "NOASSERTION",
+      "rows": {
+        "assertions": 23200,
+        "concepts": 2614,
+        "entities": 0
+      }
+    },
+    {
+      "source_id": "urn:source:wikidata",
+      "snapshot_id": "snap-20261127T135543Z-496b3055",
+      "source_version": "wikidata-sparql-live",
+      "content_sha256": "9027a05fa382fed9a2a63e07810278ba6480466a54baa9e8ec68da3e44fb5428",
+      "license_id": "CC0-1.0",
+      "rows": {
+        "assertions": 84,
+        "concepts": 500,
+        "entities": 1755
+      }
+    },
+    {
+      "source_id": "urn:source:vehicle-reference-resolution",
+      "snapshot_id": "snap-20261127T140004Z-3e1802f0",
+      "source_version": "vehicle-reference-crosswalk-v3",
+      "content_sha256": "38e82de4c0318e2198b6f92070772bb0988dd4e865f4555301b929d65eeddff9",
+      "license_id": "NOASSERTION",
+      "rows": {
+        "assertions": 89229,
+        "concepts": 0,
+        "entities": 0
+      }
+    }
+  ],
+  "projection": {
+    "database": "temporary PostgreSQL 18.7 cluster on loopback; removed after measurement",
+    "production_database_used": false,
+    "record_count": 117382,
+    "seconds_by_source": [
+      {
+        "source_id": "urn:source:icao-doc8643-mirror-github",
+        "seconds": 1.686
+      },
+      {
+        "source_id": "urn:source:wikidata",
+        "seconds": 0.2
+      },
+      {
+        "source_id": "urn:source:vehicle-reference-resolution",
+        "seconds": 7.014
+      }
+    ],
+    "total_seconds": 8.9
+  },
+  "read_path": {
+    "percentile_method": "nearest rank",
+    "warmup_queries": 10,
+    "measured_queries": 51,
+    "adapter_exact_lookup": {
+      "scheme_id": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#aircraftTypeDesignators",
+      "code": "B738",
+      "rows": 1,
+      "p50_ms": 0.434,
+      "p95_ms": 0.628
+    },
+    "api_testclient_exact_lookup": {
+      "route": "GET /api/v1/reference/vehicle-types?scheme_id=...&code=B738",
+      "status_code": 200,
+      "rows": 1,
+      "p50_ms": 1.723,
+      "p95_ms": 2.013
+    },
+    "api_testclient_candidate_page": {
+      "route": "GET /api/v1/reference/crosswalks?status=candidate&limit=1",
+      "status_code": 200,
+      "total_candidates": 12747,
+      "returned_status": "candidate",
+      "p50_ms": 56.45,
+      "p95_ms": 56.828
+    }
+  },
+  "code_sha256": {
+    "foundry/reference_sources/icao_doc8643_mirror.py": "c6b89f0822d95c3b2b606874b6373ed02a66fe53c9f4f7bb52c2e613311e463e",
+    "foundry/postgres_reference.py": "d80df19af63446ebb8adfe1081743f27baa78bba7fe024bceaf85f060e67171f",
+    "foundry/console/api/reference.py": "c2ed8b4e385ad349690668a755613299768c8c33c5e74ce8186e5362c70cc68c",
+    "tools/build_reference_crosswalks.py": "ab3aa8c8c6913e0b6c8d91510935843df82d86bdc0b4ebc3c8e346a5d50206d5"
+  },
+  "limits": [
+    "The reference data comes from a third-party GitHub mirror; its embedded fetchedAt is 2026-11-13 and its data license is NOASSERTION.",
+    "All 12,747 crosswalks remain candidates; precision and classification accuracy were not measured.",
+    "This was a single-process localhost TestClient/read-adapter probe with no concurrent load or TCP API server.",
+    "The application PostgreSQL instance was not used and the staging snapshot was not promoted to the application reference root."
+  ]
+}

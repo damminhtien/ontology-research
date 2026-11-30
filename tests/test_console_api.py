@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +20,7 @@ class TestShellAndOverview:
     def test_index_serves_spa_shell(self, client):
         response = client.get("/")
         assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
         assert "Ontology Console" in response.text
 
     def test_overview_aggregates(self, client):
@@ -29,13 +31,68 @@ class TestShellAndOverview:
         assert {"classes", "properties"} <= set(core.keys())
         for key in ("version_check", "stability", "events", "cq"):
             assert key in data
+        for module in data["stability"]["modules"]:
+            assert module["ok"] is (module["stability"] >= module["threshold"])
 
 
 class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
-        assert len(model["classes"]) == 31
-        assert len(model["properties"]) == 79
+        classes = model["classes"]
+        assert len(classes) == 49
+        assert {
+            "http://www.opengis.net/ont/geosparql#Feature",
+            "http://www.opengis.net/ont/geosparql#Geometry",
+            "http://www.w3.org/2004/02/skos/core#Concept",
+            "http://www.w3.org/2004/02/skos/core#ConceptScheme",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Manufacturer",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleFamily",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#DesignClass",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#TechnicalSpecification",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#Vessel",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft",
+        } <= classes.keys()
+        properties = model["properties"]
+        property_iris = {prop["iri"] for prop in properties}
+        assert len(properties) == 126
+        assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
+        assert (
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
+            in property_iris
+        )
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy",
+        } <= property_iris
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaAircraftType",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaEngineType",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaAircraftCategory",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaBuilderCertificationIndicator",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaEngineCount",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaSeatCount",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaWeightClass",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaReportedSpeed",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaTypeCertificateDataSheet",
+        } <= property_iris
+        assert (
+            "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode"
+            in property_iris
+        )
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelNumber",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelName",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelVersion",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineCount",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineType",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory",
+        } <= property_iris
 
     def test_tree_roots_at_entity(self, client):
         tree = client.get("/api/ontology/tree").json()["tree"]
@@ -136,6 +193,22 @@ class TestMonitorEndpoints:
         data = client.get("/api/monitor/events/stats").json()
         assert data["exists"] is False and data["total"] == 0
 
+    def test_monitor_does_not_fall_back_to_seed_log(self, tmp_path, monkeypatch, client):
+        from foundry.console.api.monitor import event_log_path
+        from foundry.events import EventLog, make_event
+        from foundry.paths import demo_event_log_path, production_event_log_path
+
+        monkeypatch.delenv("FOUNDRY_EVENT_LOG", raising=False)
+        monkeypatch.delenv("FOUNDRY_ADMIN_LOG", raising=False)
+        monkeypatch.delenv("FOUNDRY_DATABASE_URL", raising=False)
+        monkeypatch.setenv("FOUNDRY_DATA_ROOT", str(tmp_path / "data"))
+        EventLog(demo_event_log_path()).append(make_event("EntityCreated", {"name": "Fixture"}))
+
+        assert event_log_path() == production_event_log_path()
+        data = client.get("/api/monitor/events/stats").json()
+        assert data["exists"] is False
+        assert data["total"] == 0
+
     def test_event_stats_and_recent(self, tmp_path, monkeypatch, client):
         from foundry.events import EventLog, make_event
 
@@ -188,7 +261,7 @@ class TestMonitorEndpoints:
 
     def test_cq_all_pass(self, client):
         data = client.get("/api/monitor/cq").json()
-        assert data["total"] == 41  # executable workload contract
+        assert data["total"] == 51  # 41 legacy plus 10 Vehicle Reference CQs
         assert data["failed"] == 0
 
 
@@ -247,7 +320,33 @@ class TestProjectionEndpoints:
         assert data["exists"] is True
         assert data["entities"] == 1
         assert data["with_location"] == 1
-        assert data["last_event_time"] is not None
+        assert data["event_log_last_sequence"] == data["projection_checkpoint_sequence"]
+        assert data["projection_backlog_events"] == 0
+        assert data["last_projected_event_time"] is not None
+        assert data["last_apply_latency_seconds"] is None
+        assert {row["source_id"] for row in data["source_freshness"]} == {
+            "urn:source:s1",
+            "urn:source:s2",
+        }
+
+    def test_projection_backlog_counts_unprojected_sequences(self, seeded_client, monkeypatch):
+        from os import environ
+
+        from foundry.console.api import projection
+        from foundry.events import EventLog
+        from foundry.projector import Projector
+        from foundry.readmodel import ReadModel
+
+        events = list(EventLog(Path(environ["FOUNDRY_EVENT_LOG"])).iter_all())
+        partial = ReadModel()
+        Projector(partial).apply(events[0])
+        monkeypatch.setattr(projection, "_read_model", lambda: partial)
+
+        data = seeded_client.get("/api/projection").json()
+
+        assert data["event_log_last_sequence"] == 2
+        assert data["projection_checkpoint_sequence"] == 1
+        assert data["projection_backlog_events"] == 1
 
     def test_entity_by_id_with_current_location(self, seeded_client):
         data = seeded_client.get("/api/projection/entities/urn:x:patrol-01").json()
@@ -351,10 +450,10 @@ class TestProjectionEndpoints:
         snapshot, meta = projection._snapshot_paths(projection.event_log_path())
         assert snapshot.exists() and meta.exists()
 
-        # append a new event to the seeded log, then bump its mtime so the
-        # in-process cache is invalidated and the resume path must run
+        # Force both the previous active segment and the new event through
+        # rollover; the checkpoint should still be reusable after the rename.
         log_path = projection.event_log_path()
-        EventLog(log_path).append(
+        EventLog(log_path, max_segment_bytes=1).append(
             make_event(
                 "EntityCreated",
                 {
@@ -366,10 +465,6 @@ class TestProjectionEndpoints:
                 },
             )
         )
-        stat = log_path.stat()
-        import os
-
-        os.utime(log_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
         projection.reset_cache()
 
         data = seeded_client.get("/api/projection").json()
@@ -379,6 +474,44 @@ class TestProjectionEndpoints:
         projection.reset_cache()
         again = seeded_client.get("/api/projection").json()
         assert again["entities"] == 2
+
+    def test_projection_persists_snapshots_at_checkpoint_intervals(
+        self, seeded_client, monkeypatch
+    ):
+        from foundry.console.api import projection
+        from foundry.events import EventLog, make_event
+        from foundry.readmodel import ReadModel
+
+        projection.reset_cache()
+        monkeypatch.setattr(projection, "SNAPSHOT_CHECKPOINT_INTERVAL", 3)
+        saved_sequences = []
+        save_snapshot = ReadModel.save_snapshot
+
+        def track_save(model, path):
+            saved_sequences.append(model.checkpoint_sequence)
+            save_snapshot(model, path)
+
+        monkeypatch.setattr(ReadModel, "save_snapshot", track_save)
+        projection._read_model()  # the initial full replay establishes a checkpoint
+        assert len(saved_sequences) == 1
+
+        log = EventLog(projection.event_log_path())
+        for sequence in range(3):
+            log.append(
+                make_event(
+                    "EntityCreated",
+                    {
+                        "entity_id": f"urn:x:checkpoint-{sequence}",
+                        "entity_type": "Platform",
+                        "name": f"Checkpoint {sequence}",
+                    },
+                )
+            )
+            projection._read_model()
+            if sequence < 2:
+                assert len(saved_sequences) == 1
+
+        assert saved_sequences == [2, 5]
 
     def test_unknown_entity_404(self, seeded_client):
         assert seeded_client.get("/api/projection/entities/urn:x:missing").status_code == 404

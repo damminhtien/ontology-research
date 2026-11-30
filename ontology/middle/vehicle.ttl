@@ -1,0 +1,183 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#> .
+
+# External SKOS signature used in this module's OWL axioms.
+skos:Concept a owl:Class .
+skos:ConceptScheme a owl:Class .
+skos:prefLabel a owl:AnnotationProperty .
+skos:definition a owl:AnnotationProperty .
+
+<https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> a owl:Ontology ;
+    dcterms:title "Middle Layer: Vehicle reference model"@en ;
+    dcterms:description "Shared semantic model for physical vehicles and vehicle reference resources."@en ;
+    dcterms:version "1.2.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
+    vann:preferredNamespacePrefix "vehicle" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#" .
+
+#################################################################
+# Classes
+#################################################################
+
+vehicle:Vehicle a owl:Class ;
+    rdfs:subClassOf core:Platform ;
+    owl:disjointWith vehicle:VehicleModel,
+        vehicle:VehicleFamily,
+        vehicle:DesignClass,
+        vehicle:TechnicalSpecification,
+        vehicle:Crosswalk ;
+    rdfs:label "Vehicle"@en ;
+    rdfs:comment "A physical transport platform. Domain-specific classes such as Vessel and Aircraft specialize this class."@en .
+
+vehicle:VehicleModel a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Vehicle model"@en ;
+    rdfs:comment "A source-identified model or variant reference, distinct from an individual physical vehicle."@en .
+
+vehicle:Manufacturer a owl:Class ;
+    rdfs:subClassOf core:Organization ;
+    rdfs:label "Vehicle manufacturer"@en ;
+    rdfs:comment "A manufacturer referenced by vehicle model or design data."@en .
+
+vehicle:VehicleFamily a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Vehicle family"@en ;
+    rdfs:comment "A source-identified family grouping vehicle models."@en .
+
+vehicle:DesignClass a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Vehicle design class"@en ;
+    rdfs:comment "A source-identified design or construction class for vehicles."@en .
+
+vehicle:TechnicalSpecification a owl:Class ;
+    rdfs:subClassOf core:InformationObject ;
+    rdfs:label "Technical specification"@en ;
+    rdfs:comment "A structured specification value with its source unit. Assertions attach source evidence and valid time to a model's specification relation."@en .
+
+vehicle:Crosswalk a owl:Class ;
+    rdfs:subClassOf core:InformationObject ;
+    rdfs:label "Reference crosswalk"@en ;
+    rdfs:comment "A provenance-bearing mapping record between identifiers or entities from separate reference sources."@en .
+
+#################################################################
+# Vehicle relationships
+#################################################################
+
+vehicle:hasModel a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range vehicle:VehicleModel ;
+    rdfs:label "has model"@en ;
+    rdfs:comment "Relates an individual physical vehicle to a reference model when supported by evidence."@en .
+
+vehicle:operatedBy a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range core:Organization ;
+    rdfs:label "operated by"@en ;
+    rdfs:comment "Relates an individual vehicle to an operator; assertion evidence and valid time describe when the relationship holds."@en .
+
+vehicle:ownedBy a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range core:Organization ;
+    rdfs:label "owned by"@en ;
+    rdfs:comment "Relates an individual vehicle to an owner; assertion evidence and valid time describe when the relationship holds."@en .
+
+vehicle:belongsToFamily a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range vehicle:VehicleFamily ;
+    rdfs:label "belongs to family"@en .
+
+vehicle:variantOf a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range vehicle:VehicleModel ;
+    rdfs:label "variant of"@en .
+
+vehicle:madeBy a owl:ObjectProperty ;
+    rdfs:domain vehicle:VehicleModel ;
+    rdfs:range core:Organization ;
+    rdfs:label "made by"@en .
+
+vehicle:hasDesignClass a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range vehicle:DesignClass ;
+    rdfs:label "has design class"@en .
+
+vehicle:hasFunctionalType a owl:ObjectProperty ;
+    rdfs:domain vehicle:Vehicle ;
+    rdfs:range skos:Concept ;
+    rdfs:label "has functional type"@en ;
+    rdfs:comment "Links a vehicle to a scheme-scoped classification concept without equating that classification with a model or design class."@en .
+
+vehicle:reportedClassificationCode a owl:DatatypeProperty ;
+    rdfs:domain core:Platform ;
+    rdfs:range xsd:string ;
+    rdfs:label "reported classification code"@en ;
+    rdfs:comment "The exact type code reported for an individual platform. Its classification scheme is retained in the same source evidence; resolving it to a SKOS concept is a separate scheme-scoped lookup."@en .
+
+vehicle:hasSpecification a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range vehicle:TechnicalSpecification ;
+    rdfs:label "has specification"@en ;
+    rdfs:comment "Links a source-qualified specification to a reference entity such as a vehicle model or design class."@en .
+
+#################################################################
+# Specification values
+#################################################################
+
+vehicle:specificationKind a owl:DatatypeProperty ;
+    rdfs:domain vehicle:TechnicalSpecification ;
+    rdfs:range xsd:string ;
+    rdfs:label "specification kind"@en .
+
+vehicle:specificationValue a owl:DatatypeProperty ;
+    rdfs:domain vehicle:TechnicalSpecification ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "source-reported specification value"@en ;
+    rdfs:comment "Raw numeric value as reported by its source; normalization is a separate, reversible evaluation step."@en .
+
+vehicle:specificationUnit a owl:ObjectProperty ;
+    rdfs:domain vehicle:TechnicalSpecification ;
+    rdfs:range core:Entity ;
+    rdfs:label "specification unit"@en ;
+    rdfs:comment "Reference to the source's unit entity, retained independently of the raw value."@en .
+
+#################################################################
+# Crosswalk records
+#################################################################
+
+vehicle:sourceIdentifier a owl:ObjectProperty ;
+    rdfs:domain vehicle:Crosswalk ;
+    rdfs:range skos:Concept ;
+    rdfs:label "source identifier concept"@en .
+
+vehicle:targetEntity a owl:ObjectProperty ;
+    rdfs:domain vehicle:Crosswalk ;
+    rdfs:range owl:Thing ;
+    rdfs:label "crosswalk target"@en ;
+    rdfs:comment "Candidate target may remain an unresolved reference; a crosswalk does not by itself assert canonical identity."@en .
+
+vehicle:matchStatus a owl:DatatypeProperty ;
+    rdfs:domain vehicle:Crosswalk ;
+    rdfs:range xsd:string ;
+    rdfs:label "crosswalk status"@en .
+
+vehicle:mappingBasis a owl:DatatypeProperty ;
+    rdfs:domain vehicle:Crosswalk ;
+    rdfs:range xsd:string ;
+    rdfs:label "mapping basis"@en .
+
+vehicle:fromSource a owl:ObjectProperty ;
+    rdfs:domain vehicle:Crosswalk ;
+    rdfs:range core:Source ;
+    rdfs:label "crosswalk source"@en .
+
+vehicle:toSource a owl:ObjectProperty ;
+    rdfs:domain vehicle:Crosswalk ;
+    rdfs:range core:Source ;
+    rdfs:label "crosswalk target source"@en .

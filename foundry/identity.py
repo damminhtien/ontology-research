@@ -104,6 +104,9 @@ DEFAULT_IDENTIFIER_POLICIES: Mapping[str, IdentifierPolicy] = {
     # and can be corrected with the replayable split workflow if evidenced.
     "icao24": IdentifierPolicy(unique_authoritative=True, confidence=1.0),
     "ais-mmsi": IdentifierPolicy(unique_authoritative=False, confidence=0.55),
+    # This Open Waters key combines MMSI with an IMO or a source-reported name
+    # fingerprint, so it can safely distinguish reused MMSIs during ingestion.
+    "openwaters-vessel-key": IdentifierPolicy(unique_authoritative=True, confidence=1.0),
     "mnis": IdentifierPolicy(unique_authoritative=False, confidence=0.55),
     "naval-registry": IdentifierPolicy(unique_authoritative=False, confidence=0.55),
 }
@@ -269,6 +272,14 @@ class IdentityStore(abc.ABC):
     def get(self, entity_id: str) -> IdentityRecord | None:
         """Return the live record for ``entity_id``, or ``None``."""
 
+    def get_many(self, entity_ids: Iterable[str]) -> dict[str, IdentityRecord]:
+        """Fetch several identity records through the persistence boundary."""
+        return {
+            entity_id: record
+            for entity_id in set(entity_ids)
+            if (record := self.get(entity_id)) is not None
+        }
+
     @abc.abstractmethod
     def entity_ids(self) -> Iterable[str]:
         """All recorded canonical ids (including merged-away ones)."""
@@ -289,6 +300,10 @@ class IdentityStore(abc.ABC):
     @abc.abstractmethod
     def alias_owners(self, alias_norm: str) -> set[str]:
         """Canonical ids claiming the normalized alias."""
+
+    def alias_owners_many(self, aliases: Iterable[str]) -> dict[str, set[str]]:
+        """Return owners for several normalized aliases in one store operation."""
+        return {alias: self.alias_owners(alias) for alias in set(aliases)}
 
     @abc.abstractmethod
     def bind_external(self, entity_id: str, source: str, external_id: str) -> None:
@@ -323,6 +338,15 @@ class IdentityStore(abc.ABC):
     @abc.abstractmethod
     def merge_redirects(self) -> Mapping[str, str]:
         """All duplicate -> survivor redirects."""
+
+    def merge_targets(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return redirect targets for a bounded set of ids."""
+        requested = set(entity_ids)
+        return {
+            duplicate: survivor
+            for duplicate, survivor in self.merge_redirects().items()
+            if duplicate in requested
+        }
 
     @abc.abstractmethod
     def source_record_owner(self, source_record: SourceRecordIdentity) -> str | None:
@@ -490,6 +514,14 @@ class InMemoryIdentityStore(IdentityStore):
     def merge_redirects(self) -> Mapping[str, str]:
         """All duplicate -> survivor redirects."""
         return self._merged_into
+
+    def merge_targets(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return redirect targets for a bounded set of ids."""
+        return {
+            entity_id: self._merged_into[entity_id]
+            for entity_id in set(entity_ids)
+            if entity_id in self._merged_into
+        }
 
     def source_record_owner(self, source_record: SourceRecordIdentity) -> str | None:
         """Return the canonical id assigned to a source-local record."""
@@ -694,11 +726,11 @@ class IdentityService:
         def typed_owners(owners: set[str]) -> set[str]:
             if entity_type is None:
                 return owners
+            records = self._store.get_many(owners)
             return {
                 owner
                 for owner in owners
-                if (record := self._store.get(owner)) is not None
-                and record.entity_type == entity_type
+                if (record := records.get(owner)) is not None and record.entity_type == entity_type
             }
 
         if not name and not external_id:
@@ -845,11 +877,11 @@ class IdentityService:
             identifier_owners = self._canonical_owners(
                 self._store.external_owners(identifier_source, external_id)
             )
+            records = self._store.get_many(identifier_owners)
             typed_owners = {
                 owner
                 for owner in identifier_owners
-                if (record := self._store.get(owner)) is not None
-                and record.entity_type == entity_type
+                if (record := records.get(owner)) is not None and record.entity_type == entity_type
             }
             candidates.update(typed_owners)
             if typed_owners:
@@ -857,11 +889,11 @@ class IdentityService:
 
         if name:
             exact_owners = self._canonical_owners(self._store.alias_owners(normalize_name(name)))
+            records = self._store.get_many(exact_owners)
             exact_owners = {
                 owner
                 for owner in exact_owners
-                if (record := self._store.get(owner)) is not None
-                and record.entity_type == entity_type
+                if (record := records.get(owner)) is not None and record.entity_type == entity_type
             }
             if exact_owners:
                 candidates.update(exact_owners)
@@ -916,7 +948,24 @@ class IdentityService:
 
     def _canonical_owners(self, owners: Iterable[str]) -> set[str]:
         """Collapse merged ids before comparing identifier owners."""
-        return {self.merged_into(owner) or owner for owner in owners}
+        current_by_owner = {owner: owner for owner in set(owners)}
+        seen_by_owner = {owner: {owner} for owner in current_by_owner}
+        frontier = set(current_by_owner.values())
+        while frontier:
+            targets = self._store.merge_targets(frontier)
+            next_frontier: set[str] = set()
+            for owner, current in current_by_owner.items():
+                target = targets.get(current)
+                if target is None:
+                    continue
+                if target in seen_by_owner[owner]:
+                    current_by_owner[owner] = owner
+                    continue
+                current_by_owner[owner] = target
+                seen_by_owner[owner].add(target)
+                next_frontier.add(target)
+            frontier = next_frontier
+        return set(current_by_owner.values())
 
     @_atomic_identity_mutation
     def add_cannot_link(self, left_id: str, right_id: str, evidence: IdentityEvidence) -> bool:
@@ -1042,7 +1091,7 @@ class IdentityService:
             raise ValueError(f"unknown canonical id {duplicate_id}")
         if survivor is None:
             raise ValueError(f"unknown canonical id {survivor_id}")
-        if duplicate_id in self._store.merge_redirects():
+        if duplicate_id in self._store.merge_targets({duplicate_id}):
             raise ValueError(f"{duplicate_id} has already been merged")
         if duplicate.entity_type != survivor.entity_type:
             raise ValueError(
@@ -1075,14 +1124,13 @@ class IdentityService:
 
     def merged_into(self, entity_id: str) -> str:
         """Return the final survivor for a merged id, or '' when not merged."""
-        redirects = self._store.merge_redirects()
         seen = {entity_id}
         current = entity_id
-        while current in redirects:
-            current = redirects[current]
-            if current in seen:
+        while target := self._store.merge_targets({current}).get(current):
+            current = target
+            if target in seen:
                 break  # defensive; cycles cannot be constructed via merge_entities
-            seen.add(current)
+            seen.add(target)
         return current if current != entity_id else ""
 
     @_atomic_identity_mutation
@@ -1116,7 +1164,7 @@ class IdentityService:
             raise ValueError(f"unknown canonical id {duplicate_id}")
         if survivor is None:
             raise ValueError(f"unknown canonical id {survivor_id}")
-        if self._store.merge_redirects().get(duplicate_id) != survivor_id:
+        if self._store.merge_targets({duplicate_id}).get(duplicate_id) != survivor_id:
             raise ValueError(f"{duplicate_id} has not been merged into {survivor_id}; cannot split")
         if duplicate.entity_type != survivor.entity_type:
             raise ValueError(
@@ -1190,12 +1238,16 @@ class IdentityService:
         if not tokens:
             return []
         best: dict[str, float] = {}
-        for alias_norm, overlap in self._store.candidate_aliases(tokens).items():
+        overlaps = self._store.candidate_aliases(tokens)
+        owners_by_alias = self._store.alias_owners_many(overlaps)
+        owner_ids = {owner for owners in owners_by_alias.values() for owner in owners}
+        records = self._store.get_many(owner_ids)
+        for alias_norm, overlap in overlaps.items():
             score = overlap / min(len(tokens), len(alias_norm.split()))
             if score < REVIEW_THRESHOLD:
                 continue
-            for owner in self._store.alias_owners(alias_norm):
-                record = self._store.get(owner)
+            for owner in owners_by_alias.get(alias_norm, ()):
+                record = records.get(owner)
                 if (
                     entity_type is not None
                     and record is not None

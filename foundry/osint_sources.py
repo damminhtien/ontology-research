@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from foundry.namespaces import require_absolute_iri
 from foundry.provenance import content_sha256
 from foundry.source_adapters import (
     ConnectorPage,
@@ -112,6 +113,25 @@ def aircraft_identity_content_hash(icao24: str) -> str:
 
 
 @dataclass(frozen=True)
+class VehicleClassificationSignal:
+    """One source-reported type code with its explicitly declared scheme."""
+
+    field: str
+    scheme_id: str
+    code: str
+
+    def __post_init__(self) -> None:
+        """Reject unscoped codes so callers cannot infer their namespace."""
+        if not isinstance(self.field, str) or not self.field.strip():
+            raise ValueError("classification field must be non-empty")
+        if not isinstance(self.code, str) or not self.code.strip():
+            raise ValueError("classification code must be non-empty")
+        object.__setattr__(self, "field", self.field.strip())
+        object.__setattr__(self, "scheme_id", require_absolute_iri(self.scheme_id, "scheme_id"))
+        object.__setattr__(self, "code", self.code.strip())
+
+
+@dataclass(frozen=True)
 class PositionRecord:
     """A source-reported platform position with absolute source time."""
 
@@ -129,6 +149,7 @@ class PositionRecord:
     longitude: float
     identity_content_hash: str
     measurements: tuple[dict[str, object], ...]
+    reported_classifications: tuple[VehicleClassificationSignal, ...] = ()
 
     @property
     def location_iri(self) -> str:

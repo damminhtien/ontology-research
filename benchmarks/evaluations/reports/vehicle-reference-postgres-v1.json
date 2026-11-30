@@ -1,0 +1,28 @@
+{
+  "created_at_utc": "2026-11-24T12:15:32.053397+00:00",
+  "adapter": "PostgresVehicleReferenceReadModel.vehicle_types_page",
+  "lookup": {
+    "scheme_id": "urn:benchmark:vehicle-reference:synthetic-type",
+    "exact_code": "type-NNNNNN"
+  },
+  "dataset": "synthetic scheme-scoped concepts; not source or accuracy data",
+  "schema_scope": "isolated temporary schema, dropped after the run",
+  "python_version": "3.13.16",
+  "scales": [
+    {
+      "records": 10000,
+      "runs": 51,
+      "warmups": 10,
+      "p50_ms": 3.779,
+      "p95_ms": 4.167
+    },
+    {
+      "records": 100000,
+      "runs": 51,
+      "warmups": 10,
+      "p50_ms": 3.709,
+      "p95_ms": 4.122
+    }
+  ],
+  "postgresql_version": "18.7 (Homebrew)"
+}

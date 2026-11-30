@@ -1,9 +1,12 @@
 # Competency Questions
 
-Workload-driven contract for the current semantic model. There are **41 executable
-CQs**, each with a fixed dataset, SPARQL template and expected rows. The contract
-contains only questions from the current location, identity, provenance,
-correction, contradiction and tracking workload.
+Workload-driven contract for the current semantic model. There are **51 required
+executable CQs**: 41 legacy questions for the current location, identity,
+provenance, correction, contradiction and tracking workload, plus 10 Vehicle
+Reference questions. Each CQ has an isolated fixed dataset, a SPARQL template
+and expected rows. Vehicle Reference query inputs, gold-result rationale,
+provenance requirements and negative cases are specified in
+`vehicle_reference_cqs.md`.
 
 | ID | Group | Workload question | Query / expected result | Dataset | p95 target | Status |
 |----|-------|------------------|------------------------|---------|-----------:|--------|
@@ -48,13 +51,27 @@ correction, contradiction and tracking workload.
 | CQ-045 | Q6 | How many measurements of each kind were reported for an entity? | `q35_measurement_counts.rq` / `cq-045.json` | `semantic_workload.ttl` | n/a (OLAP) | Required |
 | CQ-046 | Q5 | Which source supports a derived track? | `q36_track_provenance.rq` / `cq-046.json` | `semantic_workload.ttl` | < 500ms | Required |
 | CQ-047 | Q4 | How does a person's organization membership change over valid time? | `q37_temporal_relationship.rq` / `cq-047.json` | `semantic_workload.ttl` | < 500ms | Required |
+| VR-01 | Q1 | Which concept does this scheme-scoped AIS or aircraft type code identify? | `vr01_identifier_lookup.rq` / `vr-01.json` | `vehicle_reference/` | < 50ms | Required |
+| VR-02 | Q2 | Which models belong to an aircraft family? | `vr02_family_models.rq` / `vr-02.json` | `vehicle_reference/` | < 100ms | Required |
+| VR-03 | Q2 | Which manufacturer is recorded for a vehicle model? | `vr03_model_manufacturer.rq` / `vr-03.json` | `vehicle_reference/` | < 100ms | Required |
+| VR-04 | Q5 | Which technical specifications have source evidence for a model? | `vr04_specification_evidence.rq` / `vr-04.json` | `vehicle_reference/` | < 500ms | Required |
+| VR-05 | Q2 | Which design class is asserted for a vessel? | `vr05_vessel_design_class.rq` / `vr-05.json` | `vehicle_reference/` | < 100ms | Required |
+| VR-06 | Q2 | Which source records have a crosswalk candidate and what supports it? | `vr06_crosswalk_candidates.rq` / `vr-06.json` | `vehicle_reference/` | < 100ms | Required |
+| VR-07 | Q4 | How did a vessel's functional classification change over valid time? | `vr07_classification_history.rq` / `vr-07.json` | `vehicle_reference/` | < 500ms | Required |
+| VR-08 | Q1 | Are model, classification concept and individual vehicle distinct resources? | `vr08_model_type_instance.rq` / `vr-08.json` | `vehicle_reference/` | < 50ms | Required |
+| VR-09 | Q1 | Which vehicle references remain unresolved? | `vr09_unresolved_models.rq` / `vr-09.json` | `vehicle_reference/` | < 50ms | Required |
+| VR-10 | Q5 | Which evidenced sources assert conflicting specification values over overlapping valid time? | `vr10_specification_conflicts.rq` / `vr-10.json` | `vehicle_reference/` | < 500ms | Required |
 
-`make quality` executes all 41 specs against their committed datasets and
+`make quality` executes all 51 specs against their isolated committed datasets and
 compares the exact projected columns and rows. The cases cover
 temporal boundaries, correction/retraction, contradictions, normalized source
 and inline evidence provenance, unresolved identity, identifier schemes,
-observation-result semantics, measurements, and track lineage. Older unimplemented
-questions outside this workload were removed from the current contract.
+observation-result semantics, measurements, track lineage, vehicle taxonomies,
+vehicle model relationships, evidence-backed specifications, and source
+crosswalks. Vehicle Reference rows use their own graph with the ontology modules
+to keep their fixtures from changing the legacy aggregate query results. Older
+unimplemented questions outside this workload were removed from the current
+contract.
 
 Query groups: **Q1** identity lookup (< 50 ms), **Q2** direct relationship or
 measurement (< 100 ms), **Q3** graph traversal (< 300 ms), **Q4** temporal state,
@@ -62,6 +79,12 @@ history and contradictions (< 500 ms), **Q5** provenance (< 500 ms), and **Q6**
 analytical aggregation on an OLAP engine (not the operational graph store).
 Tracking questions now follow the observation event, separate
 `tracking:ObservationResult`, track and source chain.
+
+The 10 Vehicle Reference CQ inputs, gold rows, source locators, synthetic
+mutations and negative cases are documented in
+`vehicle_reference_cqs.md`. Their fixture data is pinned and
+offline. The aircraft designator sample records its OpenFlights provenance and
+ODbL/DBCL terms in `benchmarks/datasets/vehicle_reference/README.md`.
 
 Performance invariant for operational queries:
 

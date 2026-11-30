@@ -60,12 +60,14 @@ CORE = Namespace("https://damminhtien.github.io/ontology-research/ontology/core#
 IDENTITY = Namespace("https://damminhtien.github.io/ontology-research/ontology/middle/identity#")
 ASSERTION = Namespace("https://damminhtien.github.io/ontology-research/ontology/middle/assertion#")
 TRACKING = Namespace("https://damminhtien.github.io/ontology-research/ontology/domain/tracking#")
+VEHICLE = Namespace("https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#")
 EX = Namespace("urn:ontology-research:conformance:")
 SHACL_GROUP_NAMES = (
     "core_shapes.ttl",
     "identity_shapes.ttl",
     "domain_shapes.ttl",
     "assertion_shapes.ttl",
+    "vehicle_reference_shapes.ttl",
 )
 
 
@@ -81,7 +83,7 @@ def _download(url: str, destination: Path, digest: str | None = None) -> None:
         raise RuntimeError(f"checksum mismatch for {url}: {hasher.hexdigest()}")
 
 
-def _run(command: list[str], *, env: dict[str, str] | None = None) -> str:
+def _run(command: list[str | Path], *, env: dict[str, str] | None = None) -> str:
     """Run a conformance command, preserving full output on failure."""
     result = subprocess.run(
         command,
@@ -93,7 +95,7 @@ def _run(command: list[str], *, env: dict[str, str] | None = None) -> str:
     )
     output = result.stdout + result.stderr
     if result.returncode:
-        rendered = " ".join(command)
+        rendered = " ".join(map(str, command))
         raise RuntimeError(f"command failed ({result.returncode}): {rendered}\n{output}")
     return output
 
@@ -184,10 +186,15 @@ def _base_commit() -> str:
 
 
 def _write_base_modules(directory: Path, base_sha: str) -> list[Path]:
-    """Materialize only the ontology modules from the selected base commit."""
+    """Materialize ontology modules from the selected base commit's tree."""
     paths: list[Path] = []
-    for current in find_module_files():
-        relative = current.relative_to(REPO_ROOT).as_posix()
+    base_files = _run(
+        ["git", "ls-tree", "-r", "--name-only", base_sha, "--", "ontology"]
+    ).splitlines()
+    module_files = sorted(path for path in base_files if path.endswith(".ttl"))
+    if not module_files:
+        raise RuntimeError(f"no ontology modules found in baseline commit {base_sha}")
+    for relative in module_files:
         text = _run(["git", "show", f"{base_sha}:{relative}"])
         path = directory / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -204,8 +211,17 @@ def _robot_checks(tmp: Path, robot_jar: Path, java: Path) -> None:
     base_dir.mkdir()
     current_paths = find_module_files()
     current_root, current_catalog = _write_ontology_root(current_dir, current_paths)
-    base_paths = _write_base_modules(base_dir, _base_commit())
+    base_sha = _base_commit()
+    base_paths = _write_base_modules(base_dir, base_sha)
     base_root, base_catalog = _write_ontology_root(base_dir, base_paths)
+    current_modules = {path.relative_to(REPO_ROOT).as_posix() for path in current_paths}
+    base_modules = {path.relative_to(base_dir).as_posix() for path in base_paths}
+    added_modules = sorted(current_modules - base_modules)
+    removed_modules = sorted(base_modules - current_modules)
+    if added_modules:
+        print(f"Ontology modules added since baseline: {', '.join(added_modules)}")
+    if removed_modules:
+        print(f"Ontology modules removed since baseline: {', '.join(removed_modules)}")
     profile_report = tmp / "owl2-dl-profile.txt"
     _run(
         [
@@ -260,7 +276,7 @@ def _robot_checks(tmp: Path, robot_jar: Path, java: Path) -> None:
             str(diff_report),
         ]
     )
-    print(f"ROBOT OWL 2 DL, HermiT and diff passed ({_base_commit()[:12]} baseline).")
+    print(f"ROBOT OWL 2 DL, HermiT and diff passed ({base_sha[:12]} baseline).")
 
 
 def _load_data_graph() -> Graph:
@@ -290,6 +306,8 @@ def _bad_fixture(shape_name: str) -> Graph:
         graph.add((bad, RDF.type, TRACKING.Track))
     elif shape_name == "assertion_shapes.ttl":
         graph.add((bad, RDF.type, ASSERTION.Assertion))
+    elif shape_name == "vehicle_reference_shapes.ttl":
+        graph.add((bad, RDF.type, VEHICLE.TechnicalSpecification))
     else:
         raise ValueError(f"unknown SHACL shape group {shape_name}")
     materialize_type_closure(graph)
@@ -297,7 +315,7 @@ def _bad_fixture(shape_name: str) -> Graph:
 
 
 def _shacl_group_paths() -> tuple[Path, ...]:
-    """Return the four canonical SHACL contract groups used by conformance."""
+    """Return canonical and Vehicle Reference SHACL contracts used by conformance."""
     return tuple(REPO_ROOT / "shapes" / name for name in SHACL_GROUP_NAMES)
 
 
@@ -329,7 +347,14 @@ def _shacl_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
     canonical_fixture_dir = tmp / "canonical-export-fixture"
     canonical_fixture_dir.mkdir()
     positive = _canonical_export_data(canonical_fixture_dir)
-    cases: list[tuple[str, Graph, bool]] = [("seed", positive, True)]
+    vehicle_reference = cq_runner.load_benchmark_graph(
+        data=cq_runner.vehicle_fixture_paths(REPO_ROOT)
+    )
+    materialize_type_closure(vehicle_reference)
+    cases: list[tuple[str, Graph, bool]] = [
+        ("seed", positive, True),
+        ("vehicle_reference_shapes.ttl", vehicle_reference, True),
+    ]
     for shape_path in shape_paths:
         cases.append((shape_path.name, _bad_fixture(shape_path.name), False))
     for index, (case_name, graph, expected) in enumerate(cases):
@@ -350,7 +375,7 @@ def _shacl_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
                     f"SHACL conformance mismatch for {case_name} vs {shape_path.name}: "
                     f"pySHACL={conforms}, Jena={jena_value}, expected={expected}"
                 )
-    print("pySHACL and Jena agree on canonical-v1 export and four invalid fixtures.")
+    print("pySHACL and Jena agree on canonical-v1 and Vehicle Reference SHACL fixtures.")
 
 
 def _interop_export_graph(tmp: Path) -> Graph:
@@ -600,17 +625,17 @@ def _jena_query(
 
 
 def _query_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
-    """Compare all 41 competency queries between RDFLib and Jena ARQ."""
+    """Compare the registered competency queries between RDFLib and Jena ARQ."""
     env = dict(os.environ, JAVA_HOME=str(java_home), JENA_HOME=str(jena_home))
     arq = jena_home / "bin" / "arq"
-    graph = cq_runner.load_benchmark_graph()
-    data_path = tmp / "competency-seed.nt"
-    data_path.write_text(graph.serialize(format="nt"), encoding="utf-8")
-    specs = sorted(cq_runner.EXPECTED_DIR.glob("*.json"))
-    if len(specs) != 41:
-        raise RuntimeError(f"expected 41 competency query specs, found {len(specs)}")
-    for spec_path in specs:
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    data_paths = {}
+    for dataset, graph in cq_runner.load_cq_graphs().items():
+        data_path = tmp / f"competency-{dataset}.nt"
+        data_path.write_text(graph.serialize(format="nt"), encoding="utf-8")
+        data_paths[dataset] = data_path
+    specs = cq_runner.benchmark_specs()
+    for spec in specs:
+        data_path = data_paths[cq_runner.cq_dataset(spec["id"])]
         query_path = cq_runner.QUERIES_DIR / spec["query_file"]
         query_text = query_path.read_text(encoding="utf-8")
         variables, actual_rows = _jena_query(query_path, query_text, spec, data_path, arq, tmp, env)
@@ -626,7 +651,7 @@ def _query_checks(tmp: Path, jena_home: Path, java_home: Path) -> None:
                 f"{spec['id']}: Jena rows differ from expected results\n"
                 f"expected={expected_rows}\nactual={actual_rows}"
             )
-    print(f"RDFLib and Jena ARQ agree on {len(specs)}/41 competency queries.")
+    print(f"RDFLib and Jena ARQ agree on {len(specs)} competency queries.")
 
 
 def _rdf_canon_checks(tmp: Path) -> None:

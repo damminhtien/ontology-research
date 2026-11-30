@@ -1,0 +1,39 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX assertion: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT ?view ?assertion ?validFrom ?validUntil ?code ?source ?locator WHERE {
+  {
+    VALUES ?view { "history" }
+    VALUES ?vessel { <urn:benchmark:vehicle:ais-only> }
+    ?assertion a assertion:Assertion ;
+      core:describes ?vessel ;
+      assertion:predicate vehicle:hasFunctionalType ;
+      assertion:hasObject ?concept ;
+      core:validFrom ?validFrom ;
+      core:hasSource ?source ;
+      assertion:evidence/assertion:locator ?locator .
+    OPTIONAL { ?assertion core:validUntil ?validUntil }
+    ?concept skos:notation ?code .
+  }
+  UNION
+  {
+    VALUES (?view ?asOf) {
+      ("exclusive-end" "2026-11-21T00:00:00Z"^^xsd:dateTime)
+    }
+    VALUES ?vessel { <urn:benchmark:vehicle:ais-only> }
+    ?assertion a assertion:Assertion ;
+      core:describes ?vessel ;
+      assertion:predicate vehicle:hasFunctionalType ;
+      assertion:hasObject ?concept ;
+      core:validFrom ?validFrom ;
+      core:hasSource ?source ;
+      assertion:evidence/assertion:locator ?locator .
+    OPTIONAL { ?assertion core:validUntil ?validUntil }
+    ?concept skos:notation ?code .
+    FILTER (?validFrom <= ?asOf && (!BOUND(?validUntil) || ?asOf < ?validUntil))
+  }
+}
+ORDER BY ?view ?validFrom

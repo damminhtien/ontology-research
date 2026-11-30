@@ -439,6 +439,28 @@ class TestPipelineAssertions:
             "AssertionMade",
         ]
 
+    def test_assertion_context_checks_the_index_without_loading_event_history(
+        self, tmp_path, monkeypatch
+    ):
+        log = EventLog(tmp_path / "indexed-context.jsonl")
+        assertion = make_event("AssertionMade", {"assertion_id": "urn:assert:already-recorded"})
+        log.append(assertion)
+        pipeline = IngestionPipeline(
+            identity=IdentityService(),
+            log=log,
+            ontology_path=CORE_ONTOLOGY,
+            shapes_path=SHAPES_FILE,
+        )
+
+        def fail_if_streamed():
+            raise AssertionError("assertion context should use the sidecar indexes")
+
+        monkeypatch.setattr(log, "iter_all", fail_if_streamed)
+        pipeline._load_assertion_context()
+
+        assert "urn:assert:already-recorded" in pipeline._known_assertion_ids
+        assert pipeline._assertion_events == {}
+
     def test_assertion_citing_unregistered_source_is_normalized(self, tmp_path):
         log_path = tmp_path / "events.jsonl"
         pipeline = self._pipeline(log_path)
@@ -489,6 +511,43 @@ class TestPipelineAssertions:
         assert first.accepted and second.accepted
         events = EventLog(log_path).read_all()
         assert [e.event_type for e in events].count("AssertionMade") == 2
+
+    def test_idempotent_retry_skips_rdf_and_shacl_work(self, tmp_path, monkeypatch):
+        import foundry.ingestion as ingestion
+
+        pipeline = self._pipeline(tmp_path / "events.jsonl")
+        created = pipeline.ingest_entity(name="Org A", entity_type="Organization", source_id="s")
+        original_validate = ingestion.validate
+        calls = 0
+
+        def count_validation(**kwargs):
+            nonlocal calls
+            calls += 1
+            return original_validate(**kwargs)
+
+        monkeypatch.setattr(ingestion, "validate", count_validation)
+        arguments = {
+            "subject_id": created.canonical_id,
+            "predicate_iri": CORE_LOCATED_AT,
+            "object_kind": "location",
+            "object_value": LOC,
+            "valid_from": "2026-08-01T00:00:00Z",
+            "source_ids": ["urn:doc:1"],
+            "idempotency_key": "source-record:1",
+        }
+        first = pipeline.ingest_assertion(**arguments)
+        assert first.accepted
+        assert calls == 1
+
+        def unexpected_validation(**kwargs):
+            raise AssertionError("idempotent replay must not rebuild RDF or run SHACL")
+
+        monkeypatch.setattr(ingestion, "validate", unexpected_validation)
+        replay = pipeline.ingest_assertion(**arguments)
+
+        assert replay.accepted
+        assert replay.replayed
+        assert replay.event_id == first.event_id
 
     def test_unknown_predicate_iri_never_reaches_the_log(self, tmp_path):
         """The ontology is the allowlist: only declared relations are assertable."""

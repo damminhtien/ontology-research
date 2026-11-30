@@ -7,7 +7,10 @@ and by the console monitoring API (foundry/console/api/monitor.py).
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
@@ -18,6 +21,58 @@ from rdflib.plugins.sparql import prepareQuery
 REPO_ROOT = Path(__file__).resolve().parent.parent
 QUERIES_DIR = REPO_ROOT / "benchmarks" / "queries"
 EXPECTED_DIR = REPO_ROOT / "benchmarks" / "expected_results"
+CQ_ROW = re.compile(r"\|\s*((?:CQ|VR)-\d+)\s*\|\s*(Q[1-6])\s*\|.+\|\s*(Required|Backlog)\s*\|")
+
+
+def read_cq_contract(root: Path = REPO_ROOT) -> dict[str, tuple[str, str]]:
+    """Read the authoritative CQ IDs, groups and required status."""
+    path = root / "requirements" / "competency_questions.md"
+    questions = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not re.match(r"\s*\|\s*(?:CQ|VR)-", line):
+            continue
+        row = CQ_ROW.fullmatch(line.strip())
+        if row is None:
+            raise ValueError(f"Malformed CQ contract row: {line}")
+        question, group, status = row.groups()
+        if question in questions:
+            raise ValueError(f"Duplicate CQ in {path.name}: {question}")
+        questions[question] = (group, status)
+    if not any(status == "Required" for _, status in questions.values()):
+        raise ValueError(f"No required competency questions in {path.name}")
+    return questions
+
+
+def benchmark_specs() -> list[dict]:
+    """Read manifests and ensure each required CQ has exactly one spec."""
+    required = {
+        (question, group)
+        for question, (group, status) in read_cq_contract().items()
+        if status == "Required"
+    }
+    specs = [
+        json.loads(path.read_text(encoding="utf-8")) for path in sorted(EXPECTED_DIR.glob("*.json"))
+    ]
+    actual = Counter((spec["id"], spec["group"]) for spec in specs)
+    if actual != Counter(required):
+        raise ValueError(
+            f"CQ manifest mismatch: missing={sorted(required - actual.keys())}, "
+            f"unexpected={sorted(actual.keys() - required)}, "
+            f"duplicates={sorted(key for key, count in actual.items() if count > 1)}"
+        )
+    return specs
+
+
+def cq_dataset(question: str) -> str:
+    """Select the isolated fixture graph for the CQ ID."""
+    return "vehicle_reference" if question.startswith("VR-") else "legacy"
+
+
+def vehicle_fixture_paths(root: Path = REPO_ROOT) -> list[Path]:
+    paths = sorted((root / "benchmarks" / "datasets" / "vehicle_reference").glob("*.ttl"))
+    if not paths:
+        raise ValueError("Vehicle Reference CQ fixture is missing")
+    return paths
 
 
 class SemanticQueryAdapter(Protocol):
@@ -60,9 +115,20 @@ def _normalize_cell(value) -> object:
         return python_value
     if isinstance(python_value, int):
         return int(python_value)
+    if isinstance(python_value, Decimal):
+        return normalize_decimal_lexical(python_value)
     if isinstance(python_value, datetime):
         return python_value.isoformat().replace("+00:00", "Z")
     return str(value)
+
+
+def normalize_decimal_lexical(value: Decimal | str) -> str:
+    """Return a stable non-exponent lexical form for equal decimal values."""
+    decimal_value = value if isinstance(value, Decimal) else Decimal(value)
+    if decimal_value == 0:
+        return "0"
+    normalized = format(decimal_value, "f")
+    return normalized.rstrip("0").rstrip(".") if "." in normalized else normalized
 
 
 def load_benchmark_graph(
@@ -84,6 +150,13 @@ def load_benchmark_graph(
     for path in data_paths:
         graph.parse(path.as_posix(), format="turtle")
     return graph
+
+
+def load_cq_graphs() -> dict[str, Graph]:
+    return {
+        "legacy": load_benchmark_graph(),
+        "vehicle_reference": load_benchmark_graph(data=vehicle_fixture_paths()),
+    }
 
 
 def _query_bindings(spec: dict) -> dict[str, object]:
@@ -152,11 +225,9 @@ def run_competency_queries(
     """Run every registered competency query; returns one result per spec."""
     if graph is not None and adapter is not None:
         raise ValueError("provide graph or adapter, not both")
-    query_adapter = adapter or RDFLibQueryAdapter(
-        graph if graph is not None else load_benchmark_graph()
-    )
-    specs = sorted(EXPECTED_DIR.glob("*.json"))
-    return [
-        run_query_spec(query_adapter, json.loads(spec.read_text(encoding="utf-8")))
-        for spec in specs
-    ]
+    specs = benchmark_specs()
+    if graph is not None or adapter is not None:
+        supplied = adapter if adapter is not None else RDFLibQueryAdapter(graph)
+        return [run_query_spec(supplied, spec) for spec in specs]
+    graphs = load_cq_graphs()
+    return [run_query_spec(graphs[cq_dataset(spec["id"])], spec) for spec in specs]

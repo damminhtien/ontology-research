@@ -1,0 +1,72 @@
+{
+  "report_version": 1,
+  "created_at_utc": "2026-11-28T11:01:40.560566+00:00",
+  "transport": "HTTP over TCP loopback with connection reuse",
+  "scope": "local Vehicle Reference API backed by the configured PostgreSQL read model; not external production traffic",
+  "base_url": "http://127.0.0.1:8765",
+  "python_version": "3.13.16",
+  "http_client": "httpx2 2.16.2",
+  "timeout_seconds": 10.0,
+  "results": [
+    {
+      "path": "/api/v1/reference/identifiers/ais/70",
+      "concurrency": 1,
+      "warmups_per_worker": 10,
+      "runs_per_worker": 51,
+      "measured_requests": 51,
+      "wall_seconds": 0.1193,
+      "requests_per_second": 427.45,
+      "p50_ms": 1.91,
+      "p95_ms": 5.085,
+      "p99_ms": 8.89,
+      "max_ms": 8.89,
+      "median_response_bytes": 408,
+      "observed_result_total": 1
+    },
+    {
+      "path": "/api/v1/reference/identifiers/ais/70",
+      "concurrency": 10,
+      "warmups_per_worker": 10,
+      "runs_per_worker": 51,
+      "measured_requests": 510,
+      "wall_seconds": 0.5768,
+      "requests_per_second": 884.19,
+      "p50_ms": 10.577,
+      "p95_ms": 16.837,
+      "p99_ms": 25.662,
+      "max_ms": 30.908,
+      "median_response_bytes": 408,
+      "observed_result_total": 1
+    },
+    {
+      "path": "/api/v1/reference/crosswalks?status=candidate&limit=1&offset=0",
+      "concurrency": 1,
+      "warmups_per_worker": 10,
+      "runs_per_worker": 51,
+      "measured_requests": 51,
+      "wall_seconds": 0.1681,
+      "requests_per_second": 303.42,
+      "p50_ms": 3.224,
+      "p95_ms": 3.802,
+      "p99_ms": 4.074,
+      "max_ms": 4.074,
+      "median_response_bytes": 2777,
+      "observed_result_total": 14805
+    },
+    {
+      "path": "/api/v1/reference/crosswalks?status=candidate&limit=1&offset=0",
+      "concurrency": 10,
+      "warmups_per_worker": 10,
+      "runs_per_worker": 51,
+      "measured_requests": 510,
+      "wall_seconds": 0.5211,
+      "requests_per_second": 978.77,
+      "p50_ms": 9.589,
+      "p95_ms": 13.604,
+      "p99_ms": 26.153,
+      "max_ms": 29.491,
+      "median_response_bytes": 2777,
+      "observed_result_total": 14805
+    }
+  ]
+}

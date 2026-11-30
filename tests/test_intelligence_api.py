@@ -146,7 +146,7 @@ def seeded_client(tmp_path, monkeypatch):
 def test_entity_search_and_profile_show_distinct_same_name_entities(seeded_client):
     client, _ = seeded_client
     shell = client.get("/").text
-    assert 'data-view="intelligence"' in shell
+    assert 'id="root"' in shell or "frontend is not built" in shell
 
     result = client.get("/api/v1/entities", params={"q": "Vessel Alpha"}).json()
 

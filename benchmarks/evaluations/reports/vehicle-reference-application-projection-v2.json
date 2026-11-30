@@ -1,0 +1,231 @@
+{
+  "report_version": 2,
+  "captured_at": "2026-11-27T15:55:03.487544+00:00",
+  "reference_root": "/Users/macbook/Data/ontology-research/data/reference",
+  "implementation_commits": [
+    "bf91817",
+    "8fecdd1"
+  ],
+  "database": {
+    "name": "ontology_research",
+    "postgresql": "18.7",
+    "source_count": 5,
+    "total_projected_records": 137019,
+    "projection_receipt_verified_at": "2026-11-27T15:53:08.900384+00:00",
+    "pending_count": 0,
+    "stale_crosswalk_count": 0,
+    "dangling_candidate_count": 0,
+    "preflight": {
+      "vehicle_reference_competency_queries": 51,
+      "shacl": "passed",
+      "dependency_dag": "passed"
+    },
+    "migration_applied": "008_reference_crosswalk_status_statistics.sql"
+  },
+  "source_snapshots": [
+    {
+      "source_id": "urn:source:itu-r-m1371",
+      "snapshot_id": "snap-20261124T072658Z-1e43a21f",
+      "source_version": "ITU-R M.1371-6 (02/2026)",
+      "records": 109,
+      "content_sha256": "f425d377203115ec1fe4887953f86683cc59736bc6c594b1add03071ba4826c9"
+    },
+    {
+      "source_id": "urn:source:wikidata",
+      "snapshot_id": "snap-20261127T145503Z-f47dfdf7",
+      "source_version": "wikidata-sparql-live",
+      "records": 2339,
+      "content_sha256": "fb12c8c036e5440024ad0e87f06aeb990780bfa3ca0a8fcf5f1f5e14d161f35c"
+    },
+    {
+      "source_id": "urn:source:faa-aircraft-reference",
+      "snapshot_id": "snap-20261127T114118Z-b256a78c",
+      "source_version": "faa-acftref-2026-11-24",
+      "records": 5122,
+      "content_sha256": "e1aa577c944221225aa00e0995470e87950aa55f9b1a848a5cf07a22defe2ece"
+    },
+    {
+      "source_id": "urn:source:icao-doc8643-mirror-github",
+      "snapshot_id": "snap-20261127T144005Z-fdae7c70",
+      "source_version": "eedae034d2bc17f51da68d62faffe08cfc428329|2026-11-13T19:09:00.447Z",
+      "records": 25814,
+      "content_sha256": "016f620ef59bc75b158ffef65567e995fd373dcfb2299d05b31de97d96a1c70f",
+      "license_id": "NOASSERTION",
+      "official_icao_export": false
+    },
+    {
+      "source_id": "urn:source:vehicle-reference-resolution",
+      "snapshot_id": "snap-20261127T153612Z-caf0e1e8",
+      "source_version": "vehicle-reference-crosswalk-v3",
+      "records": 103635,
+      "content_sha256": "c2ce3710445170a62d17b896c474c559dd3e2eca146ede02a3c46f165353441f"
+    }
+  ],
+  "crosswalks": {
+    "total": 14805,
+    "accepted": 0,
+    "all_statuses": {
+      "candidate": 14805
+    },
+    "by_source": {
+      "urn:source:itu-r-m1371": 101,
+      "urn:source:faa-aircraft-reference": 1957,
+      "urn:source:icao-doc8643-mirror-github": 12747
+    },
+    "review_required": true
+  },
+  "refresh_health": {
+    "attempt_count": 11,
+    "failed_count_historical": 2,
+    "interrupted_count_historical": 2,
+    "latest_by_builder": {
+      "maritime": {
+        "state": "succeeded",
+        "attempt_id": "0198c355-62e3-4abb-ac90-a6596565edaa",
+        "finished_at": "2026-11-27T14:55:03.156083+00:00",
+        "method": "complete archived Wikidata pages replay; no network access"
+      },
+      "aviation": {
+        "state": "succeeded",
+        "attempt_id": "287e5d04-d3ea-4f55-847c-596e41b8e04a",
+        "finished_at": "2026-11-24T11:46:25.983467+00:00"
+      }
+    },
+    "status_cli_exit_code": 0,
+    "malformed_log_rows": 0
+  },
+  "api_testclient": {
+    "database": "persistent local application PostgreSQL",
+    "client_scope": "one in-process TestClient; no TCP or concurrent load",
+    "routes": [
+      {
+        "name": "ais_type_lookup",
+        "path": "/api/v1/reference/vehicle-types",
+        "query": {
+          "scheme_id": "urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02",
+          "code": "70"
+        },
+        "status_code": 200,
+        "total": 1
+      },
+      {
+        "name": "mirror_designator_lookup",
+        "path": "/api/v1/reference/vehicle-types",
+        "query": {
+          "scheme_id": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#aircraftTypeDesignators",
+          "code": "B738"
+        },
+        "status_code": 200,
+        "total": 1
+      },
+      {
+        "name": "faa_type_lookup",
+        "path": "/api/v1/reference/vehicle-types",
+        "query": {
+          "scheme_id": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaMakeModelSeriesCodes",
+          "code": "05624FY"
+        },
+        "status_code": 200,
+        "total": 1
+      },
+      {
+        "name": "wikidata_model_lookup",
+        "path": "/api/v1/reference/models/Q1034982",
+        "status_code": 200
+      },
+      {
+        "name": "candidate_page",
+        "path": "/api/v1/reference/crosswalks?status=candidate&limit=1",
+        "status_code": 200,
+        "total": 14805,
+        "returned": 1,
+        "warmup_queries": 10,
+        "measured_queries": 51,
+        "percentile_method": "nearest rank",
+        "p50_ms": 3.293,
+        "p95_ms": 3.596,
+        "measured_started_at": "2026-11-27T15:54:57.887945+00:00",
+        "measured_ended_at": "2026-11-27T15:54:58.094524+00:00"
+      }
+    ]
+  },
+  "query_plan": {
+    "query": "count distinct crosswalk subjects with status=candidate",
+    "reported_sql_shape": "GROUP BY subject_id then COUNT(*)",
+    "index": "idx_reference_crosswalk_status",
+    "scan": "Index Only Scan",
+    "estimated_rows": 14911,
+    "actual_rows": 14805,
+    "heap_fetches": 0,
+    "shared_buffers_hit": 358,
+    "execution_ms": 2.917,
+    "statistics": "MCV over predicate_iri and literal_value"
+  },
+  "performance_changes": {
+    "count_query": "Replace COUNT(DISTINCT subject_id) with grouped subquery and outer COUNT(*).",
+    "projection_refresh": "Run ANALYZE on all seven reference tables after any changed snapshot promotion.",
+    "migration": "008_reference_crosswalk_status_statistics.sql installs multicolumn MCV statistics and analyzes reference_assertions.",
+    "one_time_maintenance": [
+      "VACUUM ANALYZE reference_assertions",
+      "VACUUM ANALYZE reference_source_records"
+    ],
+    "pre_change_candidate_page_p95_ms": 164.739,
+    "current_candidate_page_p95_ms": 3.596,
+    "p95_reduction_percent_combined": 97.8,
+    "comparison_limit": "Reduction combines query rewrite and database maintenance; this is not an isolated causal experiment."
+  },
+  "validation": {
+    "make_check": {
+      "passed": 878,
+      "skipped": 17,
+      "warnings": 35,
+      "slo_gates": "passed"
+    },
+    "isolated_five_source_project": "passed; statistics refreshed on seven reference tables",
+    "duplicate_match_status_regression": "two status assertions for one crosswalk still count as one result"
+  },
+  "backup": {
+    "directory": "/Users/macbook/Data/ontology-research/data/reference-staging/backups/before-crosswalk-refresh-20261127T1539Z",
+    "dump_file": "ontology_research_reference_before.dump",
+    "dump_sha256": "b60ccfff1a7debab98713dfc8efb7e5885dc7eb79e042393959a4ac2f90d1e39",
+    "source_manifests": "source-manifests/*.json",
+    "manifest_file": "backup-manifest.json",
+    "restore_test": {
+      "database": "temporary isolated PostgreSQL database",
+      "result": "passed",
+      "restored_source_count": 5,
+      "restored_record_count": 134219,
+      "restored_assertion_count": 127652,
+      "restored_candidate_crosswalk_count": 14405,
+      "temporary_database_removed_after_verification": true
+    }
+  },
+  "limits": [
+    "No candidate has independent human adjudication; crosswalk precision and classification accuracy remain unmeasured.",
+    "The TestClient measurement is in-process and excludes TCP, concurrent traffic and production latency.",
+    "DOC 8643 data came from a pinned third-party mirror, not an ICAO-issued export; license metadata is NOASSERTION.",
+    "The scheduled refresh job has tooling but no recurring LaunchAgent is installed; updates remain manually invoked."
+  ],
+  "next_day_recheck": {
+    "checked_at": "2026-11-28T10:27:38.860856+00:00",
+    "postgresql_server": "running after local pg_ctl restart",
+    "database_projected_records": 137019,
+    "migration_applied": "008_reference_crosswalk_status_statistics.sql",
+    "status_cli_exit_code": 0,
+    "projection_pending_count": 0,
+    "candidate_crosswalk_count": 14805,
+    "stale_crosswalk_count": 0,
+    "dangling_candidate_count": 0,
+    "api_smoke_routes": {
+      "ais_type_lookup": 200,
+      "mirror_designator_lookup": 200,
+      "faa_type_lookup": 200,
+      "wikidata_model_lookup": 200,
+      "candidate_page": {
+        "status_code": 200,
+        "total": 14805,
+        "returned": 1
+      }
+    }
+  }
+}

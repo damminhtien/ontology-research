@@ -18,9 +18,12 @@ if str(REPO_ROOT) not in sys.path:
 
 from foundry.namespaces import (  # noqa: E402
     ASSERTION_MIDDLE_NS,
+    AVIATION_DOMAIN_NS,
     CORE_ONTOLOGY_NS,
+    MARITIME_DOMAIN_NS,
     ONTOLOGY_BASE,
     TRACKING_DOMAIN_NS,
+    VEHICLE_MIDDLE_NS,
 )
 
 NAMESPACE_URI = URIRef("http://purl.org/vocab/vann/preferredNamespaceUri")
@@ -32,10 +35,25 @@ REQUIRED_PARENTS = (
     (TRACKING_DOMAIN_NS + "Track", CORE_ONTOLOGY_NS + "InformationObject"),
     (ASSERTION_MIDDLE_NS + "Assertion", CORE_ONTOLOGY_NS + "InformationObject"),
     (ASSERTION_MIDDLE_NS + "Document", CORE_ONTOLOGY_NS + "Source"),
+    (VEHICLE_MIDDLE_NS + "Vehicle", CORE_ONTOLOGY_NS + "Platform"),
+    (VEHICLE_MIDDLE_NS + "VehicleModel", CORE_ONTOLOGY_NS + "Entity"),
+    (VEHICLE_MIDDLE_NS + "VehicleFamily", CORE_ONTOLOGY_NS + "Entity"),
+    (VEHICLE_MIDDLE_NS + "DesignClass", CORE_ONTOLOGY_NS + "Entity"),
+    (VEHICLE_MIDDLE_NS + "TechnicalSpecification", CORE_ONTOLOGY_NS + "InformationObject"),
+    (VEHICLE_MIDDLE_NS + "Crosswalk", CORE_ONTOLOGY_NS + "InformationObject"),
+    (MARITIME_DOMAIN_NS + "Vessel", VEHICLE_MIDDLE_NS + "Vehicle"),
+    (AVIATION_DOMAIN_NS + "Aircraft", VEHICLE_MIDDLE_NS + "Vehicle"),
 )
 REQUIRED_DISJOINT = (
-    URIRef(CORE_ONTOLOGY_NS + "Event"),
-    URIRef(CORE_ONTOLOGY_NS + "InformationObject"),
+    (URIRef(CORE_ONTOLOGY_NS + "Event"), URIRef(CORE_ONTOLOGY_NS + "InformationObject")),
+    (URIRef(VEHICLE_MIDDLE_NS + "Vehicle"), URIRef(VEHICLE_MIDDLE_NS + "VehicleModel")),
+    (URIRef(VEHICLE_MIDDLE_NS + "Vehicle"), URIRef(VEHICLE_MIDDLE_NS + "VehicleFamily")),
+    (URIRef(VEHICLE_MIDDLE_NS + "Vehicle"), URIRef(VEHICLE_MIDDLE_NS + "DesignClass")),
+    (
+        URIRef(VEHICLE_MIDDLE_NS + "Vehicle"),
+        URIRef(VEHICLE_MIDDLE_NS + "TechnicalSpecification"),
+    ),
+    (URIRef(VEHICLE_MIDDLE_NS + "Vehicle"), URIRef(VEHICLE_MIDDLE_NS + "Crosswalk")),
 )
 
 type Axiom = tuple[URIRef, URIRef, URIRef]
@@ -226,13 +244,17 @@ def _taxonomy_errors(
             errors.append(
                 finding("required-subclass", {child, parent}, set(), f"Expected {child} ⊑ {parent}")
             )
-    if set(REQUIRED_DISJOINT) - class_files.keys() or REQUIRED_DISJOINT not in disjoint:
-        left, right = REQUIRED_DISJOINT
-        errors.append(
-            finding(
-                "required-disjoint", {left, right}, set(), f"Expected {left} disjointWith {right}"
+    for left, right in REQUIRED_DISJOINT:
+        pair = (min(left, right), max(left, right))
+        if left not in class_files or right not in class_files or pair not in disjoint:
+            errors.append(
+                finding(
+                    "required-disjoint",
+                    {left, right},
+                    set(),
+                    f"Expected {left} disjointWith {right}",
+                )
             )
-        )
     return errors
 
 

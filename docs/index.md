@@ -12,11 +12,11 @@ vụ truy vấn theo nhu cầu.
 
 | Lớp | Thành phần | Điểm vào |
 |-----|------------|----------|
-| **Ontology kernel** | 7 module / 31 lớp / 79 thuộc tính; bốn nhóm SHACL canonical và interop profile | `ontology/` · [Trạng thái ontology](guides/ontology-status.md) |
+| **Ontology kernel** | 11 module; SHACL core, OSM, Vehicle Reference và interop | `ontology/` · [Trạng thái ontology](guides/ontology-status.md) |
 | **Ingestion** | Event log chỉ ghi nối tiếp; identity resolution và SHACL gate | `foundry/` |
 | **Read model** | PostgreSQL indexes cho identity, assertion và relation; replay có checkpoint | `foundry/projector.py` · `foundry/postgres_readmodel.py` |
 | **Query service** | Truy vấn vận hành có phân trang, timeout và giới hạn traversal | `foundry/query_service.py` · [OSINT query contract](https://github.com/damminhtien/ontology-research/blob/main/requirements/osint_queries.md) |
-| **Semantic queries** | 41 CQ regression cases chạy qua RDFLib, Jena và Oxigraph trong các evaluation targets | `benchmarks/` · `make conformance` |
+| **Semantic queries** | 51 CQ regression cases (41 legacy + 10 Vehicle Reference) chạy qua RDFLib, Jena và Oxigraph | `benchmarks/` · `make conformance` |
 | **Governance** | SemVer registry, migration preflight, blast radius và stability | `registry/` |
 | **Console UI** | Dashboard / Explorer / Versions / Impact / Monitor / Projection / Entity 360° / Semantic Query / provenance-scoped reads / token-gated Admin | `make console` |
 
@@ -51,6 +51,8 @@ Nếu gặp lỗi, bắt đầu với [Tutorial 01 — Getting started](tutorial
 | Thu thập feed quanh Việt Nam và Biển Đông | [Vietnam-SCS OSINT ingestion](osint-vietnam-scs.md) |
 | Cấu hình entity/relation semantics và hỏi bằng CQ an toàn | `profiles/vietnam/README.md` · [Semantic Query](tutorials/06-console.md) |
 | Chạy các luồng sửa dữ liệu và data lanes | [Workflows guide](guides/workflows.md) |
+| Nạp PBF Geofabrik vào PostGIS và Oxigraph | [Geofabrik OSM import](guides/osm-geofabrik-import.md) |
+| Đồng bộ snapshot giữa PostgreSQL và Oxigraph | [PostgreSQL/Oxigraph consistency model](guides/postgres-oxigraph-consistency.md) |
 | Tra cứu lệnh CLI | [CLI reference](guides/cli-reference.md) |
 | Xem trạng thái triển khai và backlog | [Roadmap](generated/roadmap.md) |
 | Hiểu các quyết định kiến trúc | [ADRs 0001–0010](adr/ADR-0001-polyglot-persistence.md) |
@@ -66,7 +68,7 @@ foundry/            # platform: events (schema v4), identity, ingestion, project
 tools/              # CLI: validate, DAG check, manage_ontology, benchmark, check_slo,
                     #      ingest_wikidata, merge_entities, backfill_external_ids
 registry/           # release registry (SemVer enforcement)
-benchmarks/         # 41 executable competency queries + expected results + SLO baselines
+benchmarks/         # 51 executable competency queries + expected results + SLO baselines
 docs/               # bộ tài liệu này
 ```
 

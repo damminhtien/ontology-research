@@ -45,6 +45,7 @@ def test_query_catalog_is_available_without_semantic_data():
 
     assert response.status_code == 200
     assert len(response.json()["templates"]) == 3
+    assert all("examples" not in template for template in response.json()["templates"])
 
 
 def test_query_requires_explicit_semantic_projection(monkeypatch):

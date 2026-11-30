@@ -174,7 +174,8 @@ class TestPendingObservations:
         model_a, stats_a = replay_log(log)
         model_b, stats_b = replay_log(log)
         assert stats_a == stats_b
-        assert model_a.stats() == model_b.stats()
+        same_instant = parse_instant("2026-11-22T00:00:00Z")
+        assert model_a.stats(now=same_instant) == model_b.stats(now=same_instant)
 
     def test_snapshot_round_trips_pending(self, tmp_path):
         from foundry.readmodel import ReadModel

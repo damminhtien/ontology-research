@@ -14,6 +14,7 @@ nguồn khu vực bên dưới.
 | [OpenSky Network](https://opensky-network.org/data/api) | Snapshot vị trí aircraft | Công khai; chạy `--source opensky` |
 | [ADSB.lol](https://api.adsb.lol/docs) | Vị trí ADS-B trong vòng 250 hải lý quanh trung tâm Biển Đông | Không cần key cho feed công khai; chạy `--source adsb-lol` |
 | [adsb.fi](https://github.com/adsbfi/opendata) | Vị trí ADS-B qua API v3 trong vòng 250 hải lý | API công khai; chạy `--source adsb-fi` |
+| [Open Waters AIS](https://openwaters.io/api/ais/) | Tên tàu, cờ và vị trí AIS theo timestamp; archive snapshot có thể replay vào event log | `make openwaters-vessel-crawl`, sau đó `make openwaters-vessel-ingest` |
 | [GDELT 2.0 Events](https://www.gdeltproject.org/data.html#documentation) | Sự kiện báo chí đã mã hóa và ActionGeo | Công khai; chạy `--source gdelt` |
 | [AISStream](https://aisstream.io/documentation) | PositionReport trực tiếp | Cần `AISSTREAM_API_KEY` |
 | [OpenStreetMap Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) | Feature cảng/harbour có tag phù hợp | Công khai; chạy `--source openstreetmap` |
@@ -25,9 +26,9 @@ nguồn khu vực bên dưới.
 Đây là các đầu mối dữ liệu riêng, không khẳng định có cùng số phép đo độc lập.
 OpenSky, ADSB.lol và adsb.fi đều phân phối trạng thái aircraft từ mạng thu ADS-B
 nên có thể cùng báo cáo một máy bay hoặc dùng các đầu thu chồng lặp. AISStream
-và Global Fishing Watch cũng có thể dựa trên AIS; GFW và GDACS là sản phẩm phân
-tích tổng hợp. Giữ provider, thời gian và cách tạo dữ liệu trong provenance;
-không xem các feed này là xác nhận độc lập của cùng một sự kiện.
+và Open Waters có thể cùng dựa trên AIS; Global Fishing Watch và GDACS là sản
+phẩm phân tích tổng hợp. Giữ provider, thời gian và cách tạo dữ liệu trong
+provenance; không xem các feed này là xác nhận độc lập của cùng một sự kiện.
 
 ## Vùng thu thập
 
@@ -86,6 +87,10 @@ AISStream cần WebSocket client tùy chọn:
 - **AISStream:** Frame hợp lệ trong AOI được lưu như document. Timestamp chỉ có
   giây trong phút nên không dựng `valid time` tuyệt đối. Feed live không có
   replay bền vững.
+- **Open Waters AIS:** Snapshot tàu được replay từ raw archive; `seen` là valid
+  time và tên/cờ được giữ làm metadata nguồn của đúng điểm đó. MMSI có thể được
+  tái sử dụng nên canonical key dùng MMSI kèm IMO khi có, nếu không dùng
+  fingerprint tên được báo cáo; không merge qua các nguồn khác.
 - **OpenStreetMap:** Chỉ lấy object gắn tag cảng/harbour đã chọn. Way/relation
   dùng tâm hình học do Overpass trả về. AOI được chia bốn tile, checkpoint từng
   tile; giới hạn `--max-records` có thể làm run kết thúc ở trạng thái `limited`
@@ -109,7 +114,9 @@ của cùng aircraft được gắn vào một canonical entity; source-record k
 riêng từng provider. Các nguồn báo cáo còn lại đăng ký `DocumentRegistered` và
 được deduplicate theo source-record key cùng content hash. Chúng chưa được gắn
 vào một entity domain khi mapper không cung cấp identifier đủ tin cậy; không
-suy ra liên kết từ tên, tiêu đề, vị trí gần nhau hoặc nội dung tự do.
+suy ra liên kết từ tên, tiêu đề, vị trí gần nhau hoặc nội dung tự do. Open Waters
+vessel snapshots dùng một ingestion command riêng vì mỗi feature đã mang cả vị
+trí lẫn trường nhận dạng AIS có timestamp.
 
 Event mới được ghi vào production event log chung, mặc định
 `~/Data/ontology-research/data/production.jsonl`. Raw response, checkpoint,

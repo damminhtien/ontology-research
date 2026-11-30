@@ -7,7 +7,7 @@ import os
 from foundry.events import EventLog
 from foundry.identity import IdentityService
 from foundry.merge import rebuild_identity
-from foundry.postgres import PostgresDatabase, PostgresIdentityStore
+from foundry.postgres import PostgresIdentityStore, shared_database
 from foundry.postgres_readmodel import PostgresReadModelStore
 
 
@@ -25,7 +25,7 @@ def identity_service_for_log(log: EventLog) -> tuple[IdentityService, bool]:
     dsn = os.environ.get("FOUNDRY_DATABASE_URL")
     if not dsn:
         return rebuild_identity(log), True
-    database = PostgresDatabase(dsn)
+    database = shared_database(dsn)
     checkpoint = PostgresReadModelStore(database).checkpoint_sequence or 0
     last_sequence = log.last_sequence
     if checkpoint < last_sequence:

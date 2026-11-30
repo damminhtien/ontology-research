@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval splink-test splink-fetch splink-eval rdf-export-eval postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -25,6 +25,12 @@ validate:
 		--shapes shapes/assertion_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
 		--data benchmarks/datasets/domain_tracking.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/osm_shapes.ttl \
+		--data benchmarks/datasets/osm_sample.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/vehicle_reference/reference.ttl
 
 dag:
 	$(PY) tools/check_dependency_dag.py
@@ -70,7 +76,7 @@ ontology-design:
 profile-check:
 	$(PY) tools/check_vietnam_profile.py
 
-ci-check: lint ontology-design profile-check quality versions align validate dag test
+ci-check: lint console-frontend-check ontology-design profile-check quality versions align validate dag test
 
 check: ci-check slo
 
@@ -90,13 +96,17 @@ project-events-verify:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/project_events.py --verify
 
 postgres-test:
-	FOUNDRY_TEST_DATABASE_URL=$${FOUNDRY_TEST_DATABASE_URL:-postgresql:///ontology_research_test} $(PY) -m pytest -q tests/test_postgres_storage.py
+	FOUNDRY_TEST_DATABASE_URL=$${FOUNDRY_TEST_DATABASE_URL:-postgresql:///ontology_research_test} $(PY) -m pytest -q tests/test_postgres_storage.py tests/test_postgres_reference.py
 
 oxigraph-test:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python -m pytest -q tests/test_oxigraph_snapshots.py tests/test_oxigraph_evaluation.py
 
 oxigraph-eval:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python tools/evaluate_oxigraph.py
+
+oxigraph-cq:
+	test -d "$(JENA_HOME)"
+	uv run --offline --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python tools/evaluate_oxigraph.py --cq-only "$(JENA_HOME)"
 
 query-adapter-eval:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} uv run --no-project --python 3.13 --with-requirements requirements.txt --with-requirements requirements/evaluation-oxigraph.txt python tools/compare_query_adapters.py $(QUERY_ADAPTER_ARGS)
@@ -109,6 +119,27 @@ openwaters-vessel-crawl:
 		--config config/openwaters_vessels.json \
 		--output-root /Users/macbook/Data/ontology-research/data/openwaters \
 		$(OPENWATERS_CRAWL_ARGS)
+
+openwaters-vessel-ingest:
+	$(PY) tools/ingest_openwaters_vessels.py $(OPENWATERS_INGEST_ARGS)
+
+osm-import:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/import_osm_geofabrik.py $(OSM_IMPORT_ARGS)
+
+osm-rdf-export:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/export_osm_rdf.py --manifest "$(OSM_MANIFEST)" $(OSM_RDF_ARGS)
+
+osm-oxigraph-load:
+	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-oxigraph.txt python tools/load_osm_oxigraph.py --manifest "$(OSM_MANIFEST)"
+
+geoserver-up:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/manage_geoserver.py up
+
+geoserver-down:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/manage_geoserver.py down
+
+geoserver-status:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/manage_geoserver.py status
 
 splink-test:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-splink.txt python -m pytest -q tests/test_splink_evaluation.py
@@ -124,11 +155,56 @@ rdf-export-eval:
 		--scales 1000000 10000000 \
 		--summary-path benchmarks/evaluations/reports/rdf-export-v1.json
 
+vehicle-reference-eval:
+	$(PY) tools/evaluate_vehicle_reference.py \
+		--output benchmarks/evaluations/reports/vehicle-reference-pilot-v1.json
+
+vehicle-reference-postgres-benchmark:
+	$(PY) tools/benchmark_vehicle_reference_postgres.py \
+		--database-url $(DATABASE_URL) $(REFERENCE_POSTGRES_BENCHMARK_ARGS)
+
+vehicle-reference-enrichment-benchmark:
+	$(PY) tools/benchmark_vehicle_reference_enrichment.py \
+		--database-url $(DATABASE_URL) $(REFERENCE_ENRICHMENT_BENCHMARK_ARGS)
+
+vehicle-reference-http-benchmark:
+	$(PY) tools/benchmark_vehicle_reference_http.py $(REFERENCE_HTTP_BENCHMARK_ARGS)
+
+vehicle-reference-diff:
+	$(PY) tools/diff_vehicle_reference.py $(REFERENCE_DIFF_ARGS)
+
+vehicle-reference-check:
+	$(PY) tools/project_vehicle_reference.py --check-only
+
+vehicle-reference-refresh:
+	$(PY) tools/refresh_vehicle_reference.py $(REFERENCE_REFRESH_ARGS)
+
+vehicle-reference-update:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} \
+		$(PY) tools/run_vehicle_reference_update.py $(REFERENCE_UPDATE_ARGS)
+
+vehicle-reference-schedule:
+	$(PY) tools/manage_vehicle_reference_schedule.py $(REFERENCE_SCHEDULE_ARGS)
+
+vehicle-reference-status:
+	$(PY) tools/vehicle_reference_status.py $(REFERENCE_STATUS_ARGS)
+
+vehicle-reference-specs:
+	$(PY) tools/build_vehicle_specifications.py $(REFERENCE_SPEC_ARGS)
+
+faa-reference:
+	$(PY) tools/build_faa_reference.py $(FAA_REFERENCE_ARGS)
+
 clean:
 	find . -name __pycache__ -type d -exec rm -rf {} +
 	rm -rf .pytest_cache
 
-console:
+console-frontend-check:
+	@if [ ! -d foundry/console/frontend/node_modules ]; then npm ci --prefix foundry/console/frontend; fi
+	npm run typecheck --prefix foundry/console/frontend
+	npm run build --prefix foundry/console/frontend
+
+console: console-frontend-check
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/run_console.py --port 8787
 
 seed-console:
@@ -143,6 +219,7 @@ docs-sync:
 	cp CODING_CONVENTIONS.md docs/generated/conventions.md
 	cp requirements/performance_slo.md docs/generated/performance_slo.md
 	cp requirements/competency_questions.md docs/generated/competency_questions.md
+	cp requirements/vehicle_reference_cqs.md docs/generated/vehicle_reference_cqs.md
 	cp requirements/scale_targets.md docs/generated/scale_targets.md
 
 docs-build: docs-sync

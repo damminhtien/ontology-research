@@ -164,6 +164,7 @@ def test_source_registry_declares_storage_rights_freshness_and_quality() -> None
         "adsb-lol",
         "adsb-fi",
         "aisstream",
+        "openwaters-vessels-vn-scs",
         "gdelt-events",
         "openstreetmap",
         "usgs-earthquakes",

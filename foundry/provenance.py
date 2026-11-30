@@ -8,6 +8,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
+from foundry.namespaces import require_absolute_iri
+
 SOURCE_URN_PREFIX = "urn:source:"
 SOURCE_RECORD_URN_PREFIX = "urn:source-record:"
 
@@ -87,8 +89,9 @@ def normalize_evidence(
     """Normalize inline evidence references and their source IDs.
 
     An evidence item is a source ID plus an optional source-local locator or
-    character/page span. It is data attached to the assertion, not an ontology
-    class. Sources introduced by evidence are included in ``source_ids``.
+    character/page span. It may also retain source-reported target identity
+    fields alongside a position observation. This is assertion data, not an
+    ontology class. Sources introduced by evidence are included in ``source_ids``.
     """
     sources = list(normalize_source_ids(source_ids))
     entries: list[dict[str, object]] = []
@@ -136,6 +139,61 @@ def normalize_evidence(
                 normalized_span["exact_text"] = exact_text
             span = normalized_span
         entry = {"source_id": source_id, "locator": locator, "span": span}
+        raw_identity = raw.get("reported_identity")
+        if raw_identity is not None:
+            if not isinstance(raw_identity, Mapping):
+                raise ValueError("reported_identity must be an object")
+            allowed_identity_fields = {
+                "reported_name",
+                "registration",
+                "operator",
+                "country",
+                "country_code",
+                "callsign",
+                "aircraft_type",
+                "ship_type",
+                "mmsi",
+                "imo",
+            }
+            normalized_identity: dict[str, str] = {}
+            for key, value in raw_identity.items():
+                if key not in allowed_identity_fields:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, (str, int)):
+                    raise ValueError(f"reported_identity.{key} must be a string or integer")
+                text = str(value).strip()
+                if text:
+                    normalized_identity[key] = text[:200]
+            if normalized_identity:
+                entry["reported_identity"] = normalized_identity
+        raw_classifications = raw.get("reported_classifications")
+        if raw_classifications is not None:
+            if not isinstance(raw_classifications, (list, tuple)):
+                raise ValueError("reported_classifications must be a list")
+            normalized_classifications = []
+            seen_classifications: set[tuple[str, str, str]] = set()
+            for signal in raw_classifications:
+                if not isinstance(signal, Mapping):
+                    raise ValueError("each reported_classifications item must be an object")
+                field = signal.get("field")
+                scheme_id = signal.get("scheme_id")
+                code = signal.get("code")
+                if not isinstance(field, str) or not field.strip():
+                    raise ValueError("reported classification field must be non-empty")
+                if isinstance(code, bool) or not isinstance(code, (str, int)):
+                    raise ValueError("reported classification code must be a string or integer")
+                normalized_code = str(code).strip()
+                if not normalized_code:
+                    raise ValueError("reported classification code must be non-empty")
+                normalized_scheme = require_absolute_iri(scheme_id, "reported scheme_id")
+                key = (field.strip(), normalized_scheme, normalized_code)
+                if key not in seen_classifications:
+                    normalized_classifications.append(
+                        {"field": key[0], "scheme_id": key[1], "code": key[2]}
+                    )
+                    seen_classifications.add(key)
+            if normalized_classifications:
+                entry["reported_classifications"] = normalized_classifications
         if entry not in entries:
             entries.append(entry)
     if not entries:

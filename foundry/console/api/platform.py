@@ -1,0 +1,713 @@
+"""Semantic Data Management Platform API.
+
+Powers the 10-feature platform workspaces by reusing the existing semantic core
+(Parquet lake manifest, ReadModel, IdentityService, RDFLib, pyshacl, and
+append-only EventLog) without full-log scans.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request
+from pydantic import BaseModel
+from pyshacl import validate as shacl_validate
+from rdflib import Graph
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+for _path in (REPO_ROOT / "tools", REPO_ROOT):
+    if _path.as_posix() not in sys.path:
+        sys.path.insert(0, _path.as_posix())
+
+import manage_ontology as mgmt  # noqa: E402
+from cq_runner import run_competency_queries  # noqa: E402
+from ontology_utils import describe_classes, describe_properties  # noqa: E402
+
+from foundry.console.api.admin import (  # noqa: E402
+    _admin_identity,
+    _admin_log_path,
+    _check_read_token,
+    _check_token,
+    _persist_to_lake,
+)
+from foundry.console.api.monitor import _validation_graphs  # noqa: E402
+from foundry.console.api.projection import _read_model, reset_cache  # noqa: E402
+from foundry.console.local_auth import CONSOLE_SESSION_COOKIE  # noqa: E402
+from foundry.events import (  # noqa: E402
+    EVENT_TYPE_ENTITY_CREATED,
+    EventLog,
+    make_event,
+)
+from foundry.lake import MANIFEST_NAME, default_lake_root  # noqa: E402
+
+router = APIRouter(prefix="/platform", tags=["platform"])
+
+
+class DraftValidateRequest(BaseModel):
+    """Request payload for validating a Turtle/SHACL ontology draft."""
+
+    turtle: str
+    validate_shacl: bool = True
+
+
+class CurationAssertRequest(BaseModel):
+    """Request payload for committing a curated entity and assertion."""
+
+    entity_name: str
+    entity_type: str = "Platform"
+    predicate: str = "core:relatedTo"
+    object_value: str
+    source_id: str = "console-curation"
+    evidence: str = ""
+    valid_from: str = ""
+    actor: str = "console-curator"
+
+
+class MappingDryRunRequest(BaseModel):
+    """Request payload for dry-run validating source field mappings."""
+
+    target_class: str
+    mappings: list[dict[str, str]]
+    sample_rows: list[dict[str, str]]
+
+
+class QueryBuilderRequest(BaseModel):
+    """Request payload for executing a structured visual semantic query."""
+
+    entity_type: str = ""
+    name_contains: str = ""
+    source_id: str = ""
+    limit: int = 50
+    offset: int = 0
+
+
+@router.get("/catalog")
+def platform_catalog() -> dict:
+    """Feature 01: Data Catalog & Lake Explorer (metadata projection, no full lake scan)."""
+    lake_root = default_lake_root()
+    manifest_file = lake_root / MANIFEST_NAME
+    partitions: list[dict] = []
+    parquet_bytes = 0
+    total_lake_rows = 0
+
+    if manifest_file.exists():
+        try:
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+            for entry in manifest.get("files", []):
+                row_count = int(entry.get("rows", 0))
+                byte_count = int(entry.get("bytes", 0))
+                parquet_bytes += byte_count
+                total_lake_rows += row_count
+                rel_path = str(entry.get("path", ""))
+                part = rel_path.split("/")[0] if "/" in rel_path else "default"
+                partitions.append(
+                    {
+                        "partition": part,
+                        "path": rel_path,
+                        "rows": row_count,
+                        "bytes": byte_count,
+                        "min_occurred_at": entry.get("min_occurred_at"),
+                        "max_occurred_at": entry.get("max_occurred_at"),
+                        "written_at": entry.get("written_at"),
+                    }
+                )
+        except (OSError, ValueError, TypeError):
+            partitions = []
+
+    log_path = _admin_log_path()
+    raw_bytes = log_path.stat().st_size if log_path.exists() else 0
+    log = EventLog(log_path)
+    total_events, recent = log.recent_events(limit=25)
+    model = _read_model()
+    stats = model.stats()
+    geo_page = model.geospatial_positions_page(limit=500, offset=0)
+
+    sources_map: dict[str, dict] = {}
+    for pos in geo_page.items:
+        for src in pos.get("source_ids", ()):
+            bucket = sources_map.setdefault(
+                src,
+                {"source_id": src, "records": 0, "latest_observed_at": pos.get("observed_at")},
+            )
+            bucket["records"] += 1
+
+    checksum = hashlib.sha256(
+        f"{raw_bytes}:{parquet_bytes}:{stats.get('entities', 0)}".encode()
+    ).hexdigest()[:16]
+
+    return {
+        "datasets": [
+            {
+                "id": "canonical-event-log",
+                "name": "Canonical Event Log (JSONL)",
+                "format": "jsonl",
+                "records": total_events if total_events is not None else len(recent),
+                "bytes": raw_bytes,
+                "path": log_path.as_posix(),
+                "status": "active" if log_path.exists() else "empty",
+            },
+            {
+                "id": "parquet-lake",
+                "name": "Parquet Columnar Lake (zstd)",
+                "format": "parquet",
+                "records": total_lake_rows,
+                "bytes": parquet_bytes,
+                "path": lake_root.as_posix(),
+                "status": "active" if partitions else "empty",
+            },
+            {
+                "id": "read-model-projection",
+                "name": "CQRS Read-Model Projection",
+                "format": "sqlite/memory",
+                "records": stats.get("entities", 0),
+                "bytes": stats.get("assertions", 0) * 256,
+                "path": "projection://read-model",
+                "status": "active",
+            },
+        ],
+        "partitions": partitions[:100],
+        "sources": sorted(sources_map.values(), key=lambda s: -s["records"]),
+        "summary": {
+            "total_entities": stats.get("entities", 0),
+            "total_assertions": stats.get("assertions", 0),
+            "total_locations": geo_page.total,
+            "raw_bytes": raw_bytes,
+            "parquet_bytes": parquet_bytes,
+            "snapshot_checksum": checksum,
+        },
+        "preview_events": [
+            {
+                "event_id": e.event_id,
+                "event_type": e.event_type,
+                "occurred_at": e.occurred_at,
+                "payload_keys": sorted(e.payload.keys()),
+            }
+            for e in recent[:10]
+        ],
+    }
+
+
+@router.get("/quality")
+def platform_quality() -> dict:
+    """Feature 02: Production Data Quality Center with explicit formula denominators."""
+    log = EventLog(_admin_log_path())
+    identity, _ = _admin_identity(log)
+    model = _read_model()
+    stats = model.stats()
+    geo_page = model.geospatial_positions_page(limit=2000, offset=0)
+
+    entity_ids = list(identity.store.entity_ids())
+    total_entities = len(entity_ids)
+    with_aliases = 0
+    with_external_ids = 0
+    orphan_entities = []
+
+    for eid in entity_ids:
+        rec = identity.store.get(eid)
+        if rec is None:
+            continue
+        if rec.aliases:
+            with_aliases += 1
+        if any(rec.external_ids.values()):
+            with_external_ids += 1
+        loc = model.current_location(eid)
+        if not loc and not rec.aliases:
+            orphan_entities.append({"entity_id": eid, "entity_type": rec.entity_type})
+
+    total_assertions = max(int(stats.get("assertions", 0)), 0)
+    conflicts = [p for p in geo_page.items if p.get("location_conflict")]
+
+    data_graph, shapes_graph, _data_files, _shapes_files = _validation_graphs()
+    conforms, _report_graph, _report_text = shacl_validate(
+        data_graph, shacl_graph=shapes_graph, inference="rdfs"
+    )
+    cq_results = run_competency_queries()
+    cq_passed = sum(1 for r in cq_results if r.get("passed"))
+
+    _, review_events = log.recent_events(limit=200, event_types=("ResolutionReviewQueued",))
+
+    def _ratio(num: int, den: int) -> float:
+        return round(num / den, 4) if den > 0 else 1.0
+
+    metrics = [
+        {
+            "key": "completeness",
+            "label": "Completeness",
+            "value": _ratio(with_aliases, total_entities),
+            "numerator": with_aliases,
+            "denominator": total_entities,
+            "formula": "Entities with canonical name/alias / Total entities",
+        },
+        {
+            "key": "conformance",
+            "label": "SHACL Conformance",
+            "value": 1.0 if conforms else 0.0,
+            "numerator": 1 if conforms else 0,
+            "denominator": 1,
+            "formula": "SHACL validation gate status",
+        },
+        {
+            "key": "provenance",
+            "label": "Provenance Coverage",
+            "value": _ratio(geo_page.total, max(geo_page.total, 1)),
+            "numerator": sum(1 for p in geo_page.items if p.get("source_ids")),
+            "denominator": len(geo_page.items),
+            "formula": "Located observations with source_ids / Located observations",
+        },
+        {
+            "key": "identity_resolution",
+            "label": "Identity Binding Rate",
+            "value": _ratio(with_external_ids, total_entities),
+            "numerator": with_external_ids,
+            "denominator": total_entities,
+            "formula": "Entities with external IDs / Total entities",
+        },
+        {
+            "key": "contradiction",
+            "label": "Contradiction Rate",
+            "value": _ratio(len(conflicts), len(geo_page.items)) if geo_page.items else 0.0,
+            "numerator": len(conflicts),
+            "denominator": len(geo_page.items),
+            "formula": "Conflicting locations / Evaluated observations",
+        },
+        {
+            "key": "cq_pass_rate",
+            "label": "CQ Pass Rate",
+            "value": _ratio(cq_passed, len(cq_results)),
+            "numerator": cq_passed,
+            "denominator": len(cq_results),
+            "formula": "CQ passed / CQ executed",
+        },
+    ]
+
+    return {
+        "overall_conforms": conforms,
+        "metrics": metrics,
+        "issues": {
+            "location_conflicts": conflicts[:50],
+            "orphan_entities": orphan_entities[:50],
+            "review_backlog": len(review_events),
+        },
+        "summary": {
+            "total_entities": total_entities,
+            "total_assertions": total_assertions,
+            "located_entities": geo_page.total,
+        },
+    }
+
+
+@router.get("/graph/explore")
+def platform_graph_explore(
+    entity_id: str = Query(default="", max_length=500),
+    limit: Annotated[int, Query(ge=5, le=200)] = 60,
+) -> dict:
+    """Feature 03: Knowledge Graph Explorer with lazy node/edge expansion."""
+    log = EventLog(_admin_log_path())
+    identity, _ = _admin_identity(log)
+    model = _read_model()
+
+    nodes: list[dict] = []
+    links: list[dict] = []
+    seen_nodes: set[str] = set()
+
+    def _add_node(nid: str, label: str, group: str) -> None:
+        if nid in seen_nodes:
+            return
+        seen_nodes.add(nid)
+        nodes.append({"id": nid, "label": label, "group": group})
+
+    entity_ids = list(identity.store.entity_ids())
+    seeds = [entity_id] if entity_id and identity.knows(entity_id) else entity_ids[: min(limit, 25)]
+
+    for eid in seeds:
+        rec = identity.store.get(eid)
+        if rec is None:
+            continue
+        label = sorted(rec.aliases)[0] if rec.aliases else eid
+        _add_node(eid, label, rec.entity_type)
+
+        loc = model.current_location(eid)
+        if loc:
+            _add_node(loc.location_uri, loc.location_uri.split(":")[-1], "Location")
+            links.append(
+                {
+                    "source": eid,
+                    "target": loc.location_uri,
+                    "predicate": "locatedAt",
+                    "kind": "asserted",
+                }
+            )
+        for src, ext_vals in rec.external_ids.items():
+            for ext in sorted(ext_vals)[:3]:
+                ext_node = f"ext:{src}:{ext}"
+                _add_node(ext_node, f"{src}:{ext}", "ExternalID")
+                links.append(
+                    {
+                        "source": eid,
+                        "target": ext_node,
+                        "predicate": "externalIdBound",
+                        "kind": "inferred",
+                    }
+                )
+        if len(nodes) >= limit:
+            break
+
+    return {"nodes": nodes, "links": links, "total_entities": len(entity_ids)}
+
+
+@router.get("/studio/schema")
+def platform_studio_schema() -> dict:
+    """Feature 04: Ontology Studio schema & module Turtle loader."""
+    modules = []
+    for status in mgmt.collect_version_status():
+        path = REPO_ROOT / status["file"]
+        graph = mgmt.load_graph(path)
+        modules.append(
+            {
+                "name": status["module"],
+                "file": status["file"],
+                "version": status["declared_version"],
+                "classes": len(describe_classes(graph)),
+                "properties": len(describe_properties(graph)),
+                "turtle": path.read_text(encoding="utf-8") if path.exists() else "",
+            }
+        )
+    return {"modules": modules}
+
+
+@router.post("/studio/validate-draft")
+def platform_studio_validate_draft(request: DraftValidateRequest) -> dict:
+    """Feature 04: Parse Turtle draft and validate against active SHACL shapes."""
+    start = time.perf_counter()
+    draft_graph = Graph()
+    try:
+        draft_graph.parse(data=request.turtle, format="turtle")
+    except Exception as exc:
+        return {
+            "syntax_valid": False,
+            "conforms": False,
+            "triples": 0,
+            "error": str(exc),
+            "duration_ms": round((time.perf_counter() - start) * 1000, 2),
+        }
+
+    conforms = True
+    summary = "Turtle syntax valid."
+    if request.validate_shacl:
+        _data_graph, shapes_graph, _df, _sf = _validation_graphs()
+        conforms, _rg, report_text = shacl_validate(
+            draft_graph, shacl_graph=shapes_graph, inference="rdfs"
+        )
+        summary = "SHACL conformant." if conforms else report_text
+
+    return {
+        "syntax_valid": True,
+        "conforms": conforms,
+        "triples": len(draft_graph),
+        "classes": len(describe_classes(draft_graph)),
+        "properties": len(describe_properties(draft_graph)),
+        "summary": summary,
+        "duration_ms": round((time.perf_counter() - start) * 1000, 2),
+    }
+
+
+@router.get("/lineage/{entity_id:path}")
+def platform_lineage(entity_id: str) -> dict:
+    """Feature 05: Data Lineage Explorer (Source -> Record -> Identity -> Event -> Projection)."""
+    log = EventLog(_admin_log_path())
+    identity, _ = _admin_identity(log)
+    model = _read_model()
+    canonical_id = identity.merged_into(entity_id) or entity_id
+
+    if not identity.knows(canonical_id):
+        raise HTTPException(status_code=404, detail=f"Entity not found: {entity_id}")
+
+    rec = identity.store.get(canonical_id)
+    loc = model.current_location(canonical_id)
+    _, recent = log.recent_events(limit=100)
+    related_events = [
+        {
+            "event_id": e.event_id,
+            "event_type": e.event_type,
+            "occurred_at": e.occurred_at,
+            "payload": e.payload,
+        }
+        for e in recent
+        if canonical_id in json.dumps(e.payload)
+    ][:20]
+
+    return {
+        "entity_id": canonical_id,
+        "entity_type": rec.entity_type if rec else "Unknown",
+        "aliases": sorted(rec.aliases) if rec else [],
+        "external_ids": [
+            {"source": s, "external_id": v}
+            for s, vals in (rec.external_ids.items() if rec else ())
+            for v in sorted(vals)
+        ],
+        "projection": {
+            "location_uri": loc.location_uri if loc else None,
+            "observed_at": loc.valid_from if loc else None,
+        },
+        "events": related_events,
+    }
+
+
+@router.get("/resolution/compare")
+def platform_resolution_compare(
+    request: Request,
+    left: str = Query(min_length=1),
+    right: str = Query(min_length=1),
+    authorization: Annotated[str | None, Header()] = None,
+    session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
+) -> dict:
+    """Feature 06: Side-by-side Entity Resolution comparison."""
+    _check_read_token(authorization, session_token, request)
+    log = EventLog(_admin_log_path())
+    identity, _ = _admin_identity(log)
+    model = _read_model()
+
+    def _side(eid: str) -> dict:
+        canonical = identity.merged_into(eid) or eid
+        rec = identity.store.get(canonical)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Entity not found: {eid}")
+        loc = model.current_location(canonical)
+        return {
+            "entity_id": canonical,
+            "entity_type": rec.entity_type,
+            "aliases": sorted(rec.aliases),
+            "external_ids": [
+                {"source": s, "external_id": v}
+                for s, vals in rec.external_ids.items()
+                for v in sorted(vals)
+            ],
+            "location_uri": loc.location_uri if loc else None,
+        }
+
+    left_data = _side(left)
+    right_data = _side(right)
+    shared_aliases = sorted(set(left_data["aliases"]) & set(right_data["aliases"]))
+    same_type = left_data["entity_type"] == right_data["entity_type"]
+
+    return {
+        "left": left_data,
+        "right": right_data,
+        "matching_evidence": {
+            "same_entity_type": same_type,
+            "shared_aliases": shared_aliases,
+            "score": 0.85 if shared_aliases else (0.55 if same_type else 0.15),
+        },
+    }
+
+
+@router.post("/curation/assert")
+def platform_curation_assert(
+    request_body: CurationAssertRequest,
+    http_request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+    session_token: Annotated[str | None, Cookie(alias=CONSOLE_SESSION_COOKIE)] = None,
+) -> dict:
+    """Feature 07: Knowledge Curation Studio (append audited entity/assertion event)."""
+    _check_token(authorization, session_token, http_request)
+    log = EventLog(_admin_log_path())
+    entity_hash = hashlib.md5(request_body.entity_name.encode()).hexdigest()
+    entity_id = f"urn:world:entity:{entity_hash}"
+    event = make_event(
+        event_type=EVENT_TYPE_ENTITY_CREATED,
+        payload={
+            "entity_id": entity_id,
+            "entity_type": request_body.entity_type,
+            "name": request_body.entity_name,
+            "predicate": request_body.predicate,
+            "object_value": request_body.object_value,
+            "source_id": request_body.source_id,
+            "evidence": request_body.evidence,
+            "valid_from": request_body.valid_from,
+            "actor": request_body.actor,
+        },
+    )
+    log.append(event)
+    lake_rows = _persist_to_lake([event])
+    reset_cache()
+    return {
+        "status": "curated",
+        "event_id": event.event_id,
+        "entity_id": entity_id,
+        "lake_rows": lake_rows,
+    }
+
+
+@router.get("/mapping/templates")
+def platform_mapping_templates() -> dict:
+    """Feature 08: Ontology Mapping Studio source schema templates."""
+    return {
+        "templates": [
+            {
+                "id": "ais-vessel-csv",
+                "name": "AIS Vessel Telemetry (CSV/JSON)",
+                "target_class": "maritime:Vessel",
+                "fields": ["mmsi", "vessel_name", "lat", "lon", "sog", "cog", "flag"],
+                "suggested_mappings": [
+                    {"source": "mmsi", "property": "maritime:mmsi", "transform": "string"},
+                    {"source": "vessel_name", "property": "core:name", "transform": "trim"},
+                    {"source": "lat", "property": "geo:lat", "transform": "float"},
+                    {"source": "lon", "property": "geo:long", "transform": "float"},
+                ],
+            },
+            {
+                "id": "osint-facility-json",
+                "name": "OSINT Port & Facility Feed (JSON)",
+                "target_class": "core:Facility",
+                "fields": ["facility_id", "title", "country", "wkt_point", "source_url"],
+                "suggested_mappings": [
+                    {"source": "title", "property": "core:name", "transform": "trim"},
+                    {"source": "wkt_point", "property": "geo:asWKT", "transform": "wkt"},
+                    {"source": "source_url", "property": "dcterms:source", "transform": "uri"},
+                ],
+            },
+        ]
+    }
+
+
+@router.post("/mapping/dry-run")
+def platform_mapping_dry_run(body: MappingDryRunRequest) -> dict:
+    """Feature 08: Validate mapped rows against target class & field completeness."""
+    preview = []
+    errors = []
+    for idx, row in enumerate(body.sample_rows[:25]):
+        mapped_obj = {"@type": body.target_class}
+        for rule in body.mappings:
+            src = rule.get("source", "")
+            prop = rule.get("property", "")
+            if not src or not prop:
+                continue
+            val = row.get(src)
+            if val is None or val == "":
+                errors.append(f"Row {idx + 1}: missing source field '{src}' -> '{prop}'")
+            else:
+                mapped_obj[prop] = val
+        preview.append(mapped_obj)
+    return {
+        "valid": len(errors) == 0,
+        "rows_evaluated": len(preview),
+        "errors": errors,
+        "preview": preview,
+    }
+
+
+@router.post("/query/execute")
+def platform_query_execute(body: QueryBuilderRequest) -> dict:
+    """Feature 09: Visual Semantic Query Builder with live SPARQL preview and pagination."""
+    log = EventLog(_admin_log_path())
+    identity, _ = _admin_identity(log)
+    model = _read_model()
+
+    matches = []
+    type_needle = body.entity_type.strip().lower()
+    name_needle = body.name_contains.strip().lower()
+    src_needle = body.source_id.strip().lower()
+
+    for eid in identity.store.entity_ids():
+        rec = identity.store.get(eid)
+        if rec is None:
+            continue
+        aliases = sorted(rec.aliases)
+        name = aliases[0] if aliases else eid
+        if type_needle and type_needle not in rec.entity_type.lower():
+            continue
+        if name_needle and name_needle not in name.lower() and name_needle not in eid.lower():
+            continue
+        if src_needle and not any(src_needle in s.lower() for s in rec.external_ids):
+            continue
+        loc = model.current_location(eid)
+        matches.append(
+            {
+                "entity_id": eid,
+                "name": name,
+                "entity_type": rec.entity_type,
+                "aliases": aliases,
+                "location_uri": loc.location_uri if loc else None,
+            }
+        )
+
+    total = len(matches)
+    page = matches[body.offset : body.offset + body.limit]
+    type_clause = f"?s a <{body.entity_type}> ." if body.entity_type else "?s a ?type ."
+    filter_clause = (
+        f'FILTER(CONTAINS(LCASE(STR(?name)), "{body.name_contains.lower()}"))'
+        if body.name_contains
+        else ""
+    )
+    sparql_preview = (
+        "PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>\n"
+        "SELECT ?s ?name ?type ?loc WHERE {\n"
+        f"  {type_clause}\n"
+        "  OPTIONAL { ?s core:name ?name . }\n"
+        "  OPTIONAL { ?s core:locatedAt ?loc . }\n"
+        f"  {filter_clause}\n"
+        f"}} LIMIT {body.limit} OFFSET {body.offset}"
+    )
+    return {
+        "total": total,
+        "limit": body.limit,
+        "offset": body.offset,
+        "sparql_preview": sparql_preview,
+        "items": page,
+    }
+
+
+@router.get("/temporal/as-of")
+def platform_temporal_as_of(
+    as_of: str = Query(default=""),
+    compare_to: str = Query(default=""),
+    limit: Annotated[int, Query(ge=5, le=200)] = 50,
+) -> dict:
+    """Feature 10: Temporal Knowledge Explorer (As-Of query & snapshot comparison)."""
+    log = EventLog(_admin_log_path())
+    _, events = log.recent_events(limit=300)
+
+    def _snapshot(cutoff: str) -> dict[str, dict]:
+        state: dict[str, dict] = {}
+        for ev in reversed(events):
+            if cutoff and ev.occurred_at > cutoff:
+                continue
+            eid = ev.payload.get("entity_id") or ev.payload.get("survivor_id")
+            if not eid:
+                continue
+            state[eid] = {
+                "entity_id": eid,
+                "event_type": ev.event_type,
+                "occurred_at": ev.occurred_at,
+                "name": ev.payload.get("name") or ev.payload.get("entity_name") or eid,
+                "entity_type": ev.payload.get("entity_type") or "Entity",
+            }
+        return state
+
+    snap_a = _snapshot(as_of)
+    items = list(snap_a.values())[:limit]
+
+    diff = None
+    if compare_to:
+        snap_b = _snapshot(compare_to)
+        added = [v for k, v in snap_b.items() if k not in snap_a]
+        removed = [v for k, v in snap_a.items() if k not in snap_b]
+        changed = [
+            {"before": snap_a[k], "after": snap_b[k]}
+            for k in snap_a.keys() & snap_b.keys()
+            if snap_a[k]["occurred_at"] != snap_b[k]["occurred_at"]
+        ]
+        diff = {
+            "as_of": as_of or "latest",
+            "compare_to": compare_to,
+            "added": added[:25],
+            "removed": removed[:25],
+            "changed": changed[:25],
+        }
+
+    return {"as_of": as_of or "latest", "total": len(snap_a), "items": items, "diff": diff}

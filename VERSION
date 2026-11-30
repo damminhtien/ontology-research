@@ -2,5 +2,6 @@
 # History: CHANGELOG-DATA.md. Code reads these via foundry/versioning.py;
 # never hardcode a version number in source files.
 event_schema = 6
-lake = 1
-reference_lane = 1
+lake = 2
+reference_lane = 2
+raw_reference_manifest = 1

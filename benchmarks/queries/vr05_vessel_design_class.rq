@@ -1,0 +1,15 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+
+SELECT ?case ?vessel ?vesselSource ?designClass ?className ?classSource WHERE {
+  VALUES (?case ?vessel) {
+    ("known-class" <http://www.wikidata.org/entity/Q25173>)
+    ("ais-only" <urn:benchmark:vehicle:ais-only>)
+  }
+  ?vessel core:hasSource ?vesselSource .
+  OPTIONAL {
+    ?vessel vehicle:hasDesignClass ?designClass .
+    ?designClass core:name ?className ; core:hasSource ?classSource .
+  }
+}
+ORDER BY ?case

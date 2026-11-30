@@ -1,0 +1,71 @@
+{
+  "date": "2026-11-24T08:16:08Z",
+  "file": "ontology/domain/aviation.ttl",
+  "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
+  "snapshot_version": 1,
+  "terms": {
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft": {
+      "comment": "A physical aviation vehicle.",
+      "kind": "class",
+      "label": "Aircraft",
+      "parents": [
+        "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Vehicle"
+      ]
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO aircraft description",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO type description",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineCount": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO engine count",
+      "range": "http://www.w3.org/2001/XMLSchema#integer"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineType": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO engine type",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO manufacturer code",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelName": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO model name",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelNumber": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO model number",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelVersion": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO model version",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    },
+    "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory": {
+      "domain": "http://www.w3.org/2004/02/skos/core#Concept",
+      "kind": "data-property",
+      "label": "ICAO wake turbulence category",
+      "range": "http://www.w3.org/2001/XMLSchema#string"
+    }
+  },
+  "version": "0.2.0"
+}

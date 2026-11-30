@@ -1,6 +1,22 @@
 /** Projection view: read-model health + benchmark latency chart. */
 import { get, esc, badge } from "../api.js";
 
+function formatAge(seconds) {
+  if (seconds === null || seconds === undefined) return "—";
+  const total = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m`;
+  return `${total}s`;
+}
+
+function sourceLabel(sourceId) {
+  return sourceId.replace(/^urn:source:/, "");
+}
+
 function renderLatencyChart(container, data) {
   const margin = { top: 20, right: 30, bottom: 60, left: 50 };
   const width = 640 - margin.left - margin.right;
@@ -83,16 +99,47 @@ export async function renderProjection(view) {
 
   const proj = stats.status === "fulfilled" ? stats.value : null;
   const bench = benchmark.status === "fulfilled" ? benchmark.value : null;
+  const applyLatency = proj?.last_apply_latency_seconds;
+  const applyWithinSlo = proj?.apply_latency_within_slo;
+  const applyStatus = applyWithinSlo === null || applyWithinSlo === undefined
+    ? badge("info", "NO SAMPLE")
+    : applyWithinSlo
+      ? badge("ok", `SLO ≤ ${proj.apply_latency_slo_seconds}s`)
+      : badge("error", `OVER ${proj?.apply_latency_slo_seconds}s`);
+  const applySample = applyLatency === null || !proj?.last_applied_at
+    ? applyStatus
+    : `${applyStatus} · event ${proj.last_apply_event_sequence} · ${esc(proj.last_applied_at)}`;
 
+  const freshnessRows = (proj?.source_freshness || []).map((source) => `
+    <tr>
+      <td class="mono">${esc(sourceLabel(source.source_id))}</td>
+      <td>${esc(source.last_recorded_event_at)}</td>
+      <td>${esc(formatAge(source.age_seconds))}</td>
+    </tr>`).join("");
   const statsHtml = proj
     ? `
       <div class="cards">
         <div class="card"><h4>Entities</h4><div class="value">${proj.entities}</div></div>
         <div class="card"><h4>With location</h4><div class="value">${proj.with_location}</div></div>
         <div class="card"><h4>Distinct locations</h4><div class="value">${proj.locations}</div></div>
-        <div class="card"><h4>Projection lag</h4><div class="value">${proj.lag_seconds === null ? "—" : `${proj.lag_seconds.toFixed(2)}s`}</div><div class="sub">SLO &lt; ${proj.slo_lag_seconds}s · ${proj.within_slo === false ? badge("error", "OVER") : badge("ok", "OK")}</div></div>
+        <div class="card">
+          <h4>Events waiting for projection</h4>
+          <div class="value">${proj.projection_backlog_events}</div>
+          <div class="sub">log ${proj.event_log_last_sequence} · checkpoint ${proj.projection_checkpoint_sequence}${proj.projection_checkpoint_ahead ? ` · ${badge("error", "CHECKPOINT AHEAD")}` : ""}</div>
+        </div>
+        <div class="card">
+          <h4>Latest event apply latency</h4>
+          <div class="value">${applyLatency === null || applyLatency === undefined ? "—" : `${(applyLatency * 1000).toFixed(1)}ms`}</div>
+          <div class="sub">${applySample}</div>
+        </div>
       </div>
-      <p class="view-sub">Last event: ${esc(proj.last_event_time ?? "none")}</p>`
+      <p class="view-sub">Latest projected event: ${esc(proj.last_projected_event_time ?? "none")}</p>
+      <section><h3 class="section-title">Data freshness by source</h3>
+        <p class="view-sub">Age uses the latest source-attributed event processed from the event log.</p>
+        ${freshnessRows
+          ? `<table class="data"><thead><tr><th>Source</th><th>Latest recorded event</th><th>Age</th></tr></thead><tbody>${freshnessRows}</tbody></table>`
+          : `<p class="empty">No source-attributed events have been projected.</p>`}
+      </section>`
     : `<span class="empty">Projection stats unavailable.</span>`;
 
   let benchHtml = "";

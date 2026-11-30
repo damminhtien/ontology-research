@@ -5,6 +5,16 @@ modules (xem `docs/CHANGELOG.md`, sinh tự động từ registry). Số phiên 
 hành nằm trong file `VERSION` ở gốc repo; source code đọc qua
 `foundry/versioning.py` và **không bao giờ hardcode** số phiên bản.
 
+## raw_reference_manifest
+
+### 1 — 2026-11-24
+
+- Introduces source-scoped raw snapshots containing exact downloaded bytes,
+  source URL, content type, source version, license metadata, retrieval time
+  and SHA-256. The manifest is the publication index; identical source requests
+  are idempotent, while identical response bytes from different URLs retain
+  separate request provenance.
+
 ## event_schema
 
 ### 6 — 2026-11-15
@@ -140,6 +150,12 @@ hành nằm trong file `VERSION` ở gốc repo; source code đọc qua
 - Parquet + zstd, partition theo `event_date` (Hive-style), manifest v1 với
   `lake_version` trong `manifest.json`.
 
+### 2 — 2026-11-26
+
+- Manifest v2 giữ snapshot gốc trong `manifest.json`, ghi add/remove deltas
+  append-only vào `manifest.jsonl`, và dùng SQLite index có thể rebuild để tra
+  cứu file cùng event ID mà không rewrite hoặc hash toàn bộ manifest ở mỗi flush.
+
 ## Quy tắc bump phiên bản
 
 1. Sửa file `VERSION` (key tương ứng).
@@ -150,6 +166,23 @@ hành nằm trong file `VERSION` ở gốc repo; source code đọc qua
 4. `make check` phải xanh trong cùng commit.
 
 ## reference_lane
+
+### 2 — 2026-11-24
+
+- Added normalized `ReferenceConcept`, `ReferenceEntity`, and
+  `ReferenceAssertion` records. Concept labels and broader links, entity IDs,
+  names and relations, and assertion objects, units, valid time, evidence and
+  qualifiers are stored as typed Parquet columns and nested structs, not JSON
+  blobs.
+- Records carry a stable `source_record_key`, normalized source ID, source
+  version, retrieval time and source license metadata. Snapshot manifests are
+  source-scoped and include row counts, content SHA-256, and table paths.
+- Publication remains manifest-authoritative and atomic. Exact duplicate
+  source records collapse; conflicting rows under one key are rejected.
+  Rewriting the same normalized snapshot returns the existing snapshot ID.
+- Existing v1 Wikidata manifests and six-column Parquet files remain readable.
+  New Wikidata snapshots write the v2 columns, while normalized snapshots use
+  separate `concepts`, `entities`, and `assertions` tables.
 
 ### 1 — 2026-09-11
 

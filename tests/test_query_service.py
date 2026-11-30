@@ -101,6 +101,20 @@ def test_entity_lookup_alias_pagination_and_sorting(query_service):
     assert second_page.total == 1
 
 
+def test_entity_timeline_filters_history_by_absolute_predicate(query_service):
+    page = query_service.entity_timeline(
+        "urn:entity:a",
+        predicate_iri=CORE_LOCATED_AT,
+        include_superseded=True,
+    )
+
+    assert page.total == 1
+    assert page.items[0]["predicate_iri"] == CORE_LOCATED_AT
+
+    with pytest.raises(ValueError, match="predicate_iri"):
+        query_service.entity_timeline("urn:entity:a", predicate_iri="locatedAt")
+
+
 def test_as_of_relationships_and_bounded_traversal(query_service):
     direct = query_service.relationships_as_of("urn:entity:a", AT, predicate_iri=RELATION)
     assert {row["object"]["value"] for row in direct.items} == {

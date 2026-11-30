@@ -378,6 +378,172 @@
       "module_iri": "https://damminhtien.github.io/ontology-research/ontology/core",
       "severity": "MAJOR",
       "version": "2.0.0"
+    },
+    {
+      "changes": [],
+      "commit": "cc24b54",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T06:32:26Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "NONE",
+      "version": "0.1.0"
+    },
+    {
+      "changes": [],
+      "commit": "cc24b54",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T06:32:26Z",
+      "file": "ontology/domain/maritime.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/maritime",
+      "severity": "NONE",
+      "version": "0.1.0"
+    },
+    {
+      "changes": [],
+      "commit": "cc24b54",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T06:32:26Z",
+      "file": "ontology/domain/aviation.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
+      "severity": "NONE",
+      "version": "0.1.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineCount"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoEngineType"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelName"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelNumber"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelVersion"
+        },
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory"
+        }
+      ],
+      "commit": "265a692",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T08:16:08Z",
+      "file": "ontology/domain/aviation.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/domain/aviation",
+      "severity": "MINOR",
+      "version": "0.2.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "data-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode"
+        }
+      ],
+      "commit": "e1c48e1",
+      "compatibility": "SAFE",
+      "date": "2026-11-24T10:22:16Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "MINOR",
+      "version": "0.2.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "domain: 'https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel' -> 'https://damminhtien.github.io/ontology-research/ontology/core#Entity'",
+          "kind": "changed",
+          "severity": "MAJOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasSpecification"
+        }
+      ],
+      "commit": "19acfef",
+      "compatibility": "BREAKING",
+      "date": "2026-11-25T04:57:17Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": "Broaden hasSpecification to core:Entity; SHACL restricts use to model and design class.",
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "MAJOR",
+      "version": "1.0.0"
+    },
+    {
+      "changes": [
+        {
+          "detail": "object-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy"
+        },
+        {
+          "detail": "object-property added",
+          "kind": "added",
+          "severity": "MINOR",
+          "target": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy"
+        }
+      ],
+      "commit": "5ffc7a0",
+      "compatibility": "SAFE",
+      "date": "2026-11-25T05:24:30Z",
+      "file": "ontology/middle/vehicle.ttl",
+      "migration": null,
+      "migration_script": null,
+      "module_iri": "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle",
+      "severity": "MINOR",
+      "version": "1.1.0"
     }
   ]
 }

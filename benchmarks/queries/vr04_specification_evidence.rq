@@ -1,0 +1,18 @@
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX assertion: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#>
+PREFIX vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#>
+PREFIX wd: <http://www.wikidata.org/entity/>
+
+SELECT ?assertion ?specification ?value ?unit ?source ?locator WHERE {
+  VALUES (?model ?kind) { (wd:Q18784360 "length") }
+  ?assertion a assertion:Assertion ;
+    core:describes ?model ;
+    assertion:predicate vehicle:hasSpecification ;
+    assertion:hasObject ?specification ;
+    core:hasSource ?source ;
+    assertion:evidence/assertion:locator ?locator .
+  ?specification vehicle:specificationKind ?kind ;
+    vehicle:specificationValue ?value ;
+    vehicle:specificationUnit ?unit .
+}
+ORDER BY ?assertion

@@ -1,0 +1,24 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+
+<https://damminhtien.github.io/ontology-research/ontology/domain/maritime> a owl:Ontology ;
+    dcterms:title "Domain Layer: Maritime vehicles"@en ;
+    dcterms:description "Maritime vehicle classes and scheme identifiers built on the shared vehicle model."@en ;
+    dcterms:version "0.1.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> ;
+    vann:preferredNamespacePrefix "maritime" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#" .
+
+maritime:Vessel a owl:Class ;
+    rdfs:subClassOf vehicle:Vehicle ;
+    rdfs:label "Vessel"@en ;
+    rdfs:comment "A physical maritime vehicle."@en .
+
+maritime:aisShipTypes a skos:ConceptScheme ;
+    skos:prefLabel "AIS ship types"@en ;
+    skos:definition "Scheme-scoped vessel functional classifications defined by the cited AIS standard version."@en .

@@ -196,15 +196,17 @@ class TestReadModelQueries:
         assert projected_model.entities_at(LOC_A) == set()
 
     def test_stats(self, projected_model):
-        # Events were stamped at make_event time (real clock), so any instant
-        # in the future yields a positive, measurable lag.
+        # The in-memory adapter tracks source freshness, not durable apply timing.
         stats = projected_model.stats(now=parse_instant("2099-01-01T00:00:00Z"))
         assert stats["entities"] == 2
         # The latest location assertion has no valid_until and stays active.
         assert stats["with_location"] == 1
         assert stats["locations"] == 1
-        assert stats["lag_seconds"] > 0
-        assert stats["last_event_time"] is not None
+        assert stats["last_projected_event_time"] is not None
+        assert stats["last_apply_latency_seconds"] is None
+        assert stats["last_applied_at"] is None
+        assert stats["source_freshness"]
+        assert stats["source_freshness"][0]["age_seconds"] > 0
 
     def test_stats_exclude_conflicting_active_location_projection(self):
         model = ReadModel()
@@ -270,13 +272,21 @@ class TestProjectorContract:
             event_id=known.event_id + "unknown",
             event_type="AffiliationAssessed",
             schema_version=known.schema_version,
-            occurred_at=known.occurred_at,
-            payload=known.payload,
+            occurred_at="2026-08-02T00:00:00Z",
+            payload={
+                **known.payload,
+                "source_id": "https://data.example/source/unknown-feed",
+            },
         )
         stats = Projector(model).replay([known, unknown])
         assert stats.applied == 1
         assert stats.skipped == 1
         assert stats.by_type["AffiliationAssessed"] == 1
+        freshness = {row["source_id"]: row for row in model.stats()["source_freshness"]}
+        assert (
+            freshness["https://data.example/source/unknown-feed"]["last_recorded_event_at"]
+            == "2026-08-02T00:00:00Z"
+        )
 
     def test_replay_log_builds_fresh_model(self, tmp_path):
         log = EventLog(tmp_path / "events.jsonl")

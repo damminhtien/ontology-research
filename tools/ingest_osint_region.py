@@ -209,6 +209,8 @@ def main() -> int:
                     "identities_reused": 0,
                     "positions": 0,
                     "positions_deduplicated": 0,
+                    "classification_assertions": 0,
+                    "classification_assertions_deduplicated": 0,
                     "reviews": 0,
                     "skipped": 0,
                 }
@@ -223,12 +225,20 @@ def main() -> int:
                         source_rows = payload.get("ac") or []
                     counts["skipped"] += max(0, len(source_rows) - len(positions))
                     for position in positions:
-                        entity, assertion = ingest_position(pipeline, position)
-                        counts["entities"] += int(entity.is_new)
+                        position_result = ingest_position(pipeline, position)
+                        counts["entities"] += int(position_result.entity.is_new)
                         counts["entities_linked"] += 1
-                        counts["identities_reused"] += int(not entity.is_new)
-                        counts["positions"] += int(not assertion.replayed)
-                        counts["positions_deduplicated"] += int(assertion.replayed)
+                        counts["identities_reused"] += int(not position_result.entity.is_new)
+                        counts["positions"] += int(not position_result.location_assertion.replayed)
+                        counts["positions_deduplicated"] += int(
+                            position_result.location_assertion.replayed
+                        )
+                        counts["classification_assertions"] += sum(
+                            not item.replayed for item in position_result.classification_assertions
+                        )
+                        counts["classification_assertions_deduplicated"] += sum(
+                            item.replayed for item in position_result.classification_assertions
+                        )
 
                 page = run_connector_page(
                     connector,

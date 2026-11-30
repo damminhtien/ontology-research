@@ -1,0 +1,11 @@
+PREFIX identity: <https://damminhtien.github.io/ontology-research/ontology/middle/identity#>
+PREFIX ex: <urn:benchmark:vehicle:>
+
+SELECT ?reference ?text ?status ?source WHERE {
+  ?reference a identity:UnresolvedReference ;
+    identity:referenceText ?text ;
+    ex:resolutionStatus ?status ;
+    ex:recordSource ?source .
+  FILTER (?status = "unresolved")
+}
+ORDER BY ?reference

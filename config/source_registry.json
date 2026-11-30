@@ -119,6 +119,24 @@
       ]
     },
     {
+      "id": "openwaters-vessels-vn-scs",
+      "identifier": "https://ais.openwaters.io",
+      "record_schema": "Open Waters AIS v1 GeoJSON vessel position; schema 1",
+      "license": "Open Waters public API terms; retain the source attribution and field-level enrichment licenses",
+      "storage_policy": "Store bounded regional snapshots outside the repository with exact source records and retrieval times.",
+      "redistribution_policy": "Preserve Open Waters attribution; retain any field-level source and license details returned by vessel enrichment.",
+      "freshness_policy": "Use the source-reported seen timestamp for each position; snapshots may include stationary reports up to seven days old.",
+      "identifier_rules": "MMSI may be reused. Keep Open Waters vessel keys source-scoped, using MMSI plus IMO when present or an AIS-reported-name fingerprint otherwise; do not merge by name or across providers.",
+      "mapping_rules": "Map only kind=vessel points with a valid nine-digit MMSI, source timestamp and finite coordinates inside the Vietnam-SCS AOI. Preserve AIS-reported vessel name, flag, IMO and callsign on the point evidence. Per the Open Waters API contract, map properties.type only as an ITU ship/cargo type code in the declared AIS M.1371 scheme; do not infer a vessel model or design class.",
+      "data_quality_checks": [
+        "Require a GeoJSON point, a nine-digit MMSI, a valid timezone-aware seen timestamp and finite coordinates.",
+        "Skip aid-to-navigation, gear, base-station and non-vessel features.",
+        "Treat names and flags as source-reported identity, which can be missing, stale or incorrect.",
+        "Map a present properties.type only when it is an ITU ship/cargo code from 0 to 99; preserve other values as unscoped reported metadata.",
+        "Never infer a ship's owner or nationality from its MMSI alone."
+      ]
+    },
+    {
       "id": "gdelt-events",
       "identifier": "https://www.gdeltproject.org",
       "record_schema": "GDELT 2.0 Events tab-separated export, 61 columns; schema 1",

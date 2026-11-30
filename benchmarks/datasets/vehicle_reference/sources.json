@@ -1,0 +1,36 @@
+{
+  "retrieved": "2026-11-24",
+  "sources": {
+    "wikidata.json": {
+      "url": "https://www.wikidata.org/wiki/Special:EntityData/{qid}.json",
+      "version": "per-record revision",
+      "record_revisions": {
+        "Q18784360": 2480618600,
+        "Q25173": 2565084695,
+        "Q6475": 2570109437,
+        "Q67": 2560719646,
+        "Q767166": 2485626243,
+        "Q11573": 2571732324,
+        "Q174728": 2572533228
+      },
+      "license": "CC0-1.0",
+      "sha256": "961d21bf31ec1e8644d336bd320fe13b836eee24a2648323d11fe742c26c9e1c"
+    },
+    "ais.csv": {
+      "url": "https://www.itu.int/rec/R-REC-M.1371-6-202602-I/en",
+      "version": "M.1371-6 (02/2026)",
+      "locator": "Table 51, p. 113, rows 70 and 80",
+      "rights": "Two factual codes with project-written short labels",
+      "sha256": "4add82af8539931a2de1537cf884ee3a2c385c529dcf01a4ec20300c6e67d5ad"
+    },
+    "openflights.txt": {
+      "url": "https://github.com/jpatokal/openflights/blob/3b0e4d82e0f1c660c706c92bc00dec608a7d8eab/data/planes.dat",
+      "version": "3b0e4d82e0f1c660c706c92bc00dec608a7d8eab",
+      "locator": "line 15, column 3",
+      "license": "ODbL-1.0 / DBCL-1.0 (upstream notices)",
+      "rights": "One factual identifier from the third field; no copied labels or article text",
+      "upstream_notice": "OpenFlights says plane data derives from Wikipedia and may be subject to GFDL",
+      "sha256": "722fbf6e9b49c9998ee0e482eaa62809ec5c6fefb12d00a45d921e4ef820acf3"
+    }
+  }
+}

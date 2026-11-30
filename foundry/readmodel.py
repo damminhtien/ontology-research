@@ -15,6 +15,8 @@ Design contract (ADR-0004):
 from __future__ import annotations
 
 import pickle
+from bisect import bisect_right
+from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -43,6 +45,55 @@ def parse_instant(text: str) -> datetime:
 def format_instant(moment: datetime) -> str:
     """Format an aware datetime as xsd:dateTime with trailing Z for UTC."""
     return moment.isoformat().replace("+00:00", "Z")
+
+
+def parse_crs84_location(location_uri: str) -> tuple[float, float] | None:
+    """Return latitude/longitude from a source-position IRI, if it is valid."""
+    prefix = "urn:osint:crs84:"
+    if not location_uri.startswith(prefix):
+        return None
+    coordinates = location_uri.removeprefix(prefix).split(":")
+    if len(coordinates) != 2:
+        return None
+    try:
+        latitude, longitude = map(float, coordinates)
+    except ValueError:
+        return None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None
+    return latitude, longitude
+
+
+def _identity_reports(evidence: tuple[dict, ...]) -> tuple[dict[str, str], ...]:
+    """Extract source-reported target identity fields from position evidence."""
+    allowed = {
+        "reported_name",
+        "registration",
+        "operator",
+        "country",
+        "country_code",
+        "callsign",
+        "aircraft_type",
+        "ship_type",
+        "mmsi",
+        "imo",
+    }
+    reports: dict[tuple[tuple[str, str], ...], dict[str, str]] = {}
+    for item in evidence:
+        raw_identity = item.get("reported_identity")
+        if not isinstance(raw_identity, dict):
+            continue
+        report = {
+            key: value.strip()[:200]
+            for key, value in raw_identity.items()
+            if key in allowed and isinstance(value, str) and value.strip()
+        }
+        source_id = item.get("source_id")
+        if isinstance(source_id, str) and source_id.strip():
+            report["source_id"] = source_id.strip()[:200]
+        if report:
+            reports[tuple(sorted(report.items()))] = report
+    return tuple(reports[key] for key in sorted(reports))
 
 
 @dataclass(frozen=True)
@@ -135,16 +186,24 @@ class ReadModelStore(Protocol):
         """Check whether an event was already processed."""
         ...
 
-    def mark_applied(self, event_id: str, sequence: int | None) -> None:
+    def mark_applied(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record a projected event and advance the checkpoint."""
         ...
 
-    def mark_skipped(self, event_id: str, sequence: int | None) -> None:
+    def mark_skipped(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record an unsupported event as processed."""
         ...
 
     def touch(self, event_time: datetime) -> None:
         """Advance projection freshness metadata."""
+        ...
+
+    def touch_source(self, source_id: str, event_time: datetime) -> None:
+        """Record the newest event time attributed to one source."""
         ...
 
     def upsert_entity(
@@ -197,6 +256,14 @@ class ReadModelStore(Protocol):
         """Look up one canonical entity."""
         ...
 
+    def get_entities(self, entity_ids: Iterable[str]) -> dict[str, EntityView]:
+        """Look up a bounded set of canonical entities."""
+        ...
+
+    def merged_into_many(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return direct merge targets for a bounded set of ids."""
+        ...
+
     def query_timeout(self, timeout_ms: int) -> AbstractContextManager[object]:
         """Apply a backend query timeout for one service operation."""
         ...
@@ -231,6 +298,7 @@ class ReadModelStore(Protocol):
         subject_id: str,
         *,
         include_superseded: bool,
+        predicate_iri: str | None,
         limit: int,
         offset: int,
         sort_by: str,
@@ -301,8 +369,18 @@ class ReadModelStore(Protocol):
         """List tracks assigned to one entity."""
         ...
 
+    def geospatial_positions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> QueryPage[dict]:
+        """Page each entity's latest source-backed coordinate observation."""
+        ...
+
     def stats(self, now: datetime | None = None) -> dict:
-        """Return operational counts and projection lag."""
+        """Return operational counts, apply latency, and source freshness."""
         ...
 
 
@@ -330,6 +408,7 @@ class ReadModel:
         self._processed_event_ids: set[str] = set()
         self._checkpoint_sequence: int | None = None
         self._last_event_time: datetime | None = None
+        self._source_last_event_time: dict[str, datetime] = {}
 
     # -- write surface (called by the projector only) -----------------------
 
@@ -538,8 +617,11 @@ class ReadModel:
         """True when this exact event was already folded into the model."""
         return event_id in self._processed_event_ids
 
-    def mark_applied(self, event_id: str, sequence: int | None) -> None:
+    def mark_applied(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record one applied event and advance the checkpoint watermark."""
+        del event_time  # in-memory replay has no durable apply timestamp
         self._applied_event_ids.add(event_id)
         self._processed_event_ids.add(event_id)
         if sequence is not None and (
@@ -547,8 +629,11 @@ class ReadModel:
         ):
             self._checkpoint_sequence = sequence
 
-    def mark_skipped(self, event_id: str, sequence: int | None) -> None:
+    def mark_skipped(
+        self, event_id: str, sequence: int | None, event_time: datetime | None = None
+    ) -> None:
         """Record an unknown event as processed so future replay can resume."""
+        del event_time
         self._processed_event_ids.add(event_id)
         if sequence is not None and (
             self._checkpoint_sequence is None or sequence > self._checkpoint_sequence
@@ -566,9 +651,17 @@ class ReadModel:
         return len(self._applied_event_ids)
 
     def touch(self, event_time: datetime) -> None:
-        """Track the newest event time seen for lag calculation."""
+        """Track the newest event time folded into the projection."""
         if self._last_event_time is None or event_time > self._last_event_time:
             self._last_event_time = event_time
+
+    def touch_source(self, source_id: str, event_time: datetime) -> None:
+        """Track the newest projected event attributed to a source."""
+        source_times = getattr(self, "_source_last_event_time", None)
+        if source_times is None:
+            source_times = self._source_last_event_time = {}
+        if source_id not in source_times or source_times[source_id] < event_time:
+            source_times[source_id] = event_time
 
     def transaction(self) -> AbstractContextManager[object]:
         """Provide interface parity; in-memory writes are not transactional."""
@@ -594,9 +687,25 @@ class ReadModel:
             last_event_time=record.last_event_time,
         )
 
+    def get_entities(self, entity_ids: Iterable[str]) -> dict[str, EntityView]:
+        """Look up several live entities in memory."""
+        return {
+            entity_id: view
+            for entity_id in set(entity_ids)
+            if (view := self.get_entity(entity_id)) is not None
+        }
+
     def merged_into(self, entity_id: str) -> str | None:
         """Survivor id when ``entity_id`` was merged away, else ``None``."""
         return self._merged_into.get(entity_id)
+
+    def merged_into_many(self, entity_ids: Iterable[str]) -> dict[str, str]:
+        """Return direct merge targets for several ids."""
+        return {
+            entity_id: self._merged_into[entity_id]
+            for entity_id in set(entity_ids)
+            if entity_id in self._merged_into
+        }
 
     def find_by_name(self, name: str) -> list[EntityView]:
         """Exact-name lookup (case-insensitive) - used by the demo query API."""
@@ -702,15 +811,12 @@ class ReadModel:
         }
 
     def stats(self, now: datetime | None = None) -> dict:
-        """Health numbers for monitoring: counts and projection lag in seconds."""
+        """Return projection counts, apply latency, and source freshness."""
         from foundry.events import utc_now_iso
 
         current = now or parse_instant(utc_now_iso())
-        lag_seconds = (
-            (current - self._last_event_time).total_seconds()
-            if self._last_event_time is not None
-            else None
-        )
+        last_event_time = getattr(self, "_last_event_time", None)
+        source_times = getattr(self, "_source_last_event_time", {})
         current_facts = [
             resolution.fact
             for entity_id in self._location_history
@@ -726,12 +832,21 @@ class ReadModel:
             "tracks": len(self._tracks),
             "pending_observations": self.pending_count,
             "pending_assertions": self.pending_count,
-            "last_event_time": (
-                self._last_event_time.strftime("%Y-%m-%dT%H:%M:%SZ")
-                if self._last_event_time
-                else None
+            "last_projected_event_time": (
+                format_instant(last_event_time.astimezone(UTC)) if last_event_time else None
             ),
-            "lag_seconds": lag_seconds,
+            "last_apply_event_sequence": None,
+            "last_apply_event_recorded_at": None,
+            "last_applied_at": None,
+            "last_apply_latency_seconds": None,
+            "source_freshness": [
+                {
+                    "source_id": source_id,
+                    "last_recorded_event_at": format_instant(event_time.astimezone(UTC)),
+                    "age_seconds": max(0.0, (current - event_time).total_seconds()),
+                }
+                for source_id, event_time in sorted(source_times.items())
+            ],
         }
 
     # -- track store (tracking vertical, Phase 4) ------------------------------
@@ -772,6 +887,118 @@ class ReadModel:
         tracks.sort(key=lambda track: track["track_id"])
         total = len(tracks)
         items = tuple(tracks[offset : offset + limit])
+        return QueryPage(
+            items=items,
+            total=total,
+            limit=limit,
+            offset=offset,
+            has_more=offset + len(items) < total,
+        )
+
+    def geospatial_positions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> QueryPage[dict]:
+        """Return latest source-backed coordinates without implying they are live.
+
+        Expired observations remain visible with their source timestamp. Conflicting
+        coordinates at the same latest observation time remain separate records.
+        """
+        locations_by_entity: dict[str, dict[str, dict]] = {}
+        now = datetime.now(UTC)
+
+        for entity_id, history in self._location_history.items():
+            entity = self.get_entity(entity_id)
+            if entity is None:
+                continue
+            index = bisect_right(history, now, key=lambda item: item.valid_from) - 1
+            while index >= 0:
+                observed_at = history[index].valid_from
+                same_time_start = index
+                while (
+                    same_time_start > 0 and history[same_time_start - 1].valid_from == observed_at
+                ):
+                    same_time_start -= 1
+                valid_entries = []
+                for entry in history[same_time_start : index + 1]:
+                    assertion = self._assertions.get(entry.assertion_id)
+                    coordinates = parse_crs84_location(entry.location_uri)
+                    if (
+                        assertion is not None
+                        and assertion.status == "asserted"
+                        and assertion.subject_status == "resolved"
+                        and entry.source_ids
+                        and coordinates is not None
+                    ):
+                        valid_entries.append((entry, assertion, coordinates))
+                if valid_entries:
+                    entity_locations: dict[str, dict] = {}
+                    for entry, assertion, coordinates in valid_entries:
+                        location = entity_locations.setdefault(
+                            entry.location_uri,
+                            {
+                                "entity_id": entity_id,
+                                "name": entity.name,
+                                "entity_type": entity.entity_type,
+                                "location_uri": entry.location_uri,
+                                "latitude": coordinates[0],
+                                "longitude": coordinates[1],
+                                "observed_at": format_instant(observed_at),
+                                "recorded_at": assertion.recorded_at,
+                                "source_ids": set(),
+                                "assertion_ids": set(),
+                                "identity_reports": {},
+                            },
+                        )
+                        location["source_ids"].update(assertion.source_ids)
+                        location["assertion_ids"].add(entry.assertion_id)
+                        for report in _identity_reports(assertion.evidence):
+                            location["identity_reports"][tuple(sorted(report.items()))] = report
+                    locations_by_entity[entity_id] = entity_locations
+                    break
+                index = same_time_start - 1
+
+        positions = []
+        for locations in locations_by_entity.values():
+            conflict = len(locations) > 1
+            for location in locations.values():
+                positions.append(
+                    {
+                        **location,
+                        "source_ids": sorted(location["source_ids"]),
+                        "assertion_ids": sorted(location["assertion_ids"]),
+                        "identity_reports": [
+                            location["identity_reports"][key]
+                            for key in sorted(location["identity_reports"])
+                        ],
+                        "location_conflict": conflict,
+                    }
+                )
+        positions.sort(
+            key=lambda item: (
+                parse_instant(item["observed_at"]),
+                item["entity_id"],
+                item["location_uri"],
+            ),
+            reverse=True,
+        )
+        if bbox is not None:
+            west, south, east, north = bbox
+            positions = [
+                item
+                for item in positions
+                if south <= item["latitude"] <= north
+                and (
+                    west <= item["longitude"] <= east
+                    if west <= east
+                    else item["longitude"] >= west or item["longitude"] <= east
+                )
+            ]
+        total = len(positions)
+        items = tuple(positions[offset : offset + limit])
         return QueryPage(
             items=items,
             total=total,
@@ -953,6 +1180,7 @@ class ReadModel:
         subject_id: str,
         *,
         include_superseded: bool = True,
+        predicate_iri: str | None = None,
         limit: int,
         offset: int,
         sort_by: str = "recorded_at",
@@ -960,11 +1188,17 @@ class ReadModel:
     ) -> QueryPage[dict]:
         """Page all assertions currently assigned to the entity, including history."""
         canonical_subject = self._canonical_id(subject_id)
+        wanted = (
+            require_absolute_iri(predicate_iri, "predicate_iri")
+            if predicate_iri is not None
+            else None
+        )
         matches = [
             item
             for assertion_id, record in self._assertions.items()
             if record.subject_id == canonical_subject
             and (include_superseded or record.status == "asserted")
+            and (wanted is None or record.predicate_iri == wanted)
             if (item := self.get_assertion(assertion_id)) is not None
         ]
         matches.sort(

@@ -99,11 +99,16 @@ là current location.
 
 Mở tab **Projection** tại <http://127.0.0.1:8787/#/projection>:
 
-- Cards: Entities / With location / Distinct locations / Projection lag
+- Cards: Entities / With location / Distinct locations / Projection backlog / Apply latency
+- Per-source table: newest recorded event and its age
 - Biểu đồ cột p95 latency vs SLO (D3)
 - Bảng p50/p95/p99 đầy đủ
 
-Card **Projection** trên Dashboard hiển thị projection lag so với SLO 5s.
+Backlog là chênh lệch giữa sequence cuối event log và checkpoint của projection.
+Apply latency đo thời gian từ lúc event vào log đến lúc projector ghi nhận event
+đã áp dụng; SLO 5 giây chỉ áp dụng cho phép đo này. Freshness hiển thị riêng theo
+source, tính từ timestamp ghi nhận của event gần nhất mang source đó mà projector
+đã xử lý.
 
 ## Bài tập
 

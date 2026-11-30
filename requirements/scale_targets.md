@@ -105,8 +105,25 @@ sau thay đổi. Đây là timing ở ranh giới adapter, không phải SQL CPU
 L2 chưa được chạy lại với code COPY mới. L3/L4 chưa chạy; cần tiếp tục tối ưu
 và đo L2 hiện tại trước khi thử quy mô lớn hơn. Chưa đủ bằng chứng để gọi bất
 kỳ level nào là production-qualified.
+
+### L1 retest sau các tối ưu hot path — 2026-11-26
+
+Trên cùng Apple M2 Max / 12 logical CPUs / 64 GiB, Python 3.13.16 và
+PostgreSQL 18.7, L1 chiếu 1.1M event trong 72.85 giây, đạt 15,101
+events/s. Nửa đầu đạt 15,459 events/s; nửa sau đạt 15,086 (-2.41%). Lượt này
+vượt projection minimum 10,000 events/s 51.0% và nhanh hơn 58.0% so với L1
+sau COPY ngày 19/11. Event ledger, read model và checkpoint nhất quán qua
+1,100,100 event sau tail append. P95 cao nhất là 46.82 ms cho traversal ở
+concurrency 32; tất cả query p95 đều nằm dưới target. Database dùng 1.654 GB,
+event log 1.296 GB, Python peak RSS 282.7 MB (không gồm PostgreSQL server).
+Generation cộng projection, queries, index/recovery checks hoàn tất trong
+183 giây. Đây là workload synthetic; L2 post-COPY, L3/L4 và production traffic
+chưa được đo.
+
+Báo cáo đầy đủ và event log nằm ngoài Git tại
+`/Users/macbook/Data/ontology-research/evaluations/osint-scale-ladder-v1/20261126T051555Z-c0f2ac90/l1/scale-report.json`.
 Chi tiết và giới hạn đo nằm trong
-[`docs/evaluations/osint-scale-ladder.md`](../docs/evaluations/osint-scale-ladder.md);
+[báo cáo OSINT scale ladder](https://damminhtien.github.io/ontology-research/evaluations/osint-scale-ladder/);
 JSON, event log và profile được lưu ngoài Git trong `/Users/macbook/Data`.
 
 ## Quy tắc kiến trúc liên quan scale

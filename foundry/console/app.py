@@ -26,18 +26,22 @@ for _path in (REPO_ROOT / "tools", REPO_ROOT):
         sys.path.insert(0, _path.as_posix())
 
 from fastapi import FastAPI, Request  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from foundry.console.api import (  # noqa: E402
     admin,
+    catalog,
     crawler,
+    geoserver,
     impact,
     intelligence,
     monitor,
     ontology,
     overview,
+    platform,
     projection,
+    reference,
     registry,
     semantic,
 )
@@ -46,6 +50,7 @@ from foundry.query_service import QueryTimeoutError  # noqa: E402
 from foundry.semantic_query import IntentSelector, default_intent_selector  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+FRONTEND_INDEX = STATIC_DIR / "dist" / "index.html"
 
 
 def create_app(*, semantic_intent_selector: IntentSelector | None = None) -> FastAPI:
@@ -87,17 +92,27 @@ def create_app(*, semantic_intent_selector: IntentSelector | None = None) -> Fas
         semantic.router,
         impact.router,
         projection.router,
+        reference.router,
         monitor.router,
         crawler.router,
+        geoserver.router,
         intelligence.router,
+        platform.router,
+        catalog.router,
         admin.router,
     ):
         application.include_router(router, prefix="/api")
 
     @application.get("/", include_in_schema=False)
-    def index() -> FileResponse:
+    def index() -> Response:
         """Serve the single-page app shell."""
-        return FileResponse(STATIC_DIR / "index.html")
+        if FRONTEND_INDEX.is_file():
+            return FileResponse(FRONTEND_INDEX)
+        return HTMLResponse(
+            "<!doctype html><title>Ontology Console</title>"
+            "<h1>Ontology Console frontend is not built</h1>"
+            "<p>Run <code>make console-frontend-check</code> and restart the console.</p>"
+        )
 
     application.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return application

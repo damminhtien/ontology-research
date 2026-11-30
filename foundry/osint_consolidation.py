@@ -38,6 +38,10 @@ from foundry.source_adapters import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+VEHICLE_REPORTED_CLASSIFICATION_CODE = (
+    "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#"
+    "reportedClassificationCode"
+)
 AIRCRAFT_SOURCE_IDS = frozenset({"opensky", "adsb-lol", "adsb-fi"})
 LEGACY_NAMESPACE_BY_AIRCRAFT_SOURCE = {
     "opensky": "opensky-icao24",
@@ -51,6 +55,7 @@ SUPPORTED_EVENT_TYPES = frozenset(
         EVENT_TYPE_ASSERTION_MADE,
         EVENT_TYPE_DOCUMENT_REGISTERED,
         "ResolutionReviewQueued",
+        "ResolutionReviewResolved",
     }
 )
 
@@ -94,16 +99,28 @@ class ConsolidationResult:
         }
 
 
-def ingest_position(
-    pipeline: IngestionPipeline, position: PositionRecord
-) -> tuple[IngestResult, IngestResult]:
-    """Resolve one ADS-B position and append it against its canonical entity."""
+@dataclass(frozen=True)
+class PositionIngestResult:
+    """Receipts for one vehicle position and its optional type assertions."""
+
+    entity: IngestResult
+    location_assertion: IngestResult
+    classification_assertions: tuple[IngestResult, ...] = ()
+
+    def __iter__(self) -> Iterator[IngestResult]:
+        """Retain two-value unpacking for existing position ingestion callers."""
+        yield self.entity
+        yield self.location_assertion
+
+
+def ingest_position(pipeline: IngestionPipeline, position: PositionRecord) -> PositionIngestResult:
+    """Resolve one source position and append it against its canonical entity."""
     entity = pipeline.ingest_entity(
         name=position.entity_name,
         entity_type="Platform",
         source_id=position.source_id,
         record_id=position.source_record_id,
-        external_source=ICAO24_NAMESPACE,
+        external_source=position.external_namespace,
         external_id=position.external_id,
         content_hash=position.identity_content_hash,
     )
@@ -112,6 +129,10 @@ def ingest_position(
             f"{position.source_id} entity {position.source_record_id} was not resolved: "
             f"{entity.reason}"
         )
+    reported_identity = _reported_identity(position.measurements)
+    evidence = {"source_id": position.source_id, "locator": position.locator}
+    if reported_identity:
+        evidence["reported_identity"] = reported_identity
     assertion = pipeline.ingest_assertion(
         subject_id=entity.canonical_id,
         predicate_iri=CORE_LOCATED_AT,
@@ -120,7 +141,7 @@ def ingest_position(
         valid_from=position.observed_at,
         valid_until=position.valid_until,
         source_ids=[position.source_id],
-        evidence=[{"source_id": position.source_id, "locator": position.locator}],
+        evidence=[evidence],
         evidence_quality="unknown",
         idempotency_key=(f"osint-position:{position.source_id}:{position.position_record_id}"),
     )
@@ -129,7 +150,70 @@ def ingest_position(
             f"{position.source_id} position {position.position_record_id} rejected: "
             f"{assertion.reason}"
         )
-    return entity, assertion
+
+    classification_assertions = []
+    for signal in position.reported_classifications:
+        classification = pipeline.ingest_assertion(
+            subject_id=entity.canonical_id,
+            predicate_iri=VEHICLE_REPORTED_CLASSIFICATION_CODE,
+            object_kind="literal",
+            object_value=signal.code,
+            valid_from=position.observed_at,
+            valid_until=position.valid_until,
+            source_ids=[position.source_id],
+            evidence=[
+                {
+                    "source_id": position.source_id,
+                    "locator": position.locator,
+                    "reported_classifications": [
+                        {
+                            "field": signal.field,
+                            "scheme_id": signal.scheme_id,
+                            "code": signal.code,
+                        }
+                    ],
+                }
+            ],
+            evidence_quality="unknown",
+            idempotency_key=(
+                f"osint-classification:{position.source_id}:{position.position_record_id}:"
+                f"{signal.field}:{signal.scheme_id}:{signal.code}"
+            ),
+        )
+        if not classification.accepted:
+            raise SourceAdapterError(
+                f"{position.source_id} classification {signal.field}={signal.code!r} rejected: "
+                f"{classification.reason}"
+            )
+        classification_assertions.append(classification)
+    return PositionIngestResult(entity, assertion, tuple(classification_assertions))
+
+
+def _reported_identity(measurements: tuple[dict[str, object], ...]) -> dict[str, str]:
+    """Keep source-reported names and country fields with their location evidence."""
+    field_names = {
+        "reported_name": "reported_name",
+        "registration": "registration",
+        "operator": "operator",
+        "origin_country": "country",
+        "country": "country",
+        "country_code": "country_code",
+        "callsign": "callsign",
+        "aircraft_type": "aircraft_type",
+        "ship_type": "ship_type",
+        "mmsi": "mmsi",
+        "imo": "imo",
+    }
+    identity: dict[str, str] = {}
+    for measurement in measurements:
+        name = measurement.get("name")
+        value = measurement.get("value")
+        field = field_names.get(name) if isinstance(name, str) else None
+        if field and isinstance(value, (str, int)) and not isinstance(value, bool):
+            normalized = str(value).strip()
+            if normalized:
+                identity[field] = normalized[:200]
+    return identity
 
 
 def consolidate_crawl_data(
@@ -201,12 +285,21 @@ def consolidate_crawl_data(
                 mapper = _aircraft_mapper(source_id)
                 for position in mapper.map(raw):
                     counters["mapped_positions"] += 1
-                    entity, assertion = ingest_position(pipeline, position)
+                    position_result = ingest_position(pipeline, position)
+                    entity = position_result.entity
                     counters["entity_records_linked"] += 1
                     counters["entities_created"] += int(entity.is_new)
                     counters["identities_reused"] += int(not entity.is_new)
-                    counters["assertions_written"] += int(not assertion.replayed)
-                    counters["deduplicated_records"] += int(assertion.replayed)
+                    all_assertions = (
+                        position_result.location_assertion,
+                        *position_result.classification_assertions,
+                    )
+                    counters["assertions_written"] += sum(
+                        not item.replayed for item in all_assertions
+                    )
+                    counters["deduplicated_records"] += sum(
+                        item.replayed for item in all_assertions
+                    )
                     mapped_positions += 1
 
     event_counts: Counter[str] = Counter()

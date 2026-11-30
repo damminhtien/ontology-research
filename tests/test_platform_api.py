@@ -1,0 +1,135 @@
+"""Tests for the 10 Semantic Data Management Platform endpoints."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from foundry.console.api import admin
+from foundry.console.app import app
+from foundry.events import EventLog, make_event
+
+
+@pytest.fixture()
+def platform_client(tmp_path, monkeypatch):
+    log_path = tmp_path / "production.jsonl"
+    log = EventLog(log_path)
+    e1 = "urn:world:entity:" + "a" * 32
+    e2 = "urn:world:entity:" + "b" * 32
+    log.extend(
+        [
+            make_event(
+                "EntityCreated",
+                {"entity_id": e1, "entity_type": "Platform", "name": "Vessel Alpha"},
+            ),
+            make_event(
+                "EntityCreated",
+                {"entity_id": e2, "entity_type": "Platform", "name": "Vessel Alpha"},
+            ),
+        ]
+    )
+    monkeypatch.setenv("FOUNDRY_ADMIN_LOG", log_path.as_posix())
+    monkeypatch.setenv("FOUNDRY_CONSOLE_TOKEN", "secret-token")
+    monkeypatch.setattr(admin, "DEFAULT_LOG", log_path)
+    return TestClient(app), e1, e2
+
+
+def _auth():
+    return {"Authorization": "Bearer secret-token"}
+
+
+def test_catalog_and_quality(platform_client):
+    c, _e1, _e2 = platform_client
+    cat = c.get("/api/platform/catalog")
+    assert cat.status_code == 200
+    assert len(cat.json()["datasets"]) == 3
+
+    qual = c.get("/api/platform/quality")
+    assert qual.status_code == 200
+    assert len(qual.json()["metrics"]) == 6
+
+
+def test_graph_explore_and_lineage(platform_client):
+    c, e1, _e2 = platform_client
+    g = c.get("/api/platform/graph/explore")
+    assert g.status_code == 200
+    assert "nodes" in g.json() and "links" in g.json()
+
+    lin = c.get(f"/api/platform/lineage/{e1}")
+    assert lin.status_code == 200
+    assert lin.json()["entity_id"] == e1
+
+
+def test_ontology_studio_draft_validation(platform_client):
+    c, _e1, _e2 = platform_client
+    res = c.get("/api/platform/studio/schema")
+    assert res.status_code == 200
+    assert len(res.json()["modules"]) >= 1
+
+    valid = c.post(
+        "/api/platform/studio/validate-draft",
+        json={
+            "turtle": (
+                "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+                "@prefix ex: <http://example.org/> .\n"
+                "ex:TestClass a owl:Class .\n"
+            ),
+            "validate_shacl": False,
+        },
+    )
+    assert valid.status_code == 200
+    assert valid.json()["syntax_valid"] is True
+
+
+def test_resolution_compare_and_curation(platform_client):
+    c, e1, e2 = platform_client
+    cmp_res = c.get(
+        f"/api/platform/resolution/compare?left={e1}&right={e2}",
+        headers=_auth(),
+    )
+    assert cmp_res.status_code == 200
+    assert cmp_res.json()["matching_evidence"]["same_entity_type"] is True
+
+    cur = c.post(
+        "/api/platform/curation/assert",
+        headers=_auth(),
+        json={
+            "entity_name": "Curated Asset 01",
+            "entity_type": "Platform",
+            "predicate": "core:relatedTo",
+            "object_value": "Cam Ranh",
+            "source_id": "unit-test",
+        },
+    )
+    assert cur.status_code == 200
+    assert cur.json()["status"] == "curated"
+    assert cur.json()["entity_id"].startswith("urn:world:entity:")
+    recorded = list(EventLog(admin.DEFAULT_LOG).iter_all())
+    assert recorded[-1].event_type == "EntityCreated"
+    assert recorded[-1].payload["name"] == "Curated Asset 01"
+
+
+def test_mapping_query_and_temporal(platform_client):
+    c, _e1, _e2 = platform_client
+    tpl = c.get("/api/platform/mapping/templates")
+    assert tpl.status_code == 200
+    assert len(tpl.json()["templates"]) >= 2
+
+    dry = c.post(
+        "/api/platform/mapping/dry-run",
+        json={
+            "target_class": "maritime:Vessel",
+            "mappings": [{"source": "name", "property": "core:name"}],
+            "sample_rows": [{"name": "CSB 8001"}],
+        },
+    )
+    assert dry.status_code == 200
+    assert dry.json()["valid"] is True
+
+    qb = c.post("/api/platform/query/execute", json={"name_contains": "Vessel", "limit": 10})
+    assert qb.status_code == 200
+    assert "sparql_preview" in qb.json()
+
+    tmp = c.get("/api/platform/temporal/as-of")
+    assert tmp.status_code == 200
+    assert "items" in tmp.json()

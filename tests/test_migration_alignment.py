@@ -136,6 +136,57 @@ class TestScanDataImpact:
         assert result["items_scanned"] == 1
         assert result["matched_items"] == 1
 
+    def test_scans_registered_parquet_from_manifest_journal(self, tmp_path):
+        term = "https://example.org/ontology#locatedAt"
+        lake_root = tmp_path / "lake"
+        registered = lake_root / "event_date=2026-11-12" / "registered.parquet"
+        orphan = lake_root / "event_date=2026-11-12" / "orphan.parquet"
+        registered.parent.mkdir(parents=True)
+        for parquet in (registered, orphan):
+            pq.write_table(
+                pa.table(
+                    {
+                        "event_type": ["AssertionMade"],
+                        "payload_json": [json.dumps({"predicate_iri": term})],
+                    }
+                ),
+                parquet,
+            )
+        (lake_root / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "lake_version": 2,
+                    "manifest_format": 2,
+                    "journal_file": "manifest.jsonl",
+                    "files": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (lake_root / "manifest.jsonl").write_text(
+            json.dumps(
+                {
+                    "op": "add",
+                    "file": {
+                        "path": "event_date=2026-11-12/registered.parquet",
+                        "rows": 1,
+                        "bytes": registered.stat().st_size,
+                        "min_occurred_at": "2026-11-12T00:00:00Z",
+                        "max_occurred_at": "2026-11-12T00:00:00Z",
+                        "written_at": "2026-11-12T00:00:00Z",
+                    },
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        result = mgmt.scan_data_impact([term], [lake_root])
+
+        assert result["files_scanned"] == 1
+        assert result["items_scanned"] == 1
+        assert result["matched_items"] == 1
+
     def test_rejects_missing_parquet_file_registered_by_lake_manifest(self, tmp_path):
         lake_root = tmp_path / "lake"
         lake_root.mkdir()

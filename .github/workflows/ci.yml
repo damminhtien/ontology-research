@@ -37,6 +37,15 @@ jobs:
           python-version: "3.14"
           cache: pip
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: foundry/console/frontend/package-lock.json
+
+      - name: Install console frontend dependencies
+        run: npm ci --prefix foundry/console/frontend
+
       - name: Install dependencies (developer path)
         run: make setup
 

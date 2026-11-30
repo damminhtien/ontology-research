@@ -153,28 +153,12 @@ def register_document(
 
 
 def _find_assertion_event(log: EventLog, assertion_id: str) -> SemanticEvent | None:
-    for event in log.read_all():
-        if (
-            event.event_type == EVENT_TYPE_ASSERTION_MADE
-            and event.payload.get("assertion_id") == assertion_id
-        ):
-            return event
-    return None
+    return log.assertion_event_by_id(assertion_id)
 
 
 def is_superseded(log: EventLog, assertion_id: str) -> bool:
     """Return whether retraction or replacement has ended this assertion."""
-    return any(
-        (
-            event.event_type == EVENT_TYPE_ASSERTION_SUPERSEDED
-            and event.payload.get("assertion_id") == assertion_id
-        )
-        or (
-            event.event_type == EVENT_TYPE_ASSERTION_MADE
-            and event.payload.get("supersedes") == assertion_id
-        )
-        for event in log.read_all()
-    )
+    return log.is_assertion_superseded(assertion_id)
 
 
 def build_assertion(

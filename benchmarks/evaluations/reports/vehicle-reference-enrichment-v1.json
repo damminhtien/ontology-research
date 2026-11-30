@@ -1,0 +1,98 @@
+{
+  "created_at_utc": "2026-11-24T15:04:20.923061+00:00",
+  "git_revision": "a33a08610b777c87a30d6a39eb37ecabe04816ae",
+  "benchmark_script_sha256": "73ae0d29f39fb95d687fa5f5bdae270bfb144fbe9adf973d1c67d78664993154",
+  "boundary": "vehicle_reference_enrichment + PostgresVehicleReferenceReadModel",
+  "latency_includes": [
+    "PostgreSQL connections and queries",
+    "Python enrichment"
+  ],
+  "latency_excludes": [
+    "TCP transport",
+    "concurrent request load"
+  ],
+  "input": {
+    "source_id": "urn:source:openwaters-vessels-vn-scs",
+    "archive_files": [
+      {
+        "path": "openwaters-vn-scs-20261118-01/records/openwaters-vessels-vn-scs.jsonl",
+        "sha256": "6b2c9523b9151b4f6d782dda837e324a6fabcbf827b118594c55f0199f95c0e3"
+      },
+      {
+        "path": "openwaters-vn-scs-20261118-02/records/openwaters-vessels-vn-scs.jsonl",
+        "sha256": "1623b79031ba1c3f82aa098fd8adb1e8a681b6d90d4d5a1688b43dbf75c0c959"
+      },
+      {
+        "path": "openwaters-vn-scs-20261118-03/records/openwaters-vessels-vn-scs.jsonl",
+        "sha256": "965eacd75f67094ac8ff561f5d9ad4fa03cb7c8c4a297daa783fc344f04cfd9d"
+      }
+    ],
+    "raw_jsonl_rows": 18707,
+    "invalid_json_rows": 0,
+    "unique_mapped_positions": 9010,
+    "duplicate_mapped_rows": 9192,
+    "conflicting_position_ids": 0,
+    "positions_with_typed_ais_code": 8283,
+    "distinct_typed_ais_codes": 79
+  },
+  "reference_projection": {
+    "postgresql_version": "18.7 (Homebrew)",
+    "snapshots": [
+      {
+        "source_id": "urn:source:itu-r-m1371",
+        "snapshot_id": "snap-20261124T072658Z-1e43a21f",
+        "source_version": "ITU-R M.1371-6 (02/2026)",
+        "content_sha256": "f425d377203115ec1fe4887953f86683cc59736bc6c594b1add03071ba4826c9"
+      },
+      {
+        "source_id": "urn:source:vehicle-reference-resolution",
+        "snapshot_id": "snap-20261124T132224Z-0fdaaeea",
+        "source_version": "vehicle-reference-crosswalk-v3",
+        "content_sha256": "8c75783df9cdcf11f56cfd5af00ddb04198e052b50d9e10a8e8719717dc92c7b"
+      },
+      {
+        "source_id": "urn:source:wikidata",
+        "snapshot_id": "snap-20261124T132032Z-542d6c82",
+        "source_version": "wikidata-sparql-live",
+        "content_sha256": "7f51780f7026e4dcbb20e5bd302f4ee8bc85e3f3c8f9b3406b7b1d1afda3f571"
+      }
+    ]
+  },
+  "probe": {
+    "scheme_id": "urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02",
+    "code": "01",
+    "concept_id": "urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02#01",
+    "status": "resolved",
+    "concept_count": 1,
+    "model_candidate_count": 1,
+    "assigned_model": false
+  },
+  "measurements": {
+    "postgres_enrichment": {
+      "warmups": 10,
+      "runs": 101,
+      "p50_ms": 8.888,
+      "p95_ms": 9.37
+    },
+    "api_route_test_client": {
+      "boundary": "FastAPI vehicle-reference route via in-process TestClient",
+      "reference_adapter": "PostgresVehicleReferenceReadModel",
+      "entity_read_model": "temporary event log and in-memory projection",
+      "tcp_or_concurrent_load_measured": false,
+      "http_status": 200,
+      "source_provenance_returned": true,
+      "model_assigned": false,
+      "warmups": 10,
+      "runs": 101,
+      "p50_ms": 11.481,
+      "p95_ms": 14.35
+    }
+  },
+  "side_effects": {
+    "postgresql_write": false,
+    "production_event_log_write": false,
+    "lake_write": false,
+    "temporary_event_log": true
+  },
+  "python_version": "3.13.16"
+}

@@ -8,4 +8,5 @@ httpx2>=2.12
 scrapling==0.5.1
 pyarrow>=25.0
 duckdb>=1.4
-psycopg[binary]>=3.2,<4
+psycopg[binary,pool]>=3.2,<4
+pyoxigraph==0.5.13

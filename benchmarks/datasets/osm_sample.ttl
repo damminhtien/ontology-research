@@ -1,0 +1,37 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix osm: <https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<https://www.openstreetmap.org/node/123> a osm:Feature, osm:Node ;
+    osm:osmId "123"^^xsd:positiveInteger ;
+    osm:osmVersion "2"^^xsd:positiveInteger ;
+    osm:osmTimestamp "2026-11-20T00:00:00Z"^^xsd:dateTime ;
+    osm:tagsJson "{\"amenity\":\"harbour\",\"name\":\"Example Port\"}"^^rdf:JSON ;
+    osm:derivedFrom <urn:osm:source:sample> ;
+    osm:geometry <urn:osm:geometry:node:123> .
+
+<urn:osm:source:sample> a core:Source ;
+    core:name "OSM Sample Source" .
+
+<urn:osm:geometry:node:123> a geo:Geometry ;
+    geo:asWKT "POINT(105.85 21.02)"^^geo:wktLiteral ;
+    dcterms:source <urn:osm:source:sample> .
+
+<https://www.openstreetmap.org/way/456> a osm:Feature, osm:Way ;
+    osm:osmId "456"^^xsd:positiveInteger ;
+    osm:osmVersion "1"^^xsd:positiveInteger ;
+    osm:osmTimestamp "2026-11-20T00:00:02Z"^^xsd:dateTime ;
+    osm:tagsJson "{}"^^rdf:JSON ;
+    osm:nodeRefsJson "[123,124,123]"^^rdf:JSON ;
+    osm:derivedFrom <urn:osm:source:sample> .
+
+<https://www.openstreetmap.org/relation/789> a osm:Feature, osm:Relation ;
+    osm:osmId "789"^^xsd:positiveInteger ;
+    osm:osmVersion "3"^^xsd:positiveInteger ;
+    osm:osmTimestamp "2026-11-20T00:00:03Z"^^xsd:dateTime ;
+    osm:tagsJson "{\"type\":\"route\"}"^^rdf:JSON ;
+    osm:membersJson "[{\"type\":\"W\",\"ref\":456,\"role\":\"route\"}]"^^rdf:JSON ;
+    osm:derivedFrom <urn:osm:source:sample> .

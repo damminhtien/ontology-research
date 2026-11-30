@@ -28,5 +28,6 @@ chạy semantic complexity trực tiếp trên canonical store.
 ## Consequences
 
 - (+) Mỗi SLO p95 có engine đúng nhiệm vụ; scale độc lập từng phần.
-- (-) Cần sync giữa các store → projector lag là SLO bắt buộc (< 5s).
+- (-) Cần sync giữa các store → apply latency từ lúc ghi event đến lúc projection
+  commit là SLO bắt buộc (< 5s). Backlog được đo riêng bằng sequence gap.
 - Federated domain KGs thay vì một central KG khổng lồ.

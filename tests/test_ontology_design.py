@@ -13,9 +13,11 @@ from rdflib import OWL, RDFS, Graph, Namespace, URIRef
 
 CORE = "ontology/core/core.ttl"
 TRACKING = "ontology/domain/tracking.ttl"
+VEHICLE = "ontology/middle/vehicle.ttl"
 BASE = "https://damminhtien.github.io/ontology-research/ontology"
 CORE_NS = Namespace(f"{BASE}/core#")
 TRACKING_NS = Namespace(f"{BASE}/domain/tracking#")
+VEHICLE_NS = Namespace(f"{BASE}/middle/vehicle#")
 
 
 @pytest.fixture
@@ -166,6 +168,17 @@ def test_missing_design_invariants_fail(design_root: Path):
 
     report = evaluate(design_root)
     assert {row["code"] for row in report["errors"]} == {"required-subclass", "required-disjoint"}
+
+
+def test_vehicle_model_cannot_become_a_physical_vehicle(design_root: Path):
+    _append(design_root, VEHICLE, "vehicle:VehicleModel rdfs:subClassOf vehicle:Vehicle .")
+
+    report = evaluate(design_root)
+
+    assert any(
+        row["code"] == "empty-class" and str(VEHICLE_NS.VehicleModel) in row["iris"]
+        for row in report["errors"]
+    )
 
 
 def test_invalid_turtle_is_an_execution_error(design_root: Path, capsys: pytest.CaptureFixture):

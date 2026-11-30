@@ -1,0 +1,10 @@
+{
+  "id": "VR-05",
+  "group": "Q2",
+  "query_file": "vr05_vessel_design_class.rq",
+  "variables": ["case", "vessel", "vesselSource", "designClass", "className", "classSource"],
+  "rows": [
+    ["ais-only", "urn:benchmark:vehicle:ais-only", "urn:benchmark:vehicle:synthetic", null, null, null],
+    ["known-class", "http://www.wikidata.org/entity/Q25173", "urn:benchmark:vehicle:wikidata", "http://www.wikidata.org/entity/Q767166", "Olympic-class ocean liner", "urn:benchmark:vehicle:wikidata"]
+  ]
+}

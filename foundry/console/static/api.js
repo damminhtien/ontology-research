@@ -59,3 +59,34 @@ export function severityBadge(severity) {
   const [cls, label] = map[severity] ?? ["info", severity];
   return `<span class="badge ${cls}">${esc(label)}</span>`;
 }
+
+export function showToast(message, type = "info", duration = 3500) {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
+  toast.innerHTML = `<span class="toast-icon">${type === "ok" ? "✓" : type === "error" ? "✕" : "ℹ"}</span><span class="toast-msg">${esc(message)}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add("fade-out");
+    setTimeout(() => toast.remove(), 400);
+  }, duration);
+}
+
+export async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("Copied to clipboard!", "ok", 2000);
+    return true;
+  } catch {
+    showToast("Failed to copy", "warn", 2000);
+    return false;
+  }
+}
+
+export function formatCoords(lat, lon) {
+  if (lat == null || lon == null) return "—";
+  const ns = lat >= 0 ? "N" : "S";
+  const ew = lon >= 0 ? "E" : "W";
+  return `${Math.abs(lat).toFixed(4)}°${ns}, ${Math.abs(lon).toFixed(4)}°${ew}`;
+}

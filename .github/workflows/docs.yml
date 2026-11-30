@@ -43,6 +43,7 @@ jobs:
           cp CODING_CONVENTIONS.md docs/generated/conventions.md
           cp requirements/performance_slo.md docs/generated/performance_slo.md
           cp requirements/competency_questions.md docs/generated/competency_questions.md
+          cp requirements/vehicle_reference_cqs.md docs/generated/vehicle_reference_cqs.md
           cp requirements/scale_targets.md docs/generated/scale_targets.md
 
       - name: Build site (strict mode fails on broken links)

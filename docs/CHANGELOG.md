@@ -39,6 +39,36 @@ Commit: `72415c7`
 
 - Initial baseline release.
 
+## aviation
+
+### 0.2.0 (2026-11-24T08:16:08Z) - MINOR
+
+Commit: `265a692`
+
+- + [MINOR] icaoAircraftDescription: data-property added
+- + [MINOR] icaoDescription: data-property added
+- + [MINOR] icaoEngineCount: data-property added
+- + [MINOR] icaoEngineType: data-property added
+- + [MINOR] icaoManufacturerCode: data-property added
+- + [MINOR] icaoModelName: data-property added
+- + [MINOR] icaoModelNumber: data-property added
+- + [MINOR] icaoModelVersion: data-property added
+- + [MINOR] icaoWakeTurbulenceCategory: data-property added
+
+### 0.1.0 (2026-11-24T06:32:26Z) - NONE
+
+Commit: `cc24b54`
+
+- Initial baseline release.
+
+## maritime
+
+### 0.1.0 (2026-11-24T06:32:26Z) - NONE
+
+Commit: `cc24b54`
+
+- Initial baseline release.
+
 ## sensor
 
 ### 0.1.0 (2026-08-27T14:02:27Z) - NONE
@@ -142,6 +172,37 @@ Commit: `4cbf25d`
 ### 0.1.0 (2026-08-27T14:02:26Z) - NONE
 
 Commit: `4cbf25d`
+
+- Initial baseline release.
+
+## vehicle
+
+### 1.1.0 (2026-11-25T05:24:30Z) - MINOR
+
+Commit: `5ffc7a0`
+
+- + [MINOR] operatedBy: object-property added
+- + [MINOR] ownedBy: object-property added
+
+### 1.0.0 (2026-11-25T04:57:17Z) - MAJOR
+
+Commit: `19acfef`
+
+- ~ [MAJOR] hasSpecification: domain: 'https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#VehicleModel' -> 'https://damminhtien.github.io/ontology-research/ontology/core#Entity'
+
+#### Migration
+
+Broaden hasSpecification to core:Entity; SHACL restricts use to model and design class.
+
+### 0.2.0 (2026-11-24T10:22:16Z) - MINOR
+
+Commit: `e1c48e1`
+
+- + [MINOR] reportedClassificationCode: data-property added
+
+### 0.1.0 (2026-11-24T06:32:26Z) - NONE
+
+Commit: `cc24b54`
 
 - Initial baseline release.
 

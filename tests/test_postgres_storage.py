@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
@@ -33,6 +34,89 @@ def postgres_database():
     database.reset_projection()
 
 
+def test_assertion_batch_does_not_fetch_all_upserted_subjects():
+    class Cursor:
+        def __init__(self, rows=(), *, forbid_fetch=False):
+            self.rows = rows
+            self.forbid_fetch = forbid_fetch
+
+        def fetchall(self):
+            if self.forbid_fetch:
+                raise AssertionError("bulk assertion upsert results must not be materialized")
+            return self.rows
+
+    class Copy:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def write_row(self, _row):
+            return None
+
+    class Connection:
+        def __init__(self):
+            self.subject_queries = 0
+
+        def execute(self, query, _params=None):
+            if query.lstrip().startswith("SELECT DISTINCT subject_id FROM read_assertions"):
+                self.subject_queries += 1
+                rows = [] if self.subject_queries == 1 else [("urn:entity:location",)]
+                return Cursor(rows)
+            return Cursor(forbid_fetch=query.lstrip().startswith("WITH RECURSIVE"))
+
+        def cursor(self):
+            return self
+
+        def copy(self, _query):
+            return Copy()
+
+        def executemany(self, _query, _rows):
+            return None
+
+    connection = Connection()
+
+    class Database:
+        @contextmanager
+        def connection(self):
+            yield connection
+
+    model = PostgresReadModelStore(Database())
+    refreshed_subjects = []
+    model._refresh_geospatial_positions = lambda entity_ids: refreshed_subjects.append(
+        set(entity_ids)
+    )
+    model.add_assertions_batch(
+        [
+            {
+                "assertion_id": "urn:assertion:ordinary",
+                "subject_id": "urn:entity:ordinary",
+                "subject_ref": None,
+                "predicate_iri": "https://example.test/ontology#classification",
+                "object": {"kind": "literal", "value": "cargo"},
+                "valid_from": "2026-11-18T11:55:47Z",
+                "valid_until": None,
+                "source_ids": [],
+                "evidence": [],
+            },
+            {
+                "assertion_id": "urn:assertion:location",
+                "subject_id": "urn:entity:location",
+                "subject_ref": None,
+                "predicate_iri": CORE_LOCATED_AT,
+                "object": {"kind": "location", "value": "urn:osint:crs84:10.8:106.7"},
+                "valid_from": "2026-11-18T11:55:47Z",
+                "valid_until": None,
+                "source_ids": [],
+                "evidence": [],
+            },
+        ]
+    )
+
+    assert refreshed_subjects == [{"urn:entity:location"}]
+
+
 def test_migrations_are_applied_once(postgres_database):
     postgres_database.migrate()
     with postgres_database.connection() as connection:
@@ -42,6 +126,10 @@ def test_migrations_are_applied_once(postgres_database):
     assert rows == [
         ("001_operational_store.sql",),
         ("002_assertion_surface_lookup.sql",),
+        ("003_projection_health_metrics.sql",),
+        ("004_vehicle_reference_read_model.sql",),
+        ("005_geospatial_position_projection.sql",),
+        ("006_reference_record_fingerprints.sql",),
     ]
 
 
@@ -115,6 +203,10 @@ def test_query_service_uses_postgres_indexes_and_bounded_contract(postgres_datab
     assert provenance["evidence"][0]["locator"] == "p. 2"
     history = queries.entity_timeline(entity_a, include_superseded=True)
     assert [row["assertion_id"] for row in history.items] == [
+        "urn:assert:query-a-b",
+    ]
+    filtered_history = queries.entity_timeline(entity_a, predicate_iri=relation)
+    assert [row["assertion_id"] for row in filtered_history.items] == [
         "urn:assert:query-a-b",
     ]
 
@@ -417,6 +509,69 @@ def test_projector_group_commit_rolls_back_and_replays_idempotently(postgres_dat
     assert postgres_database.verify_projection(log.last_sequence)["consistent"] is True
 
 
+def test_projection_metrics_record_apply_latency_and_source_freshness(postgres_database, tmp_path):
+    store = PostgresReadModelStore(postgres_database)
+    log = EventLog(tmp_path / "projection-metrics.jsonl")
+    log.extend(
+        [
+            make_event(
+                "EntityCreated",
+                {
+                    "entity_id": "urn:world:entity:projection-metrics",
+                    "entity_type": "Platform",
+                    "name": "Projection Metrics Fixture",
+                    "source_id": "metrics-fixture",
+                },
+            )
+        ]
+    )
+    event = next(log.iter_all())
+
+    Projector(store).apply(event)
+
+    stats = store.stats()
+    assert stats["last_apply_event_sequence"] == 1
+    assert stats["last_apply_latency_seconds"] is not None
+    assert stats["last_applied_at"] is not None
+    assert stats["source_freshness"][0]["source_id"] == "urn:source:metrics-fixture"
+    with postgres_database.connection() as connection:
+        event_time, applied_at = connection.execute(
+            "SELECT event_time, applied_at FROM projection_events WHERE event_id = %s",
+            (event.event_id,),
+        ).fetchone()
+    assert event_time == parse_instant(event.occurred_at)
+    assert applied_at >= event_time
+
+
+def test_projection_batch_tracks_source_freshness_for_skipped_events(postgres_database):
+    store = PostgresReadModelStore(postgres_database)
+    known = make_event(
+        "EntityCreated",
+        {
+            "entity_id": "urn:world:entity:projection-freshness-known",
+            "entity_type": "Platform",
+            "name": "Known Event",
+            "source_id": "known-source",
+        },
+    )
+    skipped = replace(
+        known,
+        event_id=f"{known.event_id}-skipped",
+        event_type="FutureEvent",
+        occurred_at="2026-11-20T00:00:00Z",
+        payload={**known.payload, "source_id": "urn:source:skipped-source"},
+    )
+
+    stats = Projector(store).apply_batch([known, skipped])
+
+    assert stats.applied == 1
+    assert stats.skipped == 1
+    source_times = {
+        row["source_id"]: row["last_recorded_event_at"] for row in store.stats()["source_freshness"]
+    }
+    assert source_times["urn:source:skipped-source"] == "2026-11-20T00:00:00Z"
+
+
 def test_new_name_collision_reopens_resolved_pending_assertions(postgres_database, tmp_path):
     log = EventLog(tmp_path / "pending-name-collision.jsonl")
     first_id = "urn:world:entity:pending-first"
@@ -496,3 +651,129 @@ def test_group_ledger_records_skipped_events_with_checkpoint(postgres_database):
         ).fetchall()
     assert rows == [(1, True), (2, False)]
     assert postgres_database.verify_projection(2)["consistent"] is True
+
+
+def test_assertion_projection_refreshes_only_location_subjects(postgres_database):
+    model = PostgresReadModelStore(postgres_database)
+    refreshed_subjects = []
+    model._refresh_geospatial_positions = lambda entity_ids: refreshed_subjects.append(
+        set(entity_ids)
+    )
+
+    def assertion(assertion_id, subject_id, predicate, object_value):
+        return {
+            "assertion_id": assertion_id,
+            "subject_id": subject_id,
+            "subject_ref": None,
+            "predicate_iri": predicate,
+            "object": object_value,
+            "valid_from": "2026-11-18T11:55:47Z",
+            "valid_until": None,
+            "recorded_at": "2026-11-22T00:00:00Z",
+            "source_ids": ["fixture-source"],
+            "evidence": [],
+            "confidence": 0.8,
+            "evidence_quality": "primary",
+            "supersedes": None,
+        }
+
+    model.add_assertions_batch(
+        [
+            assertion(
+                "urn:assertion:non-location",
+                "urn:entity:non-location",
+                "https://example.test/ontology#classification",
+                {"kind": "literal", "value": "cargo"},
+            ),
+            assertion(
+                "urn:assertion:location",
+                "urn:entity:location",
+                CORE_LOCATED_AT,
+                {"kind": "location", "value": "urn:osint:crs84:10.8:106.7"},
+            ),
+        ]
+    )
+
+    assert refreshed_subjects == [{"urn:entity:location"}]
+
+
+def test_postgres_geospatial_positions_include_reported_identity(postgres_database, tmp_path):
+    log = EventLog(tmp_path / "geospatial-identity.jsonl")
+    entity_id = "urn:world:entity:geospatial-identity"
+    log.extend(
+        [
+            make_event(
+                "EntityCreated",
+                {
+                    "entity_id": entity_id,
+                    "entity_type": "Platform",
+                    "name": "Vessel 574001234",
+                },
+            ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:assertion:geospatial-identity",
+                    "subject_id": entity_id,
+                    "predicate_iri": CORE_LOCATED_AT,
+                    "object": {"kind": "location", "value": "urn:osint:crs84:10.8:106.7"},
+                    "valid_from": "2026-11-18T11:55:47Z",
+                    "valid_until": "2026-11-18T11:55:48Z",
+                    "recorded_at": "2026-11-22T00:00:00Z",
+                    "source_ids": ["openwaters-vessels-vn-scs"],
+                    "evidence": [
+                        {
+                            "source_id": "openwaters-vessels-vn-scs",
+                            "reported_identity": {
+                                "reported_name": "NAM THINH 26",
+                                "country_code": "VN",
+                            },
+                        }
+                    ],
+                    "confidence": 0.8,
+                    "evidence_quality": "primary",
+                },
+            ),
+            make_event(
+                "AssertionMade",
+                {
+                    "assertion_id": "urn:assertion:geospatial-conflict",
+                    "subject_id": entity_id,
+                    "predicate_iri": CORE_LOCATED_AT,
+                    "object": {"kind": "location", "value": "urn:osint:crs84:40.7:-74.0"},
+                    "valid_from": "2026-11-18T11:55:47Z",
+                    "valid_until": None,
+                    "recorded_at": "2026-11-22T00:00:00Z",
+                    "source_ids": ["openwaters-vessels-vn-scs"],
+                    "evidence": [],
+                    "confidence": 0.8,
+                    "evidence_quality": "primary",
+                },
+            ),
+        ]
+    )
+    identity = IdentityService(PostgresIdentityStore(postgres_database))
+    model = PostgresReadModelStore(postgres_database)
+    assert project_once(log, identity, model)["applied"] == 3
+
+    page = model.geospatial_positions_page(limit=10, offset=0)
+
+    vietnam_position = next(
+        item for item in page.items if item["location_uri"] == "urn:osint:crs84:10.8:106.7"
+    )
+    assert vietnam_position["identity_reports"] == [
+        {
+            "reported_name": "NAM THINH 26",
+            "country_code": "VN",
+            "source_id": "urn:source:openwaters-vessels-vn-scs",
+        }
+    ]
+    assert vietnam_position["location_conflict"] is True
+    assert (
+        model.geospatial_positions_page(limit=10, offset=0, bbox=(98.0, 5.0, 108.0, 15.0)).total
+        == 1
+    )
+    assert (
+        model.geospatial_positions_page(limit=10, offset=0, bbox=(110.0, -10.0, 115.0, 0.0)).total
+        == 0
+    )

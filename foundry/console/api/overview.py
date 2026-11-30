@@ -39,7 +39,16 @@ def overview() -> dict:
     statuses = mgmt.collect_version_status()
     releases = mgmt.load_releases(mgmt.registry_dir())
     stability = {
-        entry[0]: {"stability": entry[1], "breaking": entry[2], "releases": entry[3]}
+        entry[0]: {
+            "stability": entry[1],
+            "breaking": entry[2],
+            "releases": entry[3],
+            "threshold": (
+                mgmt.STABILITY_THRESHOLD_CORE
+                if entry[0].endswith("/core")
+                else mgmt.STABILITY_THRESHOLD_DEFAULT
+            ),
+        }
         for entry in mgmt.stability_report(releases)
     }
 
@@ -80,12 +89,7 @@ def overview() -> dict:
                 {
                     "module": mgmt.local_name(m),
                     **values,
-                    "ok": values["stability"]
-                    >= (
-                        mgmt.STABILITY_THRESHOLD_CORE
-                        if m.endswith("/core")
-                        else mgmt.STABILITY_THRESHOLD_DEFAULT
-                    ),
+                    "ok": values["stability"] >= values["threshold"],
                 }
                 for m, values in stability.items()
             ]

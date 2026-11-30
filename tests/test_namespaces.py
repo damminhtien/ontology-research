@@ -37,7 +37,18 @@ def test_middle_namespaces_match_module_headers():
     for namespace, relative in (
         (namespaces.ASSERTION_MIDDLE_NS, "ontology/middle/assertion.ttl"),
         (namespaces.LOCATION_MIDDLE_NS, "ontology/middle/location.ttl"),
+        (namespaces.VEHICLE_MIDDLE_NS, "ontology/middle/vehicle.ttl"),
         (namespaces.IDENTITY_MIDDLE_NS, "ontology/middle/identity.ttl"),
+    ):
+        text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+        assert f'vann:preferredNamespaceUri "{namespace}"' in text, relative
+
+
+def test_domain_namespaces_match_module_headers():
+    for namespace, relative in (
+        (namespaces.TRACKING_DOMAIN_NS, "ontology/domain/tracking.ttl"),
+        (namespaces.MARITIME_DOMAIN_NS, "ontology/domain/maritime.ttl"),
+        (namespaces.AVIATION_DOMAIN_NS, "ontology/domain/aviation.ttl"),
     ):
         text = (REPO_ROOT / relative).read_text(encoding="utf-8")
         assert f'vann:preferredNamespaceUri "{namespace}"' in text, relative

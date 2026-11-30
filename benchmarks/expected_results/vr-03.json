@@ -1,0 +1,9 @@
+{
+  "id": "VR-03",
+  "group": "Q2",
+  "query_file": "vr03_model_manufacturer.rq",
+  "variables": ["model", "modelName", "manufacturer", "manufacturerName", "modelSource", "manufacturerSource"],
+  "rows": [
+    ["http://www.wikidata.org/entity/Q18784360", "Airbus A320", "http://www.wikidata.org/entity/Q67", "Airbus Commercial Aircraft", "urn:benchmark:vehicle:wikidata", "urn:benchmark:vehicle:wikidata"]
+  ]
+}

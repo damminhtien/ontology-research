@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import sqlite3
 
 import pytest
 
@@ -121,6 +122,169 @@ class TestAppendOnlyLog:
         assert [event.sequence for event in remaining] == [4, 5]
         assert [event.payload["n"] for event in remaining] == [3, 4]
         assert log.last_sequence == 5
+
+    def test_recent_events_use_sequence_and_type_indexes(self, tmp_path):
+        log = EventLog(tmp_path / "recent.jsonl", max_segment_bytes=1)
+        log.extend(
+            [
+                make_event("EntityCreated", {"n": 1}),
+                make_event("DocumentRegistered", {"document_id": "urn:doc:1"}),
+                make_event("EntityCreated", {"n": 2}),
+            ]
+        )
+
+        total, recent = log.recent_events(limit=1, event_types=("EntityCreated",))
+
+        assert total == 2
+        assert [(event.sequence, event.payload["n"]) for event in recent] == [(3, 2)]
+        assert log.recent_events(limit=2)[1][0].sequence == 3
+
+    def test_iter_recent_events_pages_newest_first_with_type_filter(self, tmp_path):
+        log = EventLog(tmp_path / "recent-pages.jsonl", max_segment_bytes=1)
+        log.extend(
+            [
+                make_event("EntityCreated", {"n": 1}),
+                make_event("DocumentRegistered", {"document_id": "urn:doc:1"}),
+                make_event("EntityCreated", {"n": 2}),
+                make_event("DocumentRegistered", {"document_id": "urn:doc:2"}),
+                make_event("EntityCreated", {"n": 3}),
+            ]
+        )
+
+        events = list(log.iter_recent_events(event_types=("EntityCreated",), batch_size=2))
+
+        assert [(event.sequence, event.payload["n"]) for event in events] == [
+            (5, 3),
+            (3, 2),
+            (1, 1),
+        ]
+
+    def test_streaming_reader_does_not_hold_writer_lock(self, tmp_path):
+        log = EventLog(tmp_path / "events.jsonl")
+        log.extend(make_event("EntityCreated", {"n": i}) for i in range(3))
+        reader = log.iter_after_sequence(0)
+
+        assert next(reader).payload["n"] == 0
+        log.append(make_event("EntityCreated", {"n": 3}))
+
+        assert [event.payload["n"] for event in reader] == [1, 2]
+        assert [event.payload["n"] for event in log.iter_all()] == [0, 1, 2, 3]
+
+    def test_event_id_and_assertion_status_indexes_survive_segment_rolls(self, tmp_path):
+        log = EventLog(tmp_path / "indexed.jsonl", max_segment_bytes=1)
+        assertion = make_event("AssertionMade", {"assertion_id": "urn:assert:test"})
+        document = make_event("DocumentRegistered", {"document_id": "urn:doc:test"})
+        retraction = make_event(
+            "AssertionSuperseded", {"assertion_id": "urn:assert:test", "reason": "test"}
+        )
+        log.extend(
+            [
+                make_event("EntityCreated", {"entity_id": "urn:test:entity"}),
+                document,
+                assertion,
+                retraction,
+            ]
+        )
+        stored = log.read_all()
+
+        assert [log.event_by_id(event.event_id) for event in stored] == stored
+        assert log.event_by_id("missing-event") is None
+        assert log.has_assertion("urn:assert:test")
+        assert log.is_assertion_superseded("urn:assert:test")
+        assert not log.is_assertion_superseded("missing-assertion")
+        assert log.document_by_id("urn:doc:test").payload["document_id"] == "urn:doc:test"
+
+    def test_event_id_indexes_rebuild_from_existing_segment_metadata(self, tmp_path):
+        path = tmp_path / "rebuild-index.jsonl"
+        log = EventLog(path, max_segment_bytes=1)
+        assertion = make_event("AssertionMade", {"assertion_id": "urn:assert:legacy"})
+        log.append(assertion)
+        stored = EventLog(path).read_all()[0]
+        with sqlite3.connect(log.index_path) as connection:
+            connection.execute("DROP TABLE event_offsets")
+            connection.execute("DROP TABLE assertion_status")
+            connection.execute("DELETE FROM metadata WHERE key = 'event_offset_index'")
+
+        reopened = EventLog(path)
+        assert reopened.event_by_id(stored.event_id) == stored
+        assert reopened.has_assertion("urn:assert:legacy")
+
+    def test_append_updates_only_changed_segment_metadata(self, tmp_path, monkeypatch):
+        log = EventLog(tmp_path / "events.jsonl", max_segment_bytes=1)
+        log.extend(make_event("EntityCreated", {"n": i}) for i in range(5))
+        statements: list[str] = []
+        original_connect = log._connect
+
+        def traced_connect():
+            connection = original_connect()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        monkeypatch.setattr(log, "_connect", traced_connect)
+        log.append(make_event("EntityCreated", {"n": 5}))
+
+        normalized = [statement.lstrip().upper() for statement in statements]
+        assert not any(statement.startswith("DELETE FROM SEGMENTS") for statement in normalized)
+        assert sum(statement.startswith("INSERT INTO SEGMENTS") for statement in normalized) == 1
+
+    def test_append_uses_bounded_recovery_after_index_initialization(self, tmp_path, monkeypatch):
+        log = EventLog(tmp_path / "events.jsonl", max_segment_bytes=1)
+        log.extend(make_event("EntityCreated", {"n": i}) for i in range(10))
+
+        def unexpected_full_recovery(_connection):
+            raise AssertionError("normal append must not scan every segment")
+
+        monkeypatch.setattr(log, "_recover_files", unexpected_full_recovery)
+        log.append(make_event("EntityCreated", {"n": 10}))
+
+        assert log.last_sequence == 11
+        latest = log.read_all()[-1]
+        assert log.event_by_id(latest.event_id) == latest
+
+    def test_checkpoint_reads_use_sequence_index_without_loading_all_segments(
+        self, tmp_path, monkeypatch
+    ):
+        log = EventLog(tmp_path / "events.jsonl", max_segment_bytes=1)
+        log.extend(make_event("EntityCreated", {"n": i}) for i in range(100))
+
+        def unexpected_segment_scan(_connection):
+            raise AssertionError("point and suffix reads must use indexed segment ranges")
+
+        monkeypatch.setattr(log, "_segment_rows", unexpected_segment_scan)
+
+        assert log.last_sequence == 100
+        assert log.has_data()
+        assert [event.sequence for event in log.iter_after_sequence(99)] == [100]
+
+    def test_append_recovers_interrupted_active_segment_rotation(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        log = EventLog(path, max_segment_bytes=10_000)
+        log.append(make_event("EntityCreated", {"n": 1}))
+        committed_bytes = path.stat().st_size
+
+        orphan_archive = path.with_name(log._archive_name(1))
+        path.rename(orphan_archive)
+        path.write_text('{"uncommitted": true}\n', encoding="utf-8")
+
+        log.append(make_event("EntityCreated", {"n": 2}))
+
+        events = EventLog(path).read_all()
+        assert [event.payload["n"] for event in events] == [1, 2]
+        assert path.stat().st_size > committed_bytes
+        assert not orphan_archive.exists()
+
+    def test_append_removes_uncommitted_segments_after_archived_checkpoint(self, tmp_path):
+        path = tmp_path / "events.jsonl"
+        log = EventLog(path, max_segment_bytes=1)
+        log.append(make_event("EntityCreated", {"n": 1}))
+        orphan_archive = path.with_name(log._archive_name(2))
+        orphan_archive.write_text("not committed\n", encoding="utf-8")
+        path.write_text("also not committed\n", encoding="utf-8")
+
+        log.append(make_event("EntityCreated", {"n": 2}))
+
+        events = EventLog(path).read_all()
+        assert [event.payload["n"] for event in events] == [1, 2]
 
     def test_read_all_empty_when_no_file(self, tmp_path):
         assert EventLog(tmp_path / "missing.jsonl").read_all() == []
