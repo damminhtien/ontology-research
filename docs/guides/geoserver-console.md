@@ -4,9 +4,10 @@ The console map renders the imported OSM spatial projection through GeoServer
 and PostGIS. The full-detail layer reads `osm.ontology_features`; the overview
 layer selects important tagged features through PostgreSQL's existing JSONB
 GIN and geometry GiST indexes. Neither layer copies the 900M+ OSM primitives
-into another database. Leaflet requests bounded WMS tiles and uses WMS
-feature-info to show an object's ontology class, stable OSM IRI, source
-snapshot, version, and tags.
+into another database. MapLibre requests bounded WMS tiles from the local
+GeoServer proxy. The map also uses MapLibre GeoJSON sources for clustered
+source-backed positions and the optional heatmap; tactical annotations remain
+lightweight SVG overlays.
 
 This map layer covers spatial OSM features. Assertions and other non-spatial
 ontology records remain available through their existing query and intelligence
@@ -38,16 +39,15 @@ an 8-connection limit.
 
 ## Map behavior
 
-Open the console map and enable **OSM ontology**. At zoom levels 6–11,
+Open the console map. At zoom levels 6–11,
 GeoServer draws actual OSM coastlines, administrative borders, major roads,
 named rivers, railways, settlements, airports, and ports. At zoom 12 and closer, the
 full OSM feature layer is drawn. These scale ranges avoid querying and
 rendering every building and local feature in regional tiles while keeping all
-features in PostGIS. At zoom levels 4–8, nearby source-backed positions are
-grouped into numbered clusters; clicking a cluster zooms into its records.
-From zoom 9, individual position markers are shown. Click an OSM feature to
-inspect it. The map uses only the locally hosted OSM WMS layer; it does not
-load external basemap tiles or transfer the full dataset to the browser.
+features in PostGIS. Source-backed positions use MapLibre's native GeoJSON
+clustering; clicking a numbered cluster zooms into its records. The map uses
+only the locally hosted OSM WMS layer; it does not load external basemap tiles
+or transfer the full dataset to the browser.
 
 The local API proxy allows only the two published OSM layers and their matching
 styles, PNG map output, Web Mercator requests with bounded image and BBOX

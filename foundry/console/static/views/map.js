@@ -13,6 +13,13 @@
  */
 import { esc, get, badge, formatCoords, showToast } from "../api.js";
 import {
+  MGL,
+  addLocalOsmOverlay,
+  createTacticalMap,
+  setTacticalTheme,
+  updateHeatmap,
+} from "./maplibre_engine.js";
+import {
   IFF_META,
   WATCHBOX_ZONES,
   loadIffMap,
@@ -60,10 +67,10 @@ let rulerPoints = [];
 let cpaTargets = [];
 let drawPoints = [];
 
+const L = MGL;
 let baseLayers = {};
 let activeBaseKey = "dark";
-let seamarkOverlay = null;
-let heatLayer = null;
+let localOsmOverlay = null;
 
 let layers = {
   cluster: null,
@@ -173,15 +180,16 @@ export async function renderMap(view) {
             <option value="DEFCON-2">🔴 POSTURE: DEFCON-2</option>
           </select>
           <span class="badge info" id="map-total-badge">0 targets</span>
+          <span class="badge info" id="map-basemap-status">local OSM loading</span>
         </div>
         <div class="map-hud-filters">
           <div class="hud-clock" id="hud-clock">UTC --:--:-- | ICT --:--:--</div>
           <input id="map-search" type="search" placeholder="Search target, IFF, URI…" class="map-search-input">
-          <select id="map-basemap-select" class="input-select" title="Switch Basemap">
+          <select id="map-basemap-select" class="input-select" title="Switch local map style">
             <option value="dark">🌑 Tactical Dark</option>
-            <option value="satellite">🛰️ Satellite</option>
-            <option value="nautical">⚓ Nautical + Seamarks</option>
-            <option value="terrain">🏔️ Terrain</option>
+            <option value="satellite">🗺️ Local OSM</option>
+            <option value="nautical">⚓ Coastal OSM</option>
+            <option value="terrain">🏔️ Terrain tint</option>
           </select>
           <select id="map-theme-select" class="input-select" title="HUD Theme">
             <option value="theme-cyan">💠 Cyber Cyan</option>
@@ -228,7 +236,7 @@ export async function renderMap(view) {
 
       <!-- Main Map & Floating C4I HUDs -->
       <div class="map-canvas-wrapper">
-        <div id="leaflet-map" class="leaflet-map-el"></div>
+        <div id="tactical-map" class="maplibre-map-container"></div>
 
         <!-- Animated Radar Sweep Overlay -->
         <div id="map-radar-overlay" class="map-radar-overlay">
@@ -318,60 +326,33 @@ export async function renderMap(view) {
   view._cleanup = cleanupMap;
   startDualClock();
 
-  const mapEl = view.querySelector("#leaflet-map");
-  if (!mapEl || typeof L === "undefined") {
-    if (mapEl) mapEl.innerHTML = `<p class="error-text" style="padding:24px;">Leaflet library failed to load.</p>`;
+  const mapEl = view.querySelector("#tactical-map");
+  if (!mapEl) {
     return;
   }
 
-  mapInstance = L.map(mapEl, {
-    center: [14.0, 111.0],
+  mapInstance = createTacticalMap(mapEl, {
+    center: [111, 14],
     zoom: 6,
     minZoom: 3,
     maxZoom: 18,
-    zoomControl: false,
   });
-
-  L.control.zoom({ position: "topright" }).addTo(mapInstance);
-  L.control.scale({ position: "bottomright", imperial: false, metric: true }).addTo(mapInstance);
-
   baseLayers = {
-    dark: L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; CARTO &copy; OpenStreetMap",
-      subdomains: "abcd",
-      maxZoom: 19,
-    }),
-    satellite: L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "Tiles &copy; Esri", maxZoom: 18 }
-    ),
-    nautical: L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      attribution: "&copy; CARTO &copy; OpenSeaMap",
-      subdomains: "abcd",
-      maxZoom: 19,
-    }),
-    terrain: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenTopoMap",
-      maxZoom: 17,
-    }),
+    dark: "#080d14",
+    satellite: "#13232c",
+    nautical: "#0b2638",
+    terrain: "#202a27",
   };
-
-  seamarkOverlay = L.tileLayer("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenSeaMap contributors",
-    maxZoom: 18,
-  });
-
-  baseLayers.dark.addTo(mapInstance);
   activeBaseKey = "dark";
+  localOsmOverlay = await addLocalOsmOverlay(mapInstance, {
+    onStatus(message) {
+      const status = view.querySelector("#map-basemap-status");
+      if (status) status.textContent = message;
+    },
+  });
 
   layers.cluster =
-    typeof L.markerClusterGroup === "function"
-      ? L.markerClusterGroup({
-          showCoverageOnHover: false,
-          maxClusterRadius: 45,
-          spiderfyOnMaxZoom: true,
-        })
-      : L.layerGroup();
+    L.markerClusterGroup().addTo(mapInstance);
   layers.raw = L.layerGroup();
   layers.vectors = L.layerGroup().addTo(mapInstance);
   layers.theater = L.layerGroup().addTo(mapInstance);
@@ -381,7 +362,10 @@ export async function renderMap(view) {
   layers.tools = L.layerGroup().addTo(mapInstance);
   layers.reticle = L.layerGroup().addTo(mapInstance);
 
-  mapInstance.addLayer(clusterEnabled ? layers.cluster : layers.raw);
+  if (!clusterEnabled) {
+    layers.cluster.remove();
+    layers.raw.addTo(mapInstance);
+  }
 
   renderStrategicTheater();
   renderGeofences();
@@ -418,7 +402,8 @@ function cleanupMap() {
   rulerPoints = [];
   cpaTargets = [];
   drawPoints = [];
-  heatLayer = null;
+  Object.values(layers).forEach((layer) => layer?.dispose?.());
+  localOsmOverlay = null;
   if (mapInstance) {
     try {
       mapInstance.remove();
@@ -522,10 +507,12 @@ function renderGraticule() {
   const zoom = mapInstance.getZoom();
   const step = zoom >= 9 ? 1 : zoom >= 7 ? 2 : 5;
   const bounds = mapInstance.getBounds();
-  const south = Math.max(-85, Math.floor(bounds.getSouth() / step) * step - step);
-  const north = Math.min(85, Math.ceil(bounds.getNorth() / step) * step + step);
-  const west = Math.max(-180, Math.floor(bounds.getWest() / step) * step - step);
-  const east = Math.min(180, Math.ceil(bounds.getEast() / step) * step + step);
+  const southwest = bounds.getSouthWest();
+  const northeast = bounds.getNorthEast();
+  const south = Math.max(-85, Math.floor(southwest.lat / step) * step - step);
+  const north = Math.min(85, Math.ceil(northeast.lat / step) * step + step);
+  const west = Math.max(-180, Math.floor(southwest.lng / step) * step - step);
+  const east = Math.min(180, Math.ceil(northeast.lng / step) * step + step);
 
   for (let lat = south; lat <= north; lat += step) {
     L.polyline([[lat, west], [lat, east]], { color: "#38bdf8", weight: 0.6, opacity: 0.14, interactive: false }).addTo(layers.graticule);
@@ -681,7 +668,7 @@ function renderSitrepSidebar(filtered) {
         const lat = Number(row.dataset.lat);
         const lon = Number(row.dataset.lon);
         if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
-          mapInstance.flyTo([lat, lon], 9, { duration: 0.7 });
+          mapInstance.flyTo({ center: [lon, lat], zoom: 9, duration: 700 });
           lockTargetReticle(lat, lon);
         }
       });
@@ -754,7 +741,7 @@ function renderSitrepSidebar(filtered) {
       const feat = filtered[Number(el.dataset.idx)];
       if (!feat?.geometry?.coordinates) return;
       const [lon, lat] = feat.geometry.coordinates;
-      mapInstance.flyTo([lat, lon], Math.max(mapInstance.getZoom(), 9), { duration: 0.8 });
+      mapInstance.flyTo({ center: [lon, lat], zoom: Math.max(mapInstance.getZoom(), 9), duration: 800 });
       lockTargetReticle(lat, lon);
       openDrawer(feat);
     });
@@ -877,20 +864,16 @@ function showRadarHorizonReadout(lat, lon, label) {
 }
 
 async function refreshHeatmap() {
-  if (heatLayer && mapInstance.hasLayer(heatLayer)) {
-    mapInstance.removeLayer(heatLayer);
+  if (!mapInstance) return;
+  if (!heatmapEnabled) {
+    if (mapInstance.getLayer("geospatial-heatmap-layer")) {
+      mapInstance.setLayoutProperty("geospatial-heatmap-layer", "visibility", "none");
+    }
+    return;
   }
-  if (!heatmapEnabled || typeof L.heatLayer !== "function") return;
   try {
     const data = await get("/api/admin/geospatial/heatmap?limit=2000");
-    if (data.points && data.points.length) {
-      heatLayer = L.heatLayer(data.points, {
-        radius: 30,
-        blur: 22,
-        maxZoom: 12,
-        gradient: { 0.2: "#0ea5e9", 0.5: "#34d399", 0.75: "#fbbf24", 1.0: "#f43f5e" },
-      }).addTo(mapInstance);
-    }
+    updateHeatmap(mapInstance, data.points || [], true);
   } catch (err) {
     showToast(`Heatmap failed: ${err.message}`, "error");
   }
@@ -1072,10 +1055,8 @@ function setupEventListeners(view) {
 
   view.querySelector("#map-basemap-select")?.addEventListener("change", (e) => {
     const next = e.target.value;
-    if (baseLayers[activeBaseKey]) mapInstance.removeLayer(baseLayers[activeBaseKey]);
-    if (mapInstance.hasLayer(seamarkOverlay)) mapInstance.removeLayer(seamarkOverlay);
-    if (baseLayers[next]) baseLayers[next].addTo(mapInstance);
-    if (next === "nautical") seamarkOverlay.addTo(mapInstance);
+    if (baseLayers[next]) setTacticalTheme(mapInstance, baseLayers[next]);
+    localOsmOverlay?.setVisible(true);
     activeBaseKey = next;
   });
 
@@ -1098,11 +1079,11 @@ function setupEventListeners(view) {
   view.querySelector("#toggle-cluster")?.addEventListener("change", (e) => {
     clusterEnabled = e.target.checked;
     if (clusterEnabled) {
-      mapInstance.removeLayer(layers.raw);
-      mapInstance.addLayer(layers.cluster);
+      layers.raw.remove();
+      layers.cluster.addTo(mapInstance);
     } else {
-      mapInstance.removeLayer(layers.cluster);
-      mapInstance.addLayer(layers.raw);
+      layers.cluster.remove();
+      layers.raw.addTo(mapInstance);
     }
     renderFeaturesOnMap(view);
   });
@@ -1204,7 +1185,11 @@ function setupEventListeners(view) {
 
   view.querySelectorAll(".bookmark-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      mapInstance.flyTo([Number(btn.dataset.lat), Number(btn.dataset.lon)], Number(btn.dataset.zoom), { duration: 0.85 });
+      mapInstance.flyTo({
+        center: [Number(btn.dataset.lon), Number(btn.dataset.lat)],
+        zoom: Number(btn.dataset.zoom),
+        duration: 850,
+      });
     });
   });
 
@@ -1251,7 +1236,7 @@ function setupEventListeners(view) {
   });
 
   mapInstance.on("click", (e) => {
-    const { lat, lng } = e.latlng;
+    const { lat, lng } = e.lngLat;
     if (activeTool === "rings") {
       drawMaritimeRings(lat, lng, "Selected Point");
     } else if (activeTool === "los") {
@@ -1290,8 +1275,8 @@ function setupEventListeners(view) {
   mapInstance.on("mousemove", (e) => {
     const latEl = document.getElementById("hud-lat");
     const lonEl = document.getElementById("hud-lon");
-    if (latEl) latEl.textContent = `${e.latlng.lat.toFixed(4)}°`;
-    if (lonEl) lonEl.textContent = `${e.latlng.lng.toFixed(4)}°`;
+    if (latEl) latEl.textContent = `${e.lngLat.lat.toFixed(4)}°`;
+    if (lonEl) lonEl.textContent = `${e.lngLat.lng.toFixed(4)}°`;
   });
 
   const playBtn = view.querySelector("#playback-btn");

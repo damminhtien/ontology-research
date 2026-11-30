@@ -9,9 +9,17 @@
 make console        # uvicorn tại :8787
 ```
 
-Mở <http://127.0.0.1:8787>. Console là SPA vanilla JS, không cần build chain.
+Yêu cầu Node.js 24 trở lên. `make console` cài dependencies bằng npm khi cần,
+typecheck và build giao diện React/Vite trước khi khởi động FastAPI. Mở
+<http://127.0.0.1:8787>. React Router giữ các URL `#/...` cũ; các màn hình hiện
+dùng bridge để tiếp tục chạy renderer hiện có trong `foundry/console/static/views/`.
 Các màn hình monitor đọc projection và trạng thái từ logic trong `foundry/` và
-`tools/`; tab Admin có các thao tác ghi được bảo vệ bằng bearer token.
+`tools/`; tab Admin có các thao tác ghi được bảo vệ bằng same-origin HttpOnly
+session hoặc bearer token.
+
+Để phát triển giao diện với HMR, chạy backend bằng `make console`, rồi chạy
+`npm run dev --prefix foundry/console/frontend` ở cửa sổ terminal khác và mở
+<http://127.0.0.1:5173>. Vite chuyển tiếp `/api` sang backend loopback.
 
 ## Dashboard — health tổng quan
 

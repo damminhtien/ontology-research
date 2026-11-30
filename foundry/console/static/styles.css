@@ -589,6 +589,7 @@ button.primary:hover, .btn-primary:hover {
 
 /* Mini Maps in Admin */
 .admin-mini-map-container {
+  position: relative;
   height: 480px;
   border-radius: var(--radius);
   overflow: hidden;
@@ -663,13 +664,35 @@ button.primary:hover, .btn-primary:hover {
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);
 }
-.leaflet-map-canvas {
+.map-body-wrapper > .maplibre-map-container {
+  position: absolute;
+  inset: 0;
+}
+.maplibre-map-container {
   width: 100%;
   height: 100%;
+  min-height: 300px;
+  overflow: hidden;
   background: #080d14;
 }
-.leaflet-map-canvas.leaflet-container {
-  background: #080d14;
+.maplibre-overlay-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.maplibre-map-container .maplibregl-ctrl-top-right,
+.maplibre-map-container .maplibregl-ctrl-bottom-right {
+  z-index: 4;
+}
+.maplibre-map-container .maplibregl-ctrl-group {
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid var(--border);
+}
+.maplibre-map-container .maplibregl-ctrl-group button {
+  filter: invert(1);
 }
 
 /* Map Drawer */
@@ -780,8 +803,7 @@ button.primary:hover, .btn-primary:hover {
   font-size: 14px;
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
 }
-.position-cluster-icon,
-.position-cluster-icon.leaflet-div-icon {
+.position-cluster-icon {
   background: transparent !important;
   border: 0 !important;
 }
@@ -851,16 +873,17 @@ button.primary:hover, .btn-primary:hover {
   text-decoration: none;
   cursor: pointer;
 }
-.leaflet-popup-content-wrapper {
+.maplibregl-popup-content {
   background: rgba(15, 23, 42, 0.95) !important;
   color: #f1f5f9 !important;
   border: 1px solid var(--border) !important;
   border-radius: var(--radius) !important;
   box-shadow: var(--shadow) !important;
 }
-.leaflet-popup-tip {
+.maplibregl-popup-tip {
   background: rgba(15, 23, 42, 0.95) !important;
 }
+.maplibregl-popup-close-button { color: #f1f5f9; }
 
 /* ==========================================================================
    3D UNIVERSE & SPATIAL GLOBE VIEW (views/universe.js)

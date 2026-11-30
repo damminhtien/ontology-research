@@ -103,6 +103,10 @@ def test_resolution_compare_and_curation(platform_client):
     )
     assert cur.status_code == 200
     assert cur.json()["status"] == "curated"
+    assert cur.json()["entity_id"].startswith("urn:world:entity:")
+    recorded = list(EventLog(admin.DEFAULT_LOG).iter_all())
+    assert recorded[-1].event_type == "EntityCreated"
+    assert recorded[-1].payload["name"] == "Curated Asset 01"
 
 
 def test_mapping_query_and_temporal(platform_client):

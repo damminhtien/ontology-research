@@ -2,6 +2,8 @@
  * quality gate runners, event audit stream, and maintenance controls.
  */
 import { esc, get, post, badge, showToast, copyToClipboard } from "../api.js";
+import * as maplibregl from "maplibre-gl";
+import { addLocalOsmOverlay, createTacticalMap } from "./maplibre_engine.js";
 
 const TOKEN_KEY = "foundry.admin.token";
 
@@ -14,6 +16,15 @@ export async function renderAdmin(viewEl) {
     localSession = false;
   }
   if (localSession) sessionStorage.removeItem(TOKEN_KEY);
+
+  viewEl._cleanup = () => {
+    const container = document.getElementById("admin-mini-map");
+    const map = container?._maplibre_map;
+    if (map) {
+      map.remove();
+      delete container._maplibre_map;
+    }
+  };
 
   viewEl.innerHTML = `
     <div class="admin-portal-wrapper">
@@ -884,46 +895,64 @@ async function loadUniverseSummary(authToken) {
 function initMiniMap(authToken) {
   const container = document.getElementById("admin-mini-map");
   if (!container) return;
-  if (container._leaflet_map) {
-    setTimeout(() => container._leaflet_map.invalidateSize(), 120);
-    return;
-  }
-  if (typeof L === "undefined") {
-    container.innerHTML = "<p class='view-sub'>Leaflet library loading…</p>";
+  if (container._maplibre_map) {
+    setTimeout(() => container._maplibre_map.resize(), 120);
     return;
   }
 
-  const miniMap = L.map(container, {
-    center: [14.0, 111.0],
-    zoom: 5,
-    zoomControl: true,
-  });
-  container._leaflet_map = miniMap;
-
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    attribution: "&copy; CARTO &copy; OpenStreetMap",
-    subdomains: "abcd",
-    maxZoom: 18,
-  }).addTo(miniMap);
-
-  setTimeout(() => miniMap.invalidateSize(), 150);
+  const miniMap = createTacticalMap(container, { center: [111, 14], zoom: 5 });
+  container._maplibre_map = miniMap;
+  void addLocalOsmOverlay(miniMap, { token: authToken });
 
   get("/api/admin/geospatial/features?limit=500", authToken)
     .then((geoData) => {
-      (geoData.features || []).forEach((f) => {
-        if (f.geometry?.coordinates && f.geometry.type === "Point") {
-          const [lon, lat] = f.geometry.coordinates;
-          const color = f.properties?.location_conflict ? "#f43f5e" : "#38bdf8";
-          L.circleMarker([lat, lon], {
-            radius: 5,
-            color,
-            fillColor: color,
-            fillOpacity: 0.85,
-          })
-            .addTo(miniMap)
-            .bindTooltip(`${f.properties?.name || "Entity"} (${f.properties?.entity_type || ""})`);
+      const features = (geoData.features || []).filter((feature) =>
+        feature.geometry?.type === "Point" && Array.isArray(feature.geometry.coordinates)
+      );
+      const addFeatures = () => {
+        if (!miniMap.getSource("admin-position-source")) {
+          miniMap.addSource("admin-position-source", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features },
+          });
+          miniMap.addLayer({
+            id: "admin-position-points",
+            type: "circle",
+            source: "admin-position-source",
+            paint: {
+              "circle-radius": 6,
+              "circle-color": ["case", ["get", "location_conflict"], "#f43f5e", "#38bdf8"],
+              "circle-opacity": 0.9,
+              "circle-stroke-color": "#ffffff",
+              "circle-stroke-width": 1,
+            },
+          });
+          miniMap.addLayer({
+            id: "admin-position-labels",
+            type: "symbol",
+            source: "admin-position-source",
+            minzoom: 8,
+            layout: {
+              "text-field": ["coalesce", ["get", "name"], ["get", "entity_type"]],
+              "text-size": 10,
+              "text-offset": [0, 1.1],
+            },
+            paint: { "text-color": "#dbeafe", "text-halo-color": "#080d14", "text-halo-width": 1 },
+          });
+          miniMap.on("click", "admin-position-points", (event) => {
+            const feature = event.features?.[0];
+            if (!feature) return;
+            new maplibregl.Popup()
+              .setLngLat(event.lngLat)
+              .setText(`${feature.properties?.name || "Entity"} (${feature.properties?.entity_type || ""})`)
+              .addTo(miniMap);
+          });
         }
-      });
+        miniMap.resize();
+      };
+      if (miniMap.isStyleLoaded()) addFeatures();
+      else miniMap.once("load", addFeatures);
+      setTimeout(() => miniMap.resize(), 150);
     })
     .catch(() => {});
 }

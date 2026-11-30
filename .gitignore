@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 build/
+foundry/console/frontend/node_modules/
+foundry/console/static/dist/
 
 # graphify generated artifacts (rebuilt by git hooks / graphify update)
 graphify-out/

@@ -2,12 +2,22 @@
 import { esc, post, showToast } from "../api.js";
 
 export async function renderCuration(view) {
+  let localSession = false;
+  try {
+    const session = await post("/api/crawler/session", {});
+    localSession = session.authenticated === true;
+  } catch {
+    localSession = false;
+  }
+  const token = localSession ? "" : sessionStorage.getItem("foundry.admin.token") || "";
+
   view.innerHTML = `
     <div class="platform-header panel">
       <div>
         <div class="live-indicator"><span class="pulse-dot green"></span> KNOWLEDGE CURATION</div>
         <h2>Knowledge Curation Studio</h2>
         <p class="view-sub">Create ontology-compliant entities and attach evidence-backed assertions via the append-only event log.</p>
+        <p class="view-sub" id="cur-auth-status" role="status">${localSession ? "Local browser session active." : token ? "Using the admin token saved for this browser session." : "Open Admin Portal to establish a local session or save the admin token."}</p>
       </div>
     </div>
 
@@ -68,11 +78,16 @@ export async function renderCuration(view) {
         source_id: view.querySelector("#cur-src").value.trim(),
         valid_from: view.querySelector("#cur-valid").value.trim(),
         evidence: view.querySelector("#cur-evidence").value.trim(),
-      });
+      }, token);
       const out = view.querySelector("#cur-output");
       out.style.display = "block";
-      out.textContent = JSON.stringify(res, null, 2);
-      showToast(`Curated event ${res.event_id} committed`, "ok");
+      out.textContent = JSON.stringify({
+        event_type: "EntityCreated",
+        event_id: res.event_id,
+        entity_id: res.entity_id,
+        status: res.status,
+      }, null, 2);
+      showToast(`EntityCreated event ${res.event_id} committed`, "ok");
     } catch (err) {
       showToast(`Curation failed: ${err.message}`, "error");
     }

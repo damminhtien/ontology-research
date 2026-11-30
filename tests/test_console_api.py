@@ -20,6 +20,7 @@ class TestShellAndOverview:
     def test_index_serves_spa_shell(self, client):
         response = client.get("/")
         assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
         assert "Ontology Console" in response.text
 
     def test_overview_aggregates(self, client):
@@ -30,6 +31,8 @@ class TestShellAndOverview:
         assert {"classes", "properties"} <= set(core.keys())
         for key in ("version_check", "stability", "events", "cq"):
             assert key in data
+        for module in data["stability"]["modules"]:
+            assert module["ok"] is (module["stability"] >= module["threshold"])
 
 
 class TestOntologyEndpoints:
