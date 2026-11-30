@@ -201,6 +201,7 @@ clean:
 
 console-frontend-check:
 	@if [ ! -d foundry/console/frontend/node_modules ]; then npm ci --prefix foundry/console/frontend; fi
+	npm run test --prefix foundry/console/frontend
 	npm run typecheck --prefix foundry/console/frontend
 	npm run build --prefix foundry/console/frontend
 

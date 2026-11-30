@@ -1,5 +1,6 @@
 /** Versions view: releases, pending release preview, diff between versions. */
 import { get, esc, badge, severityBadge } from "../api.js";
+import { getModuleReleases } from "./release_data.js";
 
 export async function renderVersions(view) {
   const data = await get("/api/releases");
@@ -35,9 +36,7 @@ async function renderModule(container, moduleName) {
     get("/api/releases"),
     get(`/api/releases/${encodeURIComponent(moduleName)}/pending`),
   ]);
-  const entries = releasesData.modules.find(
-    (_iri, idx) => false
-  ) ?? Object.values(releasesData.modules).flat().filter((r) => r.module_iri.endsWith(`/${moduleName}`));
+  const entries = getModuleReleases(releasesData.modules, moduleName);
 
   const versions = entries.map((e) => e.version);
 
