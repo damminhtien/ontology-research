@@ -1,5 +1,6 @@
 /** MapLibre setup and light SVG overlays for tactical annotations. */
 import * as maplibregl from "maplibre-gl";
+import workerUrl from "../../frontend/src/maplibreWorker.ts";
 import { get, post } from "../api.js";
 
 const OSM_LAYER = "foundry_osm:ontology_features";
@@ -12,6 +13,8 @@ const HEATMAP_SOURCE_ID = "geospatial-heatmap-source";
 const HEATMAP_LAYER_ID = "geospatial-heatmap-layer";
 const SVG_NS = "http://www.w3.org/2000/svg";
 let clusterSequence = 0;
+
+maplibregl.setWorkerUrl(workerUrl);
 
 export function createTacticalMap(container, options = {}) {
   container.classList.add("maplibre-map-container");
@@ -143,7 +146,7 @@ export async function addLocalOsmOverlay(map, { token = "", visible = true, onSt
   } catch (error) {
     onStatus(error instanceof Error && error.message.includes("Failed to fetch")
       ? "local GeoServer offline"
-      : "local GeoServer session unavailable");
+      : "local GeoServer unavailable");
     return { available: false, setVisible() {} };
   }
 }
