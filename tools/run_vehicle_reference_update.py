@@ -252,7 +252,7 @@ def _pipeline_lock(root: Path) -> Iterator[bool]:
 
 
 def main() -> int:
-    """Refresh current public Wikidata sources and promote only after all gates pass."""
+    """Refresh sources, then validate and project available last-known-good snapshots."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=default_reference_root())
     parser.add_argument("--python", default=sys.executable, help="project Python interpreter")
@@ -309,12 +309,16 @@ def main() -> int:
             print("vehicle reference update already running; skipped", file=sys.stderr)
             return 75
 
-        builder_failures = 0
+        failed_builders = []
         for command in commands[:3]:
-            builder_failures += _run(command, deadline=deadline) != 0
-        if builder_failures:
-            print(f"source refresh failed for {builder_failures} builder(s)", file=sys.stderr)
-            return 1
+            if _run(command, deadline=deadline) != 0:
+                failed_builders.append(command[command.index("--builder") + 1])
+        if failed_builders:
+            print(
+                "source refresh failed for "
+                f"{', '.join(failed_builders)}; checking last-known-good snapshots",
+                file=sys.stderr,
+            )
 
         try:
             refreshed_sources = _available_sources(root)
@@ -365,6 +369,13 @@ def main() -> int:
             result = _run(command, deadline=deadline)
             if result:
                 return result
+        if failed_builders:
+            print(
+                "current snapshots passed validation and were projected, but one or more "
+                "source refreshes failed",
+                file=sys.stderr,
+            )
+            return 1
     return 0
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import manage_vehicle_reference_schedule as schedule
 import refresh_vehicle_reference as refresh
+import run_vehicle_reference_update as update_runner
 from run_vehicle_reference_update import (
     AIS_SOURCE_ID,
     FAA_SOURCE_ID,
@@ -110,6 +111,53 @@ def test_source_manifest_discovery_reads_only_registered_source_ids(tmp_path):
     )
 
     assert _available_sources(tmp_path) == {"urn:source:wikidata"}
+
+
+def test_update_projects_valid_last_good_snapshots_after_source_refresh_failure(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "reference"
+    source_ids = {
+        AIS_SOURCE_ID,
+        FAA_SOURCE_ID,
+        ICAO_SOURCE_IDS[1],
+        "urn:source:wikidata",
+        REFERENCE_RESOLUTION_SOURCE_ID,
+    }
+    for index, source_id in enumerate(sorted(source_ids)):
+        source_dir = root / "sources" / f"source-{index}"
+        source_dir.mkdir(parents=True)
+        (source_dir / "manifest.json").write_text(
+            json.dumps({"source_id": source_id}), encoding="utf-8"
+        )
+
+    executed = []
+
+    def run_command(command, *, deadline):
+        del deadline
+        executed.append(command)
+        if "refresh_vehicle_reference.py" in command[1]:
+            builder = command[command.index("--builder") + 1]
+            return int(builder == "maritime")
+        return 0
+
+    monkeypatch.setattr(update_runner, "_run", run_command)
+    monkeypatch.setattr(
+        update_runner.sys,
+        "argv",
+        ["run_vehicle_reference_update.py", "--root", str(root)],
+    )
+
+    result = update_runner.main()
+
+    assert result == 1
+    assert any("build_reference_crosswalks.py" in command[1] for command in executed)
+    assert any("project_vehicle_reference.py" in command[1] for command in executed)
+    assert any("vehicle_reference_status.py" in command[1] for command in executed)
+    output = capsys.readouterr()
+    assert "maritime" in output.err
+    assert "last-known-good snapshots" in output.err
+    assert "were projected" in output.err
 
 
 def test_scheduler_command_display_hides_database_url():
