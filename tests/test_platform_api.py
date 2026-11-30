@@ -60,6 +60,65 @@ def test_graph_explore_and_lineage(platform_client):
     assert lin.json()["entity_id"] == e1
 
 
+def test_lineage_redacts_events_outside_provenance_scope(platform_client, monkeypatch):
+    c, e1, _e2 = platform_client
+    private_source = "urn:source:lineage-private"
+    allowed_source = "urn:source:lineage-allowed"
+    EventLog(admin.DEFAULT_LOG).append(
+        make_event(
+            "AssertionMade",
+            {
+                "assertion_id": "urn:test:assertion:lineage-provenance",
+                "subject_id": e1,
+                "predicate_iri": "https://example.test/vocab/operatedBy",
+                "object": {"kind": "literal", "value": "Example Operator"},
+                "valid_from": "2026-11-01T00:00:00Z",
+                "recorded_at": "2026-11-02T00:00:00Z",
+                "source_ids": [private_source, allowed_source],
+                "evidence": [
+                    {
+                        "source_id": private_source,
+                        "locator": "https://private.example/report",
+                        "span": {
+                            "start": 0,
+                            "end": 19,
+                            "exact_text": "private source text",
+                        },
+                    },
+                    {
+                        "source_id": allowed_source,
+                        "locator": "https://allowed.example/report",
+                        "span": {
+                            "start": 0,
+                            "end": 22,
+                            "exact_text": "authorized source text",
+                        },
+                    },
+                ],
+            },
+        )
+    )
+    monkeypatch.setenv(
+        "FOUNDRY_PROVENANCE_TOKENS",
+        '{"lineage-reader": ["urn:source:lineage-allowed"]}',
+    )
+
+    anonymous = c.get(f"/api/platform/lineage/{e1}").json()
+    scoped = c.get(
+        f"/api/platform/lineage/{e1}",
+        headers={"Authorization": "Bearer lineage-reader"},
+    ).json()
+
+    assert all(event["event_type"] != "AssertionMade" for event in anonymous["events"])
+    visible = next(event for event in scoped["events"] if event["event_type"] == "AssertionMade")[
+        "payload"
+    ]
+    assert visible["source_ids"] == [allowed_source]
+    assert [item["source_id"] for item in visible["evidence"]] == [allowed_source]
+    assert "private source text" not in str(visible)
+    assert "private.example" not in str(visible)
+
+
 def test_ontology_studio_draft_validation(platform_client):
     c, _e1, _e2 = platform_client
     res = c.get("/api/platform/studio/schema")

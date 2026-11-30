@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 from pyshacl import validate as shacl_validate
 from rdflib import Graph
@@ -37,6 +37,11 @@ from foundry.console.api.admin import (  # noqa: E402
 )
 from foundry.console.api.monitor import _validation_graphs  # noqa: E402
 from foundry.console.api.projection import _read_model, reset_cache  # noqa: E402
+from foundry.console.api.provenance_access import (  # noqa: E402
+    ProvenanceScope,
+    provenance_scope,
+    visible_source_ids,
+)
 from foundry.console.local_auth import CONSOLE_SESSION_COOKIE  # noqa: E402
 from foundry.events import (  # noqa: E402
     EVENT_TYPE_ENTITY_CREATED,
@@ -417,7 +422,10 @@ def platform_studio_validate_draft(request: DraftValidateRequest) -> dict:
 
 
 @router.get("/lineage/{entity_id:path}")
-def platform_lineage(entity_id: str) -> dict:
+def platform_lineage(
+    entity_id: str,
+    scope: Annotated[ProvenanceScope, Depends(provenance_scope)],
+) -> dict:
     """Feature 05: Data Lineage Explorer (Source -> Record -> Identity -> Event -> Projection)."""
     log = EventLog(_admin_log_path())
     identity, _ = _admin_identity(log)
@@ -430,16 +438,23 @@ def platform_lineage(entity_id: str) -> dict:
     rec = identity.store.get(canonical_id)
     loc = model.current_location(canonical_id)
     _, recent = log.recent_events(limit=100)
-    related_events = [
-        {
-            "event_id": e.event_id,
-            "event_type": e.event_type,
-            "occurred_at": e.occurred_at,
-            "payload": e.payload,
-        }
-        for e in recent
-        if canonical_id in json.dumps(e.payload)
-    ][:20]
+    related_events = []
+    for event in recent:
+        if canonical_id not in json.dumps(event.payload):
+            continue
+        payload = _visible_lineage_payload(event.payload, scope)
+        if payload is None:
+            continue
+        related_events.append(
+            {
+                "event_id": event.event_id,
+                "event_type": event.event_type,
+                "occurred_at": event.occurred_at,
+                "payload": payload,
+            }
+        )
+        if len(related_events) == 20:
+            break
 
     return {
         "entity_id": canonical_id,
@@ -456,6 +471,39 @@ def platform_lineage(entity_id: str) -> dict:
         },
         "events": related_events,
     }
+
+
+def _visible_lineage_payload(payload: dict, scope: ProvenanceScope) -> dict | None:
+    """Redact event provenance unless the caller is scoped to its source."""
+    visible = dict(payload)
+    source_id = visible.get("source_id")
+    if source_id is not None and not scope.allows(source_id):
+        return None
+
+    raw_source_ids = visible.get("source_ids")
+    if raw_source_ids is not None:
+        permitted_source_ids = visible_source_ids(raw_source_ids, scope)
+        if raw_source_ids and not permitted_source_ids:
+            return None
+        visible["source_ids"] = permitted_source_ids
+
+    evidence = visible.get("evidence")
+    if isinstance(evidence, list):
+        visible["evidence"] = [
+            item
+            for item in evidence
+            if isinstance(item, dict) and scope.allows(item.get("source_id", item.get("source")))
+        ]
+    elif isinstance(evidence, dict):
+        evidence_source = evidence.get("source_id", evidence.get("source"))
+        if not scope.allows(evidence_source):
+            if not visible.get("source_ids"):
+                return None
+            visible.pop("evidence")
+    elif evidence is not None:
+        visible.pop("evidence")
+
+    return visible
 
 
 @router.get("/resolution/compare")
