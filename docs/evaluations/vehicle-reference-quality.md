@@ -9,6 +9,39 @@ conflicting specifications. It is useful for checking query behavior and
 pipeline invariants; it is not an independently adjudicated gold set and does
 not estimate global maritime or aviation accuracy.
 
+## Independent AIS codebook evaluation (2026-12-01)
+
+`benchmarks/datasets/vehicle_reference/gold/ais-itu-r-m1371-6-table51.csv`
+contains all 99 Table 51 identifiers, labels and category headings, manually
+transcribed from the official ITU-R M.1371-6 (02/2026) PDF. It is separate
+from the project DOCX parser output, while using the same authority and
+edition. This measures parsing and exact code-to-concept mapping; it does not
+provide a second-source adjudication of the ITU standard or validate the type
+reported for any physical vessel.
+
+The evaluation on 2026-12-01 compared the current ITU snapshot with all active
+Open Waters `vehicle:reportedClassificationCode` assertions in the configured
+local event log. The read model returned the expected identifier, label and
+category for all 99 gold codes. Among 8,283 source assertions spanning 79
+distinct codes, 8,283 mapped exactly to the pinned ITU concept (100%), and all
+8,283 had source evidence with a locator (100%). The check verifies that each
+assertion's scheme and code signal agrees with its literal code and the exact
+scheme-scoped lookup. It does not test whether Open Waters reported the right
+type for the vessel.
+
+The reproducible report is
+`benchmarks/evaluations/reports/vehicle-reference-gold-v1.json`. Run it with
+`make vehicle-reference-gold-eval`; the command reads the configured local
+event log and reference root. Use `REFERENCE_GOLD_EVAL_ARGS` to pass
+`--event-log`, `--reference-root`, `--snapshot-id`, `--gold` or `--output`.
+The report contains only aggregate counts, AIS codes, public ITU labels,
+snapshot provenance and a digest of the evaluated assertion fields; it does
+not expose vessel or entity identifiers.
+
+This result closes the codebook mapping check for the observed AIS values. The
+independently adjudicated crosswalk precision target and physical vessel type
+classification accuracy remain unmeasured. Candidate links remain review-only.
+
 ## Ablation
 
 | Configuration | Data included |
@@ -208,13 +241,14 @@ candidate counts, clean status, and HTTP 200 for all five smoke routes. The prio
 reference dump also restored into an isolated test database with its recorded
 134,219-row and 14,405-candidate counts.
 
-Crosswalk precision and global classification accuracy remain unestimated:
-the fixture has no independent human adjudication, and a `candidate` mapping is
-a review state rather than an accepted identity. The report also surfaces
-incomplete fixture assertions instead of treating missing evidence as a
-correctly sourced fact. The 14,805 current candidate count records review work,
-not measured precision. A human-adjudicated gold set and representative
-production traffic are still needed to measure accuracy and production latency.
+Crosswalk precision and physical classification accuracy remain unestimated:
+the codebook gold set checks ITU parsing and mapping, while a `candidate`
+crosswalk remains a review state rather than an accepted identity. The report
+also surfaces incomplete fixture assertions instead of treating missing
+evidence as a correctly sourced fact. The 14,805 current candidate count
+records review work, not measured precision. Human adjudication of crosswalks,
+verified vessel particulars, and representative production traffic are still
+needed to measure those outcomes and production latency.
 
 ## TCP loopback and concurrent HTTP probe
 
@@ -262,6 +296,14 @@ projection, but does not represent an external network, load balancer or
 observed production traffic. The benchmark report records the request parameters
 and response sizes.
 
+A second local run on 2026-11-30 used the current 14,729-candidate projection,
+10 warm-ups and 51 measured requests per worker and route. At 10 concurrent
+workers, the AIS lookup reached p95 12.677 ms and 1,006.32 requests/s; the
+one-row candidate page reached p95 18.579 ms and 726.28 requests/s. At one
+worker, their p95 values were 3.942 ms and 11.001 ms. The complete results are
+in `benchmarks/evaluations/reports/vehicle-reference-http-tcp-2026-11-30.json`.
+These remain loopback measurements, not external production traffic.
+
 ## Design targets
 
 These are acceptance targets, not current results:
@@ -284,9 +326,10 @@ Run the offline pilot and write its report to the committed benchmark path:
 make vehicle-reference-eval
 ```
 
-The evaluator is offline. Its report includes checksums for the source fixture,
-queries, expected results, relevant ontology files and evaluator code. The
-PostgreSQL scale probe is separate and synthetic. The loopback HTTP benchmark
-measures the current local PostgreSQL projection; representative external
-production traffic, crosswalk precision and global classification accuracy
-remain unmeasured.
+The CQ evaluator is offline. Its report includes checksums for the source
+fixture, queries, expected results, relevant ontology files and evaluator
+code. The separate AIS gold evaluator checks exact mapping against the pinned
+ITU codebook and records the local assertion population without entity IDs.
+The PostgreSQL scale probe is synthetic. The loopback HTTP benchmark measures
+the local PostgreSQL projection. External production traffic, crosswalk
+precision and physical vessel type accuracy remain unmeasured.

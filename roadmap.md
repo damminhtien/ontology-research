@@ -743,10 +743,22 @@ adapter source. It covers local lookups after index construction, not
 PostgreSQL or HTTP/API latency. The report also records 41/41 legacy and
 10/10 Vehicle Reference CQs on RDFLib. These are controlled fixture and local
 adapter results, not
-independent gold or production accuracy. Crosswalk precision, global type
-classification accuracy and production API latency remain unestimated because
-there is no independently adjudicated gold set or representative snapshots
-covering both domains. See `docs/evaluations/vehicle-reference-quality.md`.
+independent gold or production accuracy. A pinned ITU Table 51 codebook gold
+set now verifies exact maritime code-to-concept mapping, but does not adjudicate
+crosswalks or vessel particulars. Crosswalk precision, physical type
+classification accuracy, global aviation accuracy and production API latency
+remain unestimated. See `docs/evaluations/vehicle-reference-quality.md`.
+
+**AIS codebook gold evaluation (2026-12-01):** manually transcribed the 99
+ITU-R M.1371-6 Table 51 rows into
+`benchmarks/datasets/vehicle_reference/gold/ais-itu-r-m1371-6-table51.csv`
+and added `tools/evaluate_vehicle_reference_gold.py` plus
+`make vehicle-reference-gold-eval`. On the current local event log, the check
+matched 99/99 code concepts and 8,283/8,283 Open Waters classification
+assertions across 79 codes; all 8,283 assertions had source locators. The
+report is `benchmarks/evaluations/reports/vehicle-reference-gold-v1.json`.
+This confirms codebook parsing/mapping only; source-reported type correctness,
+crosswalk precision and external production traffic remain open.
 
 ##### Bước 9 — Scale và cập nhật tự động
 

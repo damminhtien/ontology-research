@@ -1,0 +1,100 @@
+code,category,label
+01,Special purpose ship,Science / Research vessel
+02,Special purpose ship,Training vessel
+03,Special purpose ship,Ship owned or operated by a government
+04,Special purpose ship,Ice breaker
+05,Special purpose ship,Buoy (Aids to Navigation) tender
+06,Special purpose ship,Cable layer
+07,Special purpose ship,Pipe layer
+08,Special purpose ship,Reserved for future use
+09,Special purpose ship,"Special purpose ship, no additional information"
+10,Support vessel,Reserved for future use
+11,Support vessel,"FPSO (Floating, Production, Storage, Offloading) vessel"
+12,Support vessel,Fish factory ship
+13,Support vessel,Fish farm support vessel
+14,Support vessel,"Offshore support vessel, etc."
+15,Support vessel,Reserved for future use
+16,Support vessel,Reserved for future use
+17,Support vessel,Construction vessel
+18,Support vessel,Crew boat
+19,Support vessel,"Support vessel, no additional information"
+20,Wing-in-ground vessel,"WIG, all ships of this type"
+21,Wing-in-ground vessel,"WIG, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category X"
+22,Wing-in-ground vessel,"WIG, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Y"
+23,Wing-in-ground vessel,"WIG, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Z"
+24,Wing-in-ground vessel,"WIG, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category OS"
+25,Wing-in-ground vessel,Reserved for future use
+26,Wing-in-ground vessel,Reserved for future use
+27,Wing-in-ground vessel,Reserved for future use
+28,Wing-in-ground vessel,Reserved for future use
+29,Wing-in-ground vessel,"WIG vessel, no additional information"
+30,Special craft,Fishing vessel
+31,Special craft,Towing
+32,Special craft,"Towing and length of the tow exceeds 200 m or breadth exceeds 25 m"
+33,Special craft,Dredger
+34,Special craft,Diving vessel
+35,Special craft,Warship or naval auxiliary
+36,Special craft,Sailing vessel
+37,Special craft,Pleasure motor craft
+38,Special craft,Trawler
+39,Special craft,Patrol vessel
+40,High-speed craft (HSC),"HSC, all ships of this type"
+41,High-speed craft (HSC),"HSC, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category X"
+42,High-speed craft (HSC),"HSC, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Y"
+43,High-speed craft (HSC),"HSC, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Z"
+44,High-speed craft (HSC),"HSC, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category OS"
+45,High-speed craft (HSC),"HSC, carrying passengers"
+46,High-speed craft (HSC),"HSC Ro-Ro ship (vehicle / rail)"
+47,High-speed craft (HSC),Reserved for future use
+48,High-speed craft (HSC),Reserved for future use
+49,High-speed craft (HSC),"HSC, no additional information"
+50,Special craft,Pilot vessel
+51,Special craft,Search and rescue vessels
+52,Special craft,Tugs
+53,Special craft,Port or fish tenders
+54,Special craft,Anti-pollution or firefighting responder
+55,Special craft,Law enforcement vessels
+56,Special craft,Spare 1 – for assignments to local vessels
+57,Special craft,Spare 2 – for assignments to local vessels
+58,Special craft,"Medical transports (as defined in the 1949 Geneva Conventions and Additional Protocols)"
+59,Special craft,Ships of States not parties to an armed conflict
+60,Passenger ships,"Passenger ships, all ships of this type"
+61,Passenger ships,"Passenger ships, carrying DG and/or MHB, HS, or MP cargo, IMO hazard or pollutant category X"
+62,Passenger ships,"Passenger ships, carrying DG and/or MHB, HS, or MP cargo, IMO hazard or pollutant category Y"
+63,Passenger ships,"Passenger ships, carrying DG and/or MHB, HS, or MP cargo, IMO hazard or pollutant category Z"
+64,Passenger ships,"Passenger ships, carrying DG and/or MHB, HS, or MP cargo, IMO hazard or pollutant category OS"
+65,Passenger ships,Passenger (cruise) ship
+66,Passenger ships,Passenger (ferry) ship
+67,Passenger ships,"Passenger (excursion) ship (i.e. harbour cruise boat, whale watcher, etc.)"
+68,Passenger ships,Reserved for future use
+69,Passenger ships,"Passenger ships, no additional information"
+70,Cargo ships,"Cargo ships, all ships of this type"
+71,Cargo ships,"Cargo ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category X"
+72,Cargo ships,"Cargo ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Y"
+73,Cargo ships,"Cargo ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Z"
+74,Cargo ships,"Cargo ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category OS"
+75,Cargo ships,"Cargo ship, bulk carrier"
+76,Cargo ships,"Cargo ship, container ship"
+77,Cargo ships,"Cargo ship, roll-on-roll-off carrier"
+78,Cargo ships,"Cargo ship, landing craft"
+79,Cargo ships,"Cargo ships, no additional information"
+80,Tanker(s),"Tanker(s), all ships of this type"
+81,Tanker(s),"Tanker(s), carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category X"
+82,Tanker(s),"Tanker(s), carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Y"
+83,Tanker(s),"Tanker(s), carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Z"
+84,Tanker(s),"Tanker(s), carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category OS"
+85,Tanker(s),"Tanker(s), non-hazardous or non-pollutant carrier"
+86,Tanker(s),"Integrated / articulated tug and tank barge (ABCD values should reflect tug and barge dimensions)"
+87,Tanker(s),Reserved for future use
+88,Tanker(s),Reserved for future use
+89,Tanker(s),"Tanker(s), no additional information"
+90,Other types of ship,Other types of ship
+91,Other types of ship,"Other types of ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category X"
+92,Other types of ship,"Other types of ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Y"
+93,Other types of ship,"Other types of ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category Z"
+94,Other types of ship,"Other types of ships, carrying DG and/or MHB, HS, or MP, IMO hazard or pollutant category OS"
+95,Other types of ship,Reserved for future use
+96,Other types of ship,Reserved for future use
+97,Other types of ship,Reserved for future use
+98,Other types of ship,Reserved for future use
+99,Other types of ship,"Other types of ship, no additional information"
