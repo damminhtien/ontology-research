@@ -73,6 +73,7 @@ nav:
       - Offline RDF export: guides/rdf-export.md
       - Geofabrik OSM import: guides/osm-geofabrik-import.md
       - GeoServer map layer: guides/geoserver-console.md
+      - Data Catalog: guides/data-catalog.md
       - Oxigraph snapshot evaluation: guides/oxigraph-evaluation.md
       - Vehicle Reference quality evaluation: evaluations/vehicle-reference-quality.md
       - OWL 2 DL migration: migrations/ontology-owl2dl-major-2026.md

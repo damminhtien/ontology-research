@@ -72,11 +72,8 @@ def event_stats() -> dict:
             "by_type": {},
             "message": "No configured event log is available.",
         }
-    by_type: dict[str, int] = {}
-    total = 0
-    for event in log.iter_all():
-        total += 1
-        by_type[event.event_type] = by_type.get(event.event_type, 0) + 1
+    by_type = log.event_type_counts()
+    total = sum(by_type.values())
     return {"exists": True, "path": str(path), "total": total, "by_type": by_type}
 
 

@@ -218,11 +218,15 @@ class TestMonitorEndpoints:
         log.append(make_event("EntityCreated", {"entity_id": "urn:x:2"}))
         monkeypatch.setenv("FOUNDRY_EVENT_LOG", str(log_path))
 
-        stats = client.get("/api/monitor/events/stats").json()
-        assert stats["total"] == 2 and stats["by_type"]["EntityCreated"] == 2
-
         recent = client.get("/api/monitor/events/recent", params={"limit": 1}).json()
         assert recent["returned"] == 1
+
+        def iter_all_must_not_be_used(_log):
+            raise AssertionError("event stats must use the indexed count query")
+
+        monkeypatch.setattr(EventLog, "iter_all", iter_all_must_not_be_used)
+        stats = client.get("/api/monitor/events/stats").json()
+        assert stats["total"] == 2 and stats["by_type"]["EntityCreated"] == 2
 
     def test_archived_only_log_remains_visible(self, tmp_path, monkeypatch, client):
         from foundry.console.api import projection

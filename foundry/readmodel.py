@@ -14,8 +14,10 @@ Design contract (ADR-0004):
 
 from __future__ import annotations
 
+import json
 import pickle
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -45,6 +47,88 @@ def parse_instant(text: str) -> datetime:
 def format_instant(moment: datetime) -> str:
     """Format an aware datetime as xsd:dateTime with trailing Z for UTC."""
     return moment.isoformat().replace("+00:00", "Z")
+
+
+def _catalog_filter_matches(value: object, query: str, operator: str) -> bool:
+    """Apply one typed preview comparison to an in-memory read-model value."""
+    if operator == "contains":
+        return query.casefold() in json.dumps(value, ensure_ascii=False, default=str).casefold()
+    if isinstance(value, (list, tuple, set)) and operator in {"eq", "neq"}:
+        found = query in value
+        return found if operator == "eq" else not found
+    if value is None:
+        return operator == "eq" and query.casefold() == "null"
+    if isinstance(value, str):
+        try:
+            actual_time = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            expected_time = datetime.fromisoformat(query.replace("Z", "+00:00"))
+        except ValueError:
+            actual_time = expected_time = None
+        if actual_time is not None and expected_time is not None:
+            if actual_time.tzinfo is None:
+                actual_time = actual_time.replace(tzinfo=UTC)
+            if expected_time.tzinfo is None:
+                expected_time = expected_time.replace(tzinfo=UTC)
+            try:
+                if operator == "eq":
+                    return actual_time == expected_time
+                if operator == "neq":
+                    return actual_time != expected_time
+                if operator == "gt":
+                    return actual_time > expected_time
+                if operator == "gte":
+                    return actual_time >= expected_time
+                if operator == "lt":
+                    return actual_time < expected_time
+                if operator == "lte":
+                    return actual_time <= expected_time
+            except TypeError:
+                return False
+    expected: object = query
+    if isinstance(value, bool):
+        if query.casefold() not in {"true", "false"}:
+            return False
+        expected = query.casefold() == "true"
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            expected = float(query)
+        except ValueError:
+            return False
+    try:
+        if operator == "eq":
+            return value == expected
+        if operator == "neq":
+            return value != expected
+        if operator == "gt":
+            return value > expected
+        if operator == "gte":
+            return value >= expected
+        if operator == "lt":
+            return value < expected
+        if operator == "lte":
+            return value <= expected
+    except TypeError:
+        return False
+    return False
+
+
+def _catalog_sort_key(value: object) -> tuple[int, object]:
+    """Keep preview ordering deterministic across mixed typed read-model values."""
+    if value is None:
+        return (3, "")
+    if isinstance(value, bool):
+        return (0, int(value))
+    if isinstance(value, (int, float)):
+        return (0, float(value))
+    if isinstance(value, str):
+        try:
+            moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return (2, value.casefold())
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        return (1, moment)
+    return (2, json.dumps(value, ensure_ascii=False, default=str).casefold())
 
 
 def parse_crs84_location(location_uri: str) -> tuple[float, float] | None:
@@ -375,8 +459,42 @@ class ReadModelStore(Protocol):
         limit: int,
         offset: int,
         bbox: tuple[float, float, float, float] | None = None,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
     ) -> QueryPage[dict]:
         """Page each entity's latest source-backed coordinate observation."""
+        ...
+
+    def catalog_entities_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
+    ) -> QueryPage[EntityView]:
+        """Page current entity records for authorized catalog inspection."""
+        ...
+
+    def catalog_assertions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
+    ) -> QueryPage[dict]:
+        """Page assertion ledger rows for authorized catalog inspection."""
+        ...
+
+    def catalog_semantic_counts(self) -> dict[str, dict[str, int]]:
+        """Return bounded class and predicate count aggregates for the catalog."""
         ...
 
     def stats(self, now: datetime | None = None) -> dict:
@@ -747,6 +865,107 @@ class ReadModel:
             has_more=offset + len(items) < total,
         )
 
+    def catalog_entities_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
+    ) -> QueryPage[EntityView]:
+        """Return a stable bounded page of current live entities."""
+        views = [
+            view
+            for entity_id in sorted(self._entities)
+            if entity_id not in self._merged_into
+            if (view := self.get_entity(entity_id)) is not None
+        ]
+        allowed = {"entity_id", "entity_type", "name", "first_seen", "last_event_time"}
+        if filter_col and filter_val is not None and filter_col in allowed:
+            views = [
+                view
+                for view in views
+                if _catalog_filter_matches(getattr(view, filter_col), filter_val, filter_operator)
+            ]
+        if sort_by in allowed:
+            views.sort(key=lambda view: _catalog_sort_key(getattr(view, sort_by)))
+        else:
+            views.sort(key=lambda view: view.entity_id)
+        total = len(views)
+        items = tuple(views[offset : offset + limit])
+        return QueryPage(items, total, limit, offset, offset + len(items) < total)
+
+    def catalog_assertions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
+    ) -> QueryPage[dict]:
+        """Return an ordered bounded page of the assertion ledger."""
+        assertion_ids = sorted(
+            self._assertions,
+            key=lambda assertion_id: (
+                self._assertions[assertion_id].recorded_at,
+                assertion_id,
+            ),
+            reverse=True,
+        )
+        items = [
+            assertion
+            for assertion_id in assertion_ids
+            if (assertion := self.get_assertion(assertion_id)) is not None
+        ]
+        allowed = {
+            "assertion_id",
+            "subject_id",
+            "subject_status",
+            "predicate_iri",
+            "valid_from",
+            "valid_until",
+            "recorded_at",
+            "status",
+            "evidence_quality",
+        }
+        if filter_col and filter_val is not None and filter_col in allowed:
+            items = [
+                item
+                for item in items
+                if _catalog_filter_matches(item.get(filter_col), filter_val, filter_operator)
+            ]
+        if sort_by in allowed:
+            items.sort(key=lambda item: _catalog_sort_key(item.get(sort_by)))
+        else:
+            items.sort(
+                key=lambda item: (item.get("recorded_at") or "", item["assertion_id"]),
+                reverse=True,
+            )
+        total = len(items)
+        page = tuple(items[offset : offset + limit])
+        return QueryPage(page, total, limit, offset, offset + len(page) < total)
+
+    def catalog_semantic_counts(self) -> dict[str, dict[str, int]]:
+        """Aggregate current entity types and assertion predicates in memory."""
+        entity_types = Counter(
+            record.entity_type
+            for entity_id, record in self._entities.items()
+            if entity_id not in self._merged_into
+        )
+        predicates = Counter(
+            str(assertion.predicate_iri)
+            for assertion in self._assertions.values()
+            if assertion.predicate_iri
+        )
+        return {
+            "entity_types": dict(sorted(entity_types.items())),
+            "assertion_predicates": dict(sorted(predicates.items())),
+        }
+
     def current_location(self, entity_id: str) -> LocationFact | None:
         """Return the unique location active now, or ``None`` for none/conflict."""
         return self.location_resolution(entity_id, datetime.now(UTC)).fact
@@ -901,6 +1120,10 @@ class ReadModel:
         limit: int,
         offset: int,
         bbox: tuple[float, float, float, float] | None = None,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
     ) -> QueryPage[dict]:
         """Return latest source-backed coordinates without implying they are live.
 
@@ -997,6 +1220,41 @@ class ReadModel:
                     else item["longitude"] >= west or item["longitude"] <= east
                 )
             ]
+        allowed = {
+            "entity_id",
+            "name",
+            "entity_type",
+            "location_uri",
+            "observed_at",
+            "recorded_at",
+            "latitude",
+            "longitude",
+            "source_ids",
+            "assertion_ids",
+        }
+        if filter_col and filter_val is not None and filter_col in allowed:
+            positions = [
+                item
+                for item in positions
+                if _catalog_filter_matches(item.get(filter_col), filter_val, filter_operator)
+            ]
+        if sort_by in allowed:
+            positions.sort(
+                key=lambda item: (
+                    _catalog_sort_key(item.get(sort_by)),
+                    item["entity_id"],
+                    item["location_uri"],
+                )
+            )
+        else:
+            positions.sort(
+                key=lambda item: (
+                    parse_instant(item["observed_at"]),
+                    item["entity_id"],
+                    item["location_uri"],
+                ),
+                reverse=True,
+            )
         total = len(positions)
         items = tuple(positions[offset : offset + limit])
         return QueryPage(

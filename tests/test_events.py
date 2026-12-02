@@ -139,6 +139,18 @@ class TestAppendOnlyLog:
         assert [(event.sequence, event.payload["n"]) for event in recent] == [(3, 2)]
         assert log.recent_events(limit=2)[1][0].sequence == 3
 
+    def test_event_type_counts_use_the_sidecar_index(self, tmp_path):
+        log = EventLog(tmp_path / "type-counts.jsonl", max_segment_bytes=1)
+        log.extend(
+            [
+                make_event("EntityCreated", {"n": 1}),
+                make_event("DocumentRegistered", {"document_id": "urn:doc:1"}),
+                make_event("EntityCreated", {"n": 2}),
+            ]
+        )
+
+        assert log.event_type_counts() == {"DocumentRegistered": 1, "EntityCreated": 2}
+
     def test_iter_recent_events_pages_newest_first_with_type_filter(self, tmp_path):
         log = EventLog(tmp_path / "recent-pages.jsonl", max_segment_bytes=1)
         log.extend(

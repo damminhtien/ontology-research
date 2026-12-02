@@ -44,6 +44,7 @@ from foundry.versioning import LAKE_VERSION
 MANIFEST_NAME = "manifest.json"
 MANIFEST_JOURNAL_NAME = "manifest.jsonl"
 EVENT_INDEX_NAME = "event_ids.sqlite3"
+MAX_LAKE_QUERY_ROWS = 10_000
 
 
 def default_lake_root() -> Path:
@@ -89,9 +90,9 @@ class LakeFile:
             path=str(data["path"]),
             rows=int(data["rows"]),
             bytes=int(data["bytes"]),
-            min_occurred_at=str(data["min_occurred_at"]),
-            max_occurred_at=str(data["max_occurred_at"]),
-            written_at=str(data["written_at"]),
+            min_occurred_at=str(data.get("min_occurred_at", "")),
+            max_occurred_at=str(data.get("max_occurred_at", "")),
+            written_at=str(data.get("written_at", "")),
         )
 
 
@@ -666,9 +667,109 @@ class LakeWriter:
         tmp.replace(self.manifest_path())
 
     def read_manifest(self) -> list[LakeFile]:
-        """Return the current file set from the indexed manifest journal."""
+        """Return the current manifest file set, migrating legacy metadata if needed."""
+        manifest_path = self.manifest_path()
+        if not manifest_path.is_file():
+            return []
         with self._manifest_lock():
-            return self._read_manifest_entries_locked()
+            try:
+                snapshot = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                snapshot = None
+            if isinstance(snapshot, dict) and isinstance(snapshot.get("files"), list):
+                manifest_format = snapshot.get("manifest_format", 1)
+                if (
+                    not isinstance(manifest_format, bool)
+                    and isinstance(manifest_format, int)
+                    and 1 <= manifest_format < 2
+                ):
+                    self._write_manifest(snapshot)
+                    self.manifest_journal_path.touch(exist_ok=True)
+        return self.read_manifest_metadata()
+
+    def read_manifest_metadata(self) -> list[LakeFile]:
+        """Read the current manifest and journal without Parquet or index scans."""
+        manifest_path = self.manifest_path()
+        if not manifest_path.is_file():
+            return []
+
+        with self._manifest_lock():
+            try:
+                snapshot = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise LakeError("invalid lake manifest snapshot") from exc
+            if not isinstance(snapshot, dict) or not isinstance(snapshot.get("files"), list):
+                raise LakeError("invalid lake manifest snapshot files list")
+
+            manifest_format = snapshot.get("manifest_format", 1)
+            if (
+                isinstance(manifest_format, bool)
+                or not isinstance(manifest_format, int)
+                or manifest_format < 1
+                or manifest_format > 2
+            ):
+                raise LakeError(f"unsupported lake manifest format: {manifest_format!r}")
+
+            entries: dict[str, LakeFile] = {}
+            for raw_entry in snapshot["files"]:
+                entry = self._manifest_entry(raw_entry)
+                entries[entry.path] = entry
+
+            if manifest_format == 2:
+                if snapshot.get("journal_file") != MANIFEST_JOURNAL_NAME:
+                    raise LakeError("unsupported lake manifest journal")
+                journal_path = self.manifest_journal_path
+                if not journal_path.is_file():
+                    raise LakeError("lake manifest journal is missing")
+                try:
+                    with journal_path.open("rb") as journal:
+                        for line in journal:
+                            if not line.endswith(b"\n"):
+                                raise LakeError(
+                                    "lake manifest journal contains an incomplete record"
+                                )
+                            try:
+                                change = json.loads(line)
+                                if not isinstance(change, dict):
+                                    raise ValueError("journal change must be an object")
+                                operation = change.get("op")
+                                if operation == "add":
+                                    entry = self._manifest_entry(change.get("file"))
+                                    entries[entry.path] = entry
+                                elif operation == "remove":
+                                    path = change.get("path")
+                                    if not isinstance(path, str) or not path:
+                                        raise ValueError("removed manifest path must be a string")
+                                    entries.pop(path, None)
+                                else:
+                                    raise ValueError(f"unknown manifest operation: {operation!r}")
+                            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                                raise LakeError("invalid lake manifest journal record") from exc
+                except OSError as exc:
+                    raise LakeError("could not read lake manifest journal") from exc
+
+            return [entries[path] for path in sorted(entries)]
+
+    @staticmethod
+    def _manifest_entry(value: object) -> LakeFile:
+        """Parse one manifest entry and attach consistent corruption context."""
+        if not isinstance(value, dict):
+            raise LakeError("lake manifest entries must be objects")
+        if isinstance(value.get("rows"), bool) or isinstance(value.get("bytes"), bool):
+            raise LakeError("lake manifest row and byte counts must be integers")
+        try:
+            entry = LakeFile.from_dict(value)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LakeError("invalid lake manifest file entry") from exc
+        if (
+            not entry.path
+            or Path(entry.path).is_absolute()
+            or ".." in Path(entry.path).parts
+            or entry.rows < 0
+            or entry.bytes < 0
+        ):
+            raise LakeError("invalid lake manifest file path or counts")
+        return entry
 
     def _read_manifest_entries_locked(self) -> list[LakeFile]:
         """Read current file metadata while the manifest lock is held."""
@@ -693,11 +794,12 @@ class LakeWriter:
         ]
 
     def verify(self) -> int:
-        """Check manifest integrity; returns total rows verified.
+        """Check manifest and Parquet footer metadata; return registered row count.
 
         Every manifest entry must exist on disk with the recorded size and
-        row count; every Parquet file on disk must be registered. Raises
-        :class:`LakeError` on the first mismatch.
+        footer row count; every Parquet file on disk must be registered. This
+        metadata-only check avoids decoding every data page. Use
+        :meth:`verify_contents` for a bounded-memory full read.
         """
         import pyarrow.parquet as pq
 
@@ -713,13 +815,56 @@ class LakeWriter:
                 raise LakeError(
                     f"{entry.path}: size mismatch (manifest {entry.bytes}, disk {actual_bytes})"
                 )
-            table = pq.read_table(abs_path)
-            if table.num_rows != entry.rows:
+            row_count = pq.ParquetFile(abs_path).metadata.num_rows
+            if row_count != entry.rows:
                 raise LakeError(
-                    f"{entry.path}: row mismatch (manifest {entry.rows}, disk {table.num_rows})"
+                    f"{entry.path}: row mismatch (manifest {entry.rows}, disk {row_count})"
                 )
-            total += table.num_rows
+            total += row_count
         on_disk = {p.relative_to(self._root).as_posix() for p in self._root.rglob("*.parquet")}
+        unregistered = on_disk - registered
+        if unregistered:
+            raise LakeError(f"unregistered parquet files: {sorted(unregistered)[:5]}")
+        return total
+
+    def verify_contents(self, *, batch_size: int = 65_536) -> int:
+        """Read every registered Parquet data page in bounded batches.
+
+        This slower integrity check detects unreadable pages while keeping
+        memory proportional to ``batch_size``. It is intentionally separate
+        from the metadata-only :meth:`verify` used for routine checks.
+        """
+        import pyarrow.parquet as pq
+
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+
+        entries = self.read_manifest()
+        registered = {entry.path for entry in entries}
+        total = 0
+        for entry in entries:
+            abs_path = self._root / entry.path
+            if not abs_path.is_file():
+                raise LakeError(f"manifest entry missing on disk: {entry.path}")
+            actual_bytes = abs_path.stat().st_size
+            if actual_bytes != entry.bytes:
+                raise LakeError(
+                    f"{entry.path}: size mismatch (manifest {entry.bytes}, disk {actual_bytes})"
+                )
+            try:
+                parquet_file = pq.ParquetFile(abs_path)
+                row_count = sum(batch.num_rows for batch in parquet_file.iter_batches(batch_size))
+            except Exception as exc:
+                raise LakeError(f"{entry.path}: unreadable Parquet contents") from exc
+            if row_count != entry.rows:
+                raise LakeError(
+                    f"{entry.path}: row mismatch (manifest {entry.rows}, disk {row_count})"
+                )
+            total += row_count
+
+        on_disk = {
+            path.relative_to(self._root).as_posix() for path in self._root.rglob("*.parquet")
+        }
         unregistered = on_disk - registered
         if unregistered:
             raise LakeError(f"unregistered parquet files: {sorted(unregistered)[:5]}")
@@ -742,13 +887,21 @@ def persist_events(events: list[SemanticEvent], root: Path) -> list[LakeFile]:
     return files
 
 
-def lake_query(sql: str, root: Path | None = None) -> list[dict[str, Any]]:
-    """Run one DuckDB SQL query over the whole lake; returns rows as dicts.
+def lake_query(
+    sql: str,
+    root: Path | None = None,
+    *,
+    max_rows: int = MAX_LAKE_QUERY_ROWS,
+) -> list[dict[str, Any]]:
+    """Run one DuckDB SQL query over the whole lake with a bounded result.
 
     The SQL sees a single relation ``events`` covering every registered
     Parquet file, with Hive partition columns materialized (``event_date``).
+    Results are fetched in batches and fail closed if they exceed ``max_rows``.
     DuckDB is an optional dependency; a clear error is raised when missing.
     """
+    if max_rows < 1 or max_rows > MAX_LAKE_QUERY_ROWS:
+        raise ValueError(f"max_rows must be between 1 and {MAX_LAKE_QUERY_ROWS}")
     try:
         import duckdb
     except ImportError as exc:  # pragma: no cover - depends on env
@@ -768,6 +921,17 @@ def lake_query(sql: str, root: Path | None = None) -> list[dict[str, Any]]:
         f"CREATE VIEW events AS SELECT * FROM read_parquet([{quoted}], "
         f"hive_partitioning=true, union_by_name=true)"
     )
-    result = con.execute(sql)
-    columns = [d[0] for d in result.description]
-    return [dict(zip(columns, row, strict=True)) for row in result.fetchall()]
+    try:
+        result = con.execute(sql)
+        columns = [d[0] for d in result.description]
+        rows: list[tuple[Any, ...]] = []
+        while len(rows) <= max_rows:
+            batch = result.fetchmany(min(1_000, max_rows + 1 - len(rows)))
+            if not batch:
+                break
+            rows.extend(batch)
+        if len(rows) > max_rows:
+            raise LakeError(f"query result exceeds the {max_rows}-row limit")
+        return [dict(zip(columns, row, strict=True)) for row in rows]
+    finally:
+        con.close()
