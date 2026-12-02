@@ -1,0 +1,132 @@
+{
+  "crosswalk": {
+    "groups": {
+      "ais/all": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "conservative_lower_bound": null,
+        "correct": 0,
+        "incorrect": 0,
+        "population": 25,
+        "sample": 25,
+        "status": "insufficient_evidence",
+        "unresolved": 25
+      },
+      "faa/fuzzy_candidate": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "conservative_lower_bound": null,
+        "correct": 0,
+        "incorrect": 0,
+        "population": 1957,
+        "sample": 300,
+        "status": "insufficient_evidence",
+        "unresolved": 300
+      },
+      "icao/alias_candidate": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "conservative_lower_bound": null,
+        "correct": 0,
+        "incorrect": 0,
+        "population": 17,
+        "sample": 17,
+        "status": "insufficient_evidence",
+        "unresolved": 17
+      },
+      "icao/fuzzy_candidate": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "conservative_lower_bound": null,
+        "correct": 0,
+        "incorrect": 0,
+        "population": 12730,
+        "sample": 300,
+        "status": "insufficient_evidence",
+        "unresolved": 300
+      }
+    },
+    "relations": {},
+    "review_status": {
+      "waiting_for_reviews": 642
+    },
+    "sample": 642,
+    "sources": {
+      "ais": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "status": "insufficient_evidence"
+      },
+      "faa": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "status": "insufficient_evidence"
+      },
+      "icao": {
+        "adjudicated_coverage": 0.0,
+        "adjudicated_precision": null,
+        "status": "insufficient_evidence"
+      }
+    },
+    "target": 0.99
+  },
+  "generated_at": "2026-12-02T09:18:26.958792+00:00",
+  "manifest_sha256": "976dd3fba56e6340586f727297a5632748c46c4218de824feccdab34d9f0232d",
+  "version": 1,
+  "vessel_classification": {
+    "accuracy": null,
+    "by_group": {
+      "cargo": {
+        "accuracy": null,
+        "correct": 0,
+        "verified": 0
+      },
+      "passenger": {
+        "accuracy": null,
+        "correct": 0,
+        "verified": 0
+      },
+      "tanker": {
+        "accuracy": null,
+        "correct": 0,
+        "verified": 0
+      }
+    },
+    "cohort": 1630,
+    "confusion_matrix": {
+      "cargo": {
+        "cargo": 0,
+        "passenger": 0,
+        "tanker": 0,
+        "unknown": 0
+      },
+      "passenger": {
+        "cargo": 0,
+        "passenger": 0,
+        "tanker": 0,
+        "unknown": 0
+      },
+      "tanker": {
+        "cargo": 0,
+        "passenger": 0,
+        "tanker": 0,
+        "unknown": 0
+      }
+    },
+    "correct": 0,
+    "exclusions": {
+      "no_registry_records": 1630
+    },
+    "minimum_verified_in_scope": 150,
+    "prediction_coverage": null,
+    "prediction_status": {
+      "missing_ambiguous_or_unresolved": 36,
+      "resolved": 1078,
+      "unclassified_code": 516
+    },
+    "status": "insufficient_evidence",
+    "target": 0.98,
+    "verified_in_scope": 0,
+    "verified_registry_coverage": 0.0
+  }
+}

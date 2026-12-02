@@ -164,6 +164,9 @@ vehicle-reference-gold-eval:
 		--output benchmarks/evaluations/reports/vehicle-reference-gold-v1.json \
 		$(REFERENCE_GOLD_EVAL_ARGS)
 
+vehicle-reference-reviews:
+	$(PY) tools/evaluate_vehicle_reference_reviews.py $(REFERENCE_REVIEW_ARGS)
+
 vehicle-reference-postgres-benchmark:
 	$(PY) tools/benchmark_vehicle_reference_postgres.py \
 		--database-url $(DATABASE_URL) $(REFERENCE_POSTGRES_BENCHMARK_ARGS)

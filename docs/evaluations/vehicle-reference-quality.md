@@ -42,6 +42,36 @@ This result closes the codebook mapping check for the observed AIS values. The
 independently adjudicated crosswalk precision target and physical vessel type
 classification accuracy remain unmeasured. Candidate links remain review-only.
 
+## Crosswalk and physical-vessel review (2026-12-02)
+
+The adjudication queue pins the 2026-11-30 resolution snapshot and its input
+snapshots. It contains all 25 AIS candidates, all 17 ICAO alias candidates,
+and 300 seeded samples from each of the 1,957 FAA and 12,730 ICAO fuzzy
+candidates. Each queue item includes the source and target records without
+the matching score. Two independent reviewers and, when needed, an arbitrator
+must provide their own evidence before a candidate can be scored.
+
+The physical-vessel cohort contains 1,630 distinct checksum-valid IMO numbers
+from the archived Open Waters observations at event checkpoint 28,938. The
+most recent observation for each IMO is selected before registry evidence is
+seen. The review queue omits the predicted group. Accuracy is calculated for
+independently confirmed cargo, tanker and passenger labels, counting unknown
+predictions as incorrect. Archived records with inconsistent copies of the
+same position are excluded from cohort selection.
+
+The aggregate report at
+`benchmarks/evaluations/reports/vehicle-reference-adjudication-v1.json`
+currently records 642 candidates awaiting review and 1,630 vessels without
+accepted registry evidence. Both accuracy results are therefore unmeasured.
+The public THETIS-MRV 2025 export was retrieved, but its 2025 reporting
+period alone does not establish a vessel type in the 2026 observation period.
+
+The local queue lives outside the repository under
+`~/Data/ontology-research/evaluations/vehicle-reference-adjudication-v1`.
+Run `make vehicle-reference-reviews REFERENCE_REVIEW_ARGS='score'` after adding
+review files. See `tools/vehicle_reference_reviews.md` for the record format,
+adjudication rules and reproduction commands.
+
 ## Ablation
 
 | Configuration | Data included |
