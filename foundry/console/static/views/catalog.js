@@ -4,6 +4,7 @@
  * Snapshots, Physical/Structural/Semantic Quality, and Lineage Graph.
  */
 import { esc, get, post, badge, showToast } from "../api.js";
+import { buildCatalogAssetQuery } from "./catalog_query.js";
 
 const PROVENANCE_TOKEN_KEY = "foundry.provenance.token";
 
@@ -139,8 +140,7 @@ async function renderInventoryTab(body, params) {
   const limit = [50, 100, 200].includes(Number(params.get("limit"))) ? Number(params.get("limit")) : 50;
   const offset = Math.max(0, Number(params.get("offset") || 0));
 
-  const qs = new URLSearchParams({ ...filters, limit: String(limit), offset: String(offset), sort_by: sortBy, sort_dir: sortDir });
-  for (const [key, value] of qs.entries()) if (!value) qs.delete(key);
+  const qs = buildCatalogAssetQuery(filters, { limit, offset, sortBy, sortDir });
 
   const data = await catalogGet(`/api/v1/catalog/assets?${qs}`);
 
