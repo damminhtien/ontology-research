@@ -1,3 +1,16 @@
+export const LOCAL_OSM_MIN_ZOOM = 6;
+
+export function getMapFitBoundsOptions() {
+  return { padding: 48, maxZoom: 8, duration: 0 };
+}
+
+export function fitMapToBounds(map, bounds) {
+  map.fitBounds(bounds, getMapFitBoundsOptions());
+  if (map.getZoom() < LOCAL_OSM_MIN_ZOOM) {
+    map.jumpTo({ zoom: LOCAL_OSM_MIN_ZOOM });
+  }
+}
+
 export function prepareGeospatialFeatures(payload) {
   if (!Array.isArray(payload?.features)) return [];
 

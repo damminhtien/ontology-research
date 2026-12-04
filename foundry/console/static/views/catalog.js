@@ -619,10 +619,12 @@ async function renderSourcesTab(body) {
         <h4>Registered Source Contracts (${data.total})</h4>
         <a href="#/crawler" class="btn-subtle" style="text-decoration:none;">Open Crawl Control ↗</a>
       </div>
+      <p class="view-sub">This list contains registered source contracts. Crawl Control manages ingestion adapters separately; a configured adapter does not create a source contract.</p>
       <table class="data">
         <thead><tr><th>Source / endpoint</th><th>Schema / storage</th><th>License / redistribution</th><th>Freshness policy</th><th>Availability / freshness</th><th>Latest run</th><th>Contract / history</th></tr></thead>
         <tbody>
-          ${(data.sources || [])
+          ${(data.sources || []).length
+            ? data.sources
             .map(
               (s, index) => `<tr>
                 <td class="mono"><strong>${esc(s.source_id)}</strong><div>${esc(s.metadata?.identifier || "unknown")}</div></td>
@@ -634,7 +636,8 @@ async function renderSourcesTab(body) {
                 <td><details><summary>Contract details</summary><div class="catalog-contract"><p><strong>Identifier rules</strong><br>${esc(s.metadata?.identifier_rules || "unknown")}</p><p><strong>Mapping rules</strong><br>${esc(s.metadata?.mapping_rules || "unknown")}</p><p><strong>Data quality checks</strong></p><ul>${(s.metadata?.data_quality_checks || []).map((check) => `<li>${esc(check)}</li>`).join("") || "<li>unknown</li>"}</ul></div><button class="btn-subtle cat-source-runs" data-source-id="${esc(s.source_id)}">Load run history</button><div id="cat-source-runs-${index}"></div></details></td>
               </tr>`
             )
-            .join("")}
+            .join("")
+            : '<tr><td colspan="7" class="empty">No source contracts are registered in the catalog.</td></tr>'}
         </tbody>
       </table>
     </div>`;
@@ -715,14 +718,26 @@ async function renderStorageTab(body) {
 
 async function renderCoverageTab(body) {
   const cov = await catalogGet("/api/v1/catalog/ontology-coverage");
+  const canonicalCountsAvailable = cov.canonical_counts_status === "available";
+  const termEvidenceScope = canonicalCountsAvailable
+    ? "canonical evidence and scanned RDF assets"
+    : "scanned RDF assets only";
+  const renderUnknownTerms = (terms, label) => (terms || []).length
+    ? terms.map((term) => `<span class="intelligence-chip mono">${esc(term)}</span>`).join("")
+    : `<p class="empty">No unmapped ${label} in ${termEvidenceScope}.</p>`;
+  const canonicalEvidenceNote = canonicalCountsAvailable
+    ? "Canonical counts are available for this source scope."
+    : "Canonical counts are unavailable; term lists below show only scanned RDF assets. Enter an authorized scoped token above to include canonical evidence.";
+
   body.innerHTML = `
     <div class="cards" style="margin-bottom:16px;">
       <div class="card"><h4>Eligible Ontology Classes</h4><div class="value mono">${cov.eligible_classes}</div></div>
       <div class="card"><h4>Eligible Properties</h4><div class="value mono">${cov.eligible_properties}</div></div>
       <div class="card"><h4>Declared Mapped Classes</h4><div class="value mono">${cov.declared_mapped_classes.length}</div></div>
-      <div class="card"><h4>Unused Classes</h4><div class="value mono">${cov.unused_class_count}</div></div>
+      <div class="card"><h4>Classes Without Declared Mapping</h4><div class="value mono">${cov.unused_class_count}</div></div>
       <div class="card"><h4>Canonical Evidence</h4><div class="value mono">${esc(cov.canonical_counts_status)}</div></div>
     </div>
+    <p class="view-sub">${canonicalEvidenceNote}</p>
     <div class="panel">
       <div class="grid-2">
         <section><h4>Declared class IRIs</h4><div class="hud-links-chips">${cov.declared_mapped_classes.map((term) => `<span class="intelligence-chip mono">${esc(term)}</span>`).join("") || '<p class="empty">No declared class mappings.</p>'}</div></section>
@@ -730,7 +745,7 @@ async function renderCoverageTab(body) {
       </div>
       <h4>Observed canonical predicates</h4><div class="hud-links-chips">${Object.entries(cov.observed_property_counts || {}).map(([term, count]) => `<span class="intelligence-chip mono">${esc(term)} · ${count}</span>`).join("") || `<p class="empty">Counts unavailable (${esc(cov.canonical_counts_status)}).</p>`}</div>
       <p class="view-sub">RDF evidence: ${cov.rdf_scan.files_scanned} files / ${fmtBytes(cov.rdf_scan.bytes_scanned)} · ${esc(cov.rdf_scan.status)} · required-property coverage ${esc(cov.required_property_coverage.status)}.</p>
-      <div class="grid-2"><section><h4>Unmapped semantic classes</h4><div class="hud-links-chips">${(cov.unknown_semantic_types || []).map((term) => `<span class="intelligence-chip mono">${esc(term)}</span>`).join("") || '<p class="empty">No unknown observed classes.</p>'}</div></section><section><h4>Unmapped semantic properties</h4><div class="hud-links-chips">${(cov.unknown_semantic_properties || []).map((term) => `<span class="intelligence-chip mono">${esc(term)}</span>`).join("") || '<p class="empty">No unknown observed properties.</p>'}</div></section></div>
+      <div class="grid-2"><section><h4>Unmapped semantic classes</h4><div class="hud-links-chips">${renderUnknownTerms(cov.unknown_semantic_types, "classes")}</div></section><section><h4>Unmapped semantic properties</h4><div class="hud-links-chips">${renderUnknownTerms(cov.unknown_semantic_properties, "properties")}</div></section></div>
       <h4>Unmapped source fields (${cov.unmapped_field_count})</h4><table class="data"><thead><tr><th>Asset</th><th>Field</th><th>Physical type</th></tr></thead><tbody>${(cov.unmapped_fields || []).map((item) => `<tr><td class="mono">${esc(item.asset_id)}</td><td class="mono">${esc(item.field)}</td><td>${esc(item.physical_type || "unknown")}</td></tr>`).join("") || '<tr><td colspan="3" class="empty">No unmapped fields found within the bounded scan.</td></tr>'}</tbody></table>
       ${cov.unmapped_fields_truncated || cov.unknown_semantic_terms_truncated ? '<p class="view-sub">Some evidence lists are capped at 500 terms or fields.</p>' : ""}
     </div>`;

@@ -3,7 +3,9 @@ import { esc, formatCoords, get } from "../api.js";
 import { addLocalOsmOverlay, createTacticalMap } from "./maplibre_engine.js";
 import {
   featureKey,
+  fitMapToBounds,
   filterGeospatialFeatures,
+  LOCAL_OSM_MIN_ZOOM,
   prepareGeospatialFeatures,
 } from "./map_data.js";
 
@@ -38,7 +40,7 @@ export async function renderMap(view) {
   mapInstance = createTacticalMap(view.querySelector("#tactical-map"), {
     center: [0, 0],
     zoom: 1.5,
-    minZoom: 1,
+    minZoom: LOCAL_OSM_MIN_ZOOM,
     maxZoom: 18,
   });
   const mapReady = waitForMapLoad(mapInstance);
@@ -544,11 +546,7 @@ function fitMapToFeatures(features) {
     return;
   }
 
-  mapInstance.fitBounds([[west, south], [east, north]], {
-    padding: { top: 48, right: 48, bottom: 48, left: 360 },
-    maxZoom: 8,
-    duration: 0,
-  });
+  fitMapToBounds(mapInstance, [[west, south], [east, north]]);
 }
 
 function selectObservation(feature, moveToFeature) {

@@ -2,6 +2,7 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "../../frontend/src/maplibreWorker.ts";
 import { get, post } from "../api.js";
+import { LOCAL_OSM_MIN_ZOOM } from "./map_data.js";
 
 const OSM_LAYER = "foundry_osm:ontology_features";
 const OSM_OVERVIEW_LAYER = "foundry_osm:ontology_overview";
@@ -28,7 +29,7 @@ export function createTacticalMap(container, options = {}) {
     },
     center: options.center ?? [111, 14],
     zoom: options.zoom ?? 6,
-    minZoom: options.minZoom ?? 3,
+    minZoom: options.minZoom ?? LOCAL_OSM_MIN_ZOOM,
     maxZoom: options.maxZoom ?? 18,
     attributionControl: true,
     cooperativeGestures: true,
@@ -68,14 +69,14 @@ export async function addLocalOsmOverlay(map, { token = "", visible = true, onSt
         type: "raster",
         tiles: ["/api/geoserver/wms?" + query + "&bbox={bbox-epsg-3857}"],
         tileSize: 256,
-        minzoom: 6,
+        minzoom: LOCAL_OSM_MIN_ZOOM,
         maxzoom: 19,
       });
       map.addLayer({
         id: OSM_LAYER_ID,
         type: "raster",
         source: OSM_SOURCE_ID,
-        minzoom: 6,
+        minzoom: LOCAL_OSM_MIN_ZOOM,
         maxzoom: 19,
         paint: { "raster-opacity": 0.86 },
       });

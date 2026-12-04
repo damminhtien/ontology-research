@@ -110,7 +110,7 @@ export async function renderDashboard(view) {
 function renderEventBreakdown(container, events) {
   if (!container) return;
   if (!events?.exists || !events.by_type || !Object.keys(events.by_type).length) {
-    container.innerHTML = `<p class="empty">No events logged yet. Run <code>make seed-console</code> to populate sample telemetry.</p>`;
+    container.innerHTML = `<p class="empty">No events are available in the configured event log.</p>`;
     return;
   }
   const entries = Object.entries(events.by_type).sort((a, b) => b[1] - a[1]);

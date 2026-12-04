@@ -18,15 +18,15 @@ export async function renderQuality(view) {
     <div class="cards">
       ${(data.metrics || [])
         .map((m) => {
-          const pct = Math.round((m.value || 0) * 100);
-          const isBad = m.key === "contradiction" ? pct > 5 : pct < 80;
+          const pct = Number.isFinite(m.value) ? Math.round(m.value * 100) : null;
+          const isBad = pct !== null && (m.key === "contradiction" ? pct > 5 : pct < 80);
           return `
             <div class="card">
               <h4>${esc(m.label)}</h4>
-              <div class="value mono">${pct}%</div>
+              <div class="value mono">${pct === null ? "—" : `${pct}%`}</div>
               <div class="sub">${m.numerator} / ${m.denominator}</div>
               <div class="sub" style="font-size:10px;opacity:0.75;margin-top:4px;">${esc(m.formula)}</div>
-              <span class="meter ${isBad ? "low" : ""}" style="margin-top:8px;"><div style="width:${pct}%"></div></span>
+              ${pct === null ? '<div class="sub">No located observations to evaluate.</div>' : `<span class="meter ${isBad ? "low" : ""}" style="margin-top:8px;"><div style="width:${pct}%"></div></span>`}
             </div>`;
         })
         .join("")}

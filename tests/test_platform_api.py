@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
 from foundry.console.api import admin
+from foundry.console.api import platform as platform_api
 from foundry.console.app import app
 from foundry.events import EventLog, make_event
 
@@ -192,3 +195,93 @@ def test_mapping_query_and_temporal(platform_client):
     tmp = c.get("/api/platform/temporal/as-of")
     assert tmp.status_code == 200
     assert "items" in tmp.json()
+
+
+def test_temporal_snapshot_uses_full_log_and_assertion_subject_ids(platform_client):
+    client, first_entity, second_entity = platform_client
+    log = EventLog(admin.DEFAULT_LOG)
+    log.extend(
+        make_event(
+            "AssertionMade",
+            {
+                "assertion_id": f"urn:test:assertion:{index}",
+                "subject_id": first_entity,
+                "predicate_iri": "https://example.test/vocab/relatedTo",
+                "object": {"kind": "literal", "value": str(index)},
+                "source_ids": ["urn:source:test"],
+                "valid_from": "2026-12-01T00:00:00Z",
+                "recorded_at": "2026-12-01T00:00:00Z",
+            },
+        )
+        for index in range(301)
+    )
+
+    response = client.get("/api/platform/temporal/as-of")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 2
+    entities = {item["entity_id"]: item for item in data["items"]}
+    assert entities[first_entity]["name"] == "Vessel Alpha"
+    assert entities[first_entity]["entity_type"] == "Platform"
+    assert entities[first_entity]["event_type"] == "AssertionMade"
+    assert entities[second_entity]["name"] == "Vessel Alpha"
+
+
+def test_quality_geospatial_metrics_cover_all_pages(platform_client, monkeypatch):
+    client, _first_entity, _second_entity = platform_client
+    positions = [
+        {"source_ids": ["urn:source:test"], "location_conflict": index == 0}
+        for index in range(1999)
+    ] + [
+        {"source_ids": [], "location_conflict": True},
+        {"source_ids": [], "location_conflict": False},
+    ]
+
+    class FakeIdentityStore:
+        def entity_ids(self):
+            return []
+
+        def get(self, _entity_id):
+            return None
+
+    class FakeModel:
+        def stats(self):
+            return {"assertions": 0}
+
+        def current_location(self, _entity_id):
+            return None
+
+        def geospatial_positions_page(self, *, limit, offset):
+            page_items = positions[offset : offset + limit]
+            return SimpleNamespace(
+                items=page_items,
+                total=len(positions),
+                has_more=offset + len(page_items) < len(positions),
+            )
+
+    identity = SimpleNamespace(store=FakeIdentityStore())
+    monkeypatch.setattr(platform_api, "_admin_identity", lambda _log: (identity, None))
+    monkeypatch.setattr(platform_api, "_read_model", lambda: FakeModel())
+    monkeypatch.setattr(platform_api, "_validation_graphs", lambda: (None, None, (), ()))
+    monkeypatch.setattr(
+        platform_api,
+        "shacl_validate",
+        lambda *_args, **_kwargs: (True, None, None),
+    )
+    monkeypatch.setattr(platform_api, "run_competency_queries", lambda: [])
+
+    response = client.get("/api/platform/quality")
+
+    assert response.status_code == 200
+    data = response.json()
+    metrics = {metric["key"]: metric for metric in data["metrics"]}
+    assert data["summary"]["located_entities"] == 2001
+    assert metrics["provenance"]["numerator"] == 1999
+    assert metrics["provenance"]["denominator"] == 2001
+    assert metrics["provenance"]["value"] == 0.999
+    assert metrics["contradiction"]["numerator"] == 2
+    assert metrics["contradiction"]["denominator"] == 2001
+    assert metrics["completeness"]["value"] is None
+    assert metrics["identity_resolution"]["value"] is None
+    assert metrics["cq_pass_rate"]["value"] is None
