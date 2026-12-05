@@ -6,6 +6,9 @@ tả cùng một thực thể. **Relation linking** lưu hoặc truy vấn một
 chủ thể, vị từ, đối tượng và bằng chứng. Hai thao tác có thể nối tiếp nhau trong
 cùng pipeline.
 
+Danh mục rule, phép mining candidate và kết quả thực nghiệm được trình bày
+trong [Mining rule liên kết](entity-linking-rule-mining.md).
+
 ```mermaid
 flowchart LR
     A[Source record A] --> I[Identity resolution]

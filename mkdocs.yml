@@ -68,6 +68,7 @@ nav:
       - Data & correction workflows: guides/workflows.md
       - Vehicle Reference KG: guides/vehicle-reference-kg.md
       - Entity linking và quan hệ: guides/entity-linking.md
+      - Mining rule liên kết: guides/entity-linking-rule-mining.md
       - OSINT source adapters: guides/osint-ingestion.md
       - OSINT Vietnam-SCS feeds: osint-vietnam-scs.md
       - CLI reference: guides/cli-reference.md
