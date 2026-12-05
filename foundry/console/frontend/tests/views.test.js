@@ -5,6 +5,7 @@ import { renderMapping } from "../../static/views/mapping.js";
 import { renderQueryBuilder } from "../../static/views/query_builder.js";
 import { renderCatalog } from "../../static/views/catalog.js";
 import { fitMapToBounds, getMapFitBoundsOptions, LOCAL_OSM_MIN_ZOOM } from "../../static/views/map_data.js";
+import { buildOntologyFlow, ontologyTermName, searchOntologyTerms } from "../src/ontologyExplorerGraph.js";
 
 function escapeHtml(value) {
   return String(value)
@@ -55,6 +56,59 @@ function createView(selectors) {
     elements,
   };
 }
+
+test("Ontology Explorer creates one graph node per class and preserves multiple inheritance", () => {
+  const model = {
+    classes: {
+      "urn:test:Entity": { label: "Entity", parents: [], properties: [] },
+      "urn:test:Vessel": { label: "Vessel", parents: ["urn:test:Entity"], properties: [{ name: "operatedBy" }] },
+      "urn:test:Organization": { label: "Organization", parents: ["urn:test:Entity"], properties: [] },
+      "urn:test:CoastalVessel": {
+        label: "Coastal vessel",
+        parents: ["urn:test:Organization", "urn:test:Vessel", "urn:external:Feature"],
+        properties: [],
+      },
+    },
+    properties: [],
+  };
+
+  const graph = buildOntologyFlow(model);
+  const coastalVessel = graph.nodes.find((node) => node.id === "urn:test:CoastalVessel");
+
+  assert.equal(graph.rootCount, 1);
+  assert.equal(graph.nodes.length, 4);
+  assert.equal(new Set(graph.nodes.map((node) => node.id)).size, 4);
+  assert.equal(graph.edges.length, 4);
+  assert.equal(coastalVessel.position.x, 720);
+  assert.equal(coastalVessel.data.externalParentCount, 1);
+  assert.equal(ontologyTermName("https://example.test/ontology#Vessel"), "Vessel");
+});
+
+test("Ontology Explorer searches class labels and property domain/range terms", () => {
+  const model = {
+    classes: {
+      "urn:test:Organization": { label: "Operating organization", comment: "A legal person.", parents: [] },
+    },
+    properties: [
+      {
+        iri: "urn:test:operates",
+        label: "operates asset",
+        kind: "object",
+        domain: "urn:test:Organization",
+        range: "urn:test:Vessel",
+      },
+    ],
+  };
+
+  const results = searchOntologyTerms(model, "organization");
+  assert.equal(results.total, 2);
+  assert.deepEqual(
+    results.items.map((term) => term.kind).sort(),
+    ["class", "property"],
+  );
+  assert.deepEqual(searchOntologyTerms(model, "organization", "property").items.map((term) => term.name), ["operates"]);
+  assert.deepEqual(searchOntologyTerms(model, "missing"), { items: [], total: 0 });
+});
 
 test("Mapping Studio does not invent a template when the API has none", async () => {
   const originalFetch = globalThis.fetch;

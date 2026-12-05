@@ -114,6 +114,48 @@ class TestOntologyEndpoints:
         assert "operates" in prop_names
         assert {"modules", "queries", "applications"} <= set(detail["blast_radius"])
 
+    def test_term_detail_uses_exact_iri_when_local_names_collide(self, client, monkeypatch):
+        from foundry.console.api import ontology
+
+        monkeypatch.setattr(
+            ontology,
+            "_model",
+            lambda: {
+                "classes": {
+                    "https://first.example/ontology#Shared": {
+                        "label": "First shared term",
+                        "comment": "",
+                        "parents": [],
+                        "properties": [],
+                    },
+                    "https://second.example/ontology#Shared": {
+                        "label": "Second shared term",
+                        "comment": "",
+                        "parents": [],
+                        "properties": [],
+                    },
+                },
+                "properties": [],
+            },
+        )
+        monkeypatch.setattr(ontology, "blast_radius_for_terms", lambda _terms: {})
+
+        response = client.get(
+            "/api/ontology/terms/Shared",
+            params={"iri": "https://second.example/ontology#Shared"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["iri"] == "https://second.example/ontology#Shared"
+        assert response.json()["label"] == "Second shared term"
+        assert (
+            client.get(
+                "/api/ontology/terms/Shared",
+                params={"iri": "https://missing.example/ontology#Shared"},
+            ).status_code
+            == 404
+        )
+
     def test_unknown_term_is_404(self, client):
         assert client.get("/api/ontology/terms/DoesNotExist").status_code == 404
 

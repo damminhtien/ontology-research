@@ -13,6 +13,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@xyflow/react": "13.0.3",
     "3d-force-graph": "1.73.3",
     "d3": "7.9.0",
     "maplibre-gl": "6.20.0",
