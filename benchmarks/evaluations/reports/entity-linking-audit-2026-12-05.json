@@ -1,0 +1,194 @@
+{
+  "ais": {
+    "active_assertions": 8283,
+    "assertions_with_source_locator": 8283,
+    "case_code_70": {
+      "asserted_models": 0,
+      "assertion_id": "urn:assert:825d7100086946ae8fa5b9c0229e9a23",
+      "code": "70",
+      "concept_ids": [
+        "urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02#70"
+      ],
+      "event_sequence": 20658,
+      "model_candidates": 0,
+      "scheme_id": "urn:vehicle:scheme:ais:itu-r-m1371-6:2026-02",
+      "source_evidence_with_locator": true,
+      "source_id": "urn:source:openwaters-vessels-vn-scs",
+      "status": "resolved",
+      "valid_from": "2026-11-05T12:24:54+00:00",
+      "valid_until": "2026-11-05T12:24:55+00:00"
+    },
+    "case_location_at_same_time": {
+      "event_sequence": 3924,
+      "object_kind": "location",
+      "source_ids": [
+        "urn:source:openwaters-vessels-vn-scs"
+      ],
+      "valid_from": "2026-11-05T12:24:54+00:00",
+      "valid_until": "2026-11-05T12:24:55+00:00"
+    },
+    "counts_by_code": {
+      "01": 10,
+      "02": 3,
+      "04": 2,
+      "05": 2,
+      "07": 2,
+      "08": 2,
+      "09": 2,
+      "10": 10,
+      "11": 3,
+      "12": 10,
+      "14": 1,
+      "16": 2,
+      "18": 2,
+      "19": 1,
+      "20": 10,
+      "24": 1,
+      "25": 3,
+      "29": 3,
+      "30": 2151,
+      "31": 113,
+      "32": 12,
+      "33": 277,
+      "34": 6,
+      "35": 30,
+      "36": 154,
+      "37": 324,
+      "38": 3,
+      "39": 8,
+      "40": 140,
+      "41": 1,
+      "45": 1,
+      "49": 4,
+      "50": 101,
+      "51": 21,
+      "52": 414,
+      "53": 52,
+      "54": 14,
+      "55": 74,
+      "56": 1,
+      "57": 5,
+      "58": 5,
+      "59": 1,
+      "60": 311,
+      "61": 1,
+      "62": 1,
+      "63": 3,
+      "64": 2,
+      "65": 5,
+      "66": 3,
+      "68": 1,
+      "69": 9,
+      "70": 2696,
+      "71": 125,
+      "72": 12,
+      "73": 8,
+      "74": 74,
+      "75": 10,
+      "76": 4,
+      "77": 1,
+      "78": 3,
+      "79": 80,
+      "80": 427,
+      "81": 31,
+      "82": 34,
+      "83": 5,
+      "84": 15,
+      "85": 6,
+      "86": 1,
+      "88": 6,
+      "89": 24,
+      "90": 309,
+      "91": 5,
+      "92": 3,
+      "93": 1,
+      "95": 11,
+      "96": 3,
+      "97": 6,
+      "98": 1,
+      "99": 65
+    },
+    "crosswalk_snapshot": {
+      "id": "snap-20261130T153335Z-46080584",
+      "sha256": "e1059727a85c7ec680c13aaac37ec54481e71c3b64097e7524a1accf4baba90f"
+    },
+    "distinct_codes": 79,
+    "distinct_resolved_codes_with_crosswalk_candidates": 11,
+    "itu_snapshot": {
+      "id": "snap-20261124T072658Z-1e43a21f",
+      "sha256": "f425d377203115ec1fe4887953f86683cc59736bc6c594b1add03071ba4826c9"
+    },
+    "resolution_status": {
+      "resolved": 8283
+    }
+  },
+  "assertions": {
+    "made_by_predicate": {
+      "https://damminhtien.github.io/ontology-research/ontology/core#locatedAt": 10523,
+      "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#reportedClassificationCode": 8283
+    },
+    "made_by_source": {
+      "urn:source:adsb-fi": 5,
+      "urn:source:adsb-lol": 17,
+      "urn:source:opensky": 1491,
+      "urn:source:openwaters-vessels-vn-scs": 17293
+    }
+  },
+  "event_log": {
+    "basename": "production.jsonl",
+    "checkpoint_sequence": 28938,
+    "event_counts": {
+      "AssertionMade": 18806,
+      "DocumentRegistered": 757,
+      "EntityCreated": 8440,
+      "ResolutionReviewQueued": 264,
+      "ResolutionReviewResolved": 264,
+      "SourceRecordMatched": 407
+    },
+    "first_event_time": "2026-11-18T06:06:54Z",
+    "last_event_time": "2026-11-30T15:44:19Z",
+    "normalized_event_stream_sha256": "b6107e4dbd894933bdcd1b9468da4d9c42a050ad4a987b5a9827ba2998698cae"
+  },
+  "generated_at_utc": "2026-12-05T02:20:34.966717+00:00",
+  "identity": {
+    "case_identity_event_chain": [
+      {
+        "event_type": "EntityCreated",
+        "evidence_type": null,
+        "sequence": 836,
+        "source_id": "urn:source:adsb-fi"
+      },
+      {
+        "event_type": "SourceRecordMatched",
+        "evidence_type": "source_record",
+        "sequence": 1906,
+        "source_id": "urn:source:adsb-fi"
+      },
+      {
+        "event_type": "SourceRecordMatched",
+        "evidence_type": "authoritative_identifier",
+        "sequence": 3003,
+        "source_id": "urn:source:opensky"
+      }
+    ],
+    "distinct_entity_ids_with_match_events": 406,
+    "entity_ids_with_multiple_identity_event_sources": 1,
+    "matched_events_by_evidence": {
+      "authoritative_identifier": 1,
+      "source_record": 406
+    },
+    "matched_events_by_source": {
+      "urn:source:adsb-fi": 3,
+      "urn:source:adsb-lol": 8,
+      "urn:source:opensky": 394,
+      "urn:source:openwaters-vessels-vn-scs": 2
+    },
+    "merge_events": 0,
+    "review_resolved_actions": {
+      "dismiss": 264
+    },
+    "source_record_matched_events": 407,
+    "split_events": 0
+  },
+  "scope": "committed event stream and latest ITU and resolution snapshots; event counts are not accuracy estimates"
+}
