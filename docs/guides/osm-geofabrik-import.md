@@ -57,9 +57,21 @@ JSON tag and name-search indexes. `osm2pgsql` progress is written to
 `osm2pgsql.log` in the external snapshot directory so long imports do not
 stream large progress output through the terminal.
 
-The `--replace-existing` option drops only the `osm` and `osm_middle` schemas
-before a full rebuild. The regular event log and identity/read-model tables are
-not part of that operation.
+With `--replace-existing`, the importer builds uniquely named staging schemas
+and a separate flat-nodes file while the current snapshot remains available.
+It checks the merged PBF SHA-256 before and after import, validates primitive
+counts and rejects invalid geometries, builds indexes, then renames both schemas
+in one PostgreSQL transaction. Previous schemas remain under
+`osm_previous_*` and `osm_middle_previous_*`; their storage is not reclaimed
+automatically. Provision enough disk for both snapshots. Failed staging schemas
+also remain available for inspection and require explicit cleanup.
+
+The importer recreates supported GeoServer views and copies existing privileges.
+PostgreSQL views bind to objects by OID, so an external view depending on the
+old OSM schema, an external foreign key, or an unsupported custom OSM view blocks
+publication. Rework and verify those dependencies before retrying. A session advisory lock prevents two
+imports from publishing concurrently. The event log and canonical read model
+are independent of this source projection.
 
 ## RDF projection
 

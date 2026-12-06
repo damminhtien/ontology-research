@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.request
+import uuid
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -436,13 +437,17 @@ def _database_environment(database_url: str) -> tuple[dict[str, str], str]:
     return env, dbname
 
 
-def _database_stats(connection: psycopg.Connection[Any]) -> dict[str, Any]:
+def _database_stats(
+    connection: psycopg.Connection[Any], schema: str = SCHEMA, middle_schema: str = MIDDLE_SCHEMA
+) -> dict[str, Any]:
     with connection.cursor() as cursor:
         cursor.execute(
-            """SELECT osm_type, count(*)::bigint, count(geom)::bigint,
+            sql.SQL("""SELECT osm_type, count(*)::bigint, count(geom)::bigint,
                       count(*) FILTER (WHERE geom IS NOT NULL AND NOT ST_IsValid(geom))::bigint,
-                      count(*) FILTER (WHERE tags <> '{}'::jsonb)::bigint
-                 FROM osm.features GROUP BY osm_type ORDER BY osm_type"""
+                      count(*) FILTER (WHERE tags <> '{{}}'::jsonb)::bigint
+                 FROM {}.features GROUP BY osm_type ORDER BY osm_type""").format(
+                sql.Identifier(schema)
+            )
         )
         rows = cursor.fetchall()
         cursor.execute("SELECT pg_database_size(current_database())::bigint")
@@ -452,10 +457,14 @@ def _database_stats(connection: psycopg.Connection[Any]) -> dict[str, Any]:
                  FROM pg_class c
                  JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname IN (%s, %s) AND c.relkind IN ('r', 'm')""",
-            (SCHEMA, MIDDLE_SCHEMA),
+            (schema, middle_schema),
         )
         imported_schema_bytes = cursor.fetchone()[0]
-        cursor.execute("SELECT ST_Extent(geom)::text FROM osm.features WHERE geom IS NOT NULL")
+        cursor.execute(
+            sql.SQL("SELECT ST_Extent(geom)::text FROM {}.features WHERE geom IS NOT NULL").format(
+                sql.Identifier(schema)
+            )
+        )
         extent = cursor.fetchone()[0]
         cursor.execute("SELECT PostGIS_Full_Version()")
         postgis_version = cursor.fetchone()[0]
@@ -509,6 +518,136 @@ def _ensure_tablespaces(connection: psycopg.Connection[Any], data_root: Path) ->
     return {name: str(path) for name, path in tablespace_paths.items()}
 
 
+def _prepare_serving_compatibility(cursor: Any, stage: str) -> None:
+    """Recreate supported serving views and copy existing schema/table privileges.
+
+    External database views are bound by OID and cannot follow a schema rename.
+    Refuse publication when such dependencies or unknown OSM views exist.
+    """
+    cursor.execute(
+        """SELECT v.relname FROM pg_class v JOIN pg_namespace n ON n.oid = v.relnamespace
+             WHERE n.nspname = 'osm' AND v.relkind IN ('v', 'm')"""
+    )
+    views = {row[0] for row in cursor.fetchall()}
+    unsupported = views - {"ontology_features", "geoserver_features", "geoserver_overview"}
+    if unsupported:
+        raise RuntimeError(f"Unsupported OSM serving views: {sorted(unsupported)}")
+    cursor.execute(
+        """SELECT DISTINCT nv.nspname, v.relname
+             FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid
+             JOIN pg_class v ON v.oid = r.ev_class
+             JOIN pg_namespace nv ON nv.oid = v.relnamespace
+             JOIN pg_class old ON old.oid = d.refobjid
+             JOIN pg_namespace no ON no.oid = old.relnamespace
+            WHERE no.nspname = 'osm' AND nv.nspname <> 'osm'
+              AND v.relkind IN ('v', 'm')"""
+    )
+    dependencies = cursor.fetchall()
+    if dependencies:
+        raise RuntimeError(f"External views depend on active OSM tables: {dependencies}")
+    cursor.execute(
+        """SELECT n.nspname, c.relname, k.conname
+             FROM pg_constraint k JOIN pg_class target ON target.oid = k.confrelid
+             JOIN pg_namespace target_ns ON target_ns.oid = target.relnamespace
+             JOIN pg_class c ON c.oid = k.conrelid
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE k.contype = 'f' AND target_ns.nspname = 'osm' AND n.nspname <> 'osm'"""
+    )
+    foreign_keys = cursor.fetchall()
+    if foreign_keys:
+        raise RuntimeError(f"External foreign keys depend on active OSM tables: {foreign_keys}")
+    if "geoserver_features" in views:
+        cursor.execute(
+            sql.SQL("""CREATE VIEW {}.geoserver_features AS
+                SELECT osm_type, osm_id, feature_iri, class_iri, version, osm_timestamp,
+                       tags::text AS tags_json, node_refs::text AS node_refs_json,
+                       members::text AS members_json, geom, source_iri, dataset_id
+                  FROM {}.ontology_features""").format(sql.Identifier(stage), sql.Identifier(stage))
+        )
+    if "geoserver_overview" in views:
+        from manage_geoserver import OVERVIEW_FEATURES_VIEW_SQL
+
+        definition = OVERVIEW_FEATURES_VIEW_SQL.replace(
+            "osm.ontology_features", "ontology_features"
+        )
+        cursor.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(stage)))
+        cursor.execute(
+            sql.SQL("CREATE VIEW {}.geoserver_overview AS ").format(sql.Identifier(stage))
+            + sql.SQL(definition)
+        )
+    cursor.execute(
+        """SELECT COALESCE(r.rolname, 'PUBLIC'), a.privilege_type, a.is_grantable
+             FROM pg_namespace n CROSS JOIN LATERAL
+                  aclexplode(COALESCE(n.nspacl, acldefault('n', n.nspowner))) a
+             LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE n.nspname = 'osm'"""
+    )
+    for grantee, privilege, grantable in cursor.fetchall():
+        role = sql.SQL("PUBLIC") if grantee == "PUBLIC" else sql.Identifier(grantee)
+        cursor.execute(
+            sql.SQL("GRANT {} ON SCHEMA {} TO {}{}").format(
+                sql.SQL(privilege),
+                sql.Identifier(stage),
+                role,
+                sql.SQL(" WITH GRANT OPTION") if grantable else sql.SQL(""),
+            )
+        )
+    cursor.execute(
+        """SELECT c.relname, COALESCE(r.rolname, 'PUBLIC'), a.privilege_type, a.is_grantable
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+             LEFT JOIN pg_roles r ON r.oid = a.grantee
+            WHERE n.nspname = 'osm' AND c.relkind IN ('r', 'p', 'v', 'm')"""
+    )
+    for name, grantee, privilege, grantable in cursor.fetchall():
+        role = sql.SQL("PUBLIC") if grantee == "PUBLIC" else sql.Identifier(grantee)
+        cursor.execute(
+            sql.SQL("GRANT {} ON TABLE {}.{} TO {}{}").format(
+                sql.SQL(privilege),
+                sql.Identifier(stage),
+                sql.Identifier(name),
+                role,
+                sql.SQL(" WITH GRANT OPTION") if grantable else sql.SQL(""),
+            )
+        )
+
+
+def _publish_staging(
+    database_url: str, stage: str, stage_middle: str, replace_existing: bool
+) -> list[str]:
+    """Atomically publish both schemas and retain the previous snapshot."""
+    suffix = stage.removeprefix("osm_stage_")
+    previous = []
+    with psycopg.connect(database_url) as connection, connection.cursor() as cursor:
+        cursor.execute("SET LOCAL lock_timeout = '10s'")
+        cursor.execute("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)", (SCHEMA,))
+        if cursor.fetchone()[0]:
+            if not replace_existing:
+                raise RuntimeError(f"Schema {SCHEMA} already exists")
+            _prepare_serving_compatibility(cursor, stage)
+        for active, staged, old in (
+            (SCHEMA, stage, f"osm_previous_{suffix}"),
+            (MIDDLE_SCHEMA, stage_middle, f"osm_middle_previous_{suffix}"),
+        ):
+            cursor.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)", (active,)
+            )
+            if cursor.fetchone()[0]:
+                if not replace_existing:
+                    raise RuntimeError(f"Schema {active} already exists")
+                cursor.execute(
+                    sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(
+                        sql.Identifier(active), sql.Identifier(old)
+                    )
+                )
+                previous.append(old)
+            cursor.execute(
+                sql.SQL("ALTER SCHEMA {} RENAME TO {}").format(
+                    sql.Identifier(staged), sql.Identifier(active)
+                )
+            )
+    return previous
+
+
 def _import_database(
     manifest: dict[str, Any],
     manifest_path: Path,
@@ -516,6 +655,40 @@ def _import_database(
     data_root: Path,
     cache_mb: int,
     replace_existing: bool,
+) -> dict[str, Any]:
+    """Validate and stage a snapshot before publishing it under an import lock."""
+    merged = Path(manifest["merged_pbf"]["path"])
+    if _sha256(merged) != manifest["merged_pbf"]["sha256"]:
+        raise RuntimeError("Merged PBF checksum mismatch")
+    token = uuid.uuid4().hex[:12]
+    stage, stage_middle = f"osm_stage_{token}", f"osm_middle_stage_{token}"
+    with psycopg.connect(database_url, autocommit=True) as lock:
+        if not lock.execute("SELECT pg_try_advisory_lock(628041902118)").fetchone()[0]:
+            raise RuntimeError("Another OSM snapshot import is already running")
+        try:
+            return _import_database_locked(
+                manifest,
+                manifest_path,
+                database_url,
+                data_root,
+                cache_mb,
+                replace_existing,
+                stage,
+                stage_middle,
+            )
+        finally:
+            lock.execute("SELECT pg_advisory_unlock(628041902118)")
+
+
+def _import_database_locked(
+    manifest: dict[str, Any],
+    manifest_path: Path,
+    database_url: str,
+    data_root: Path,
+    cache_mb: int,
+    replace_existing: bool,
+    stage: str,
+    stage_middle: str,
 ) -> dict[str, Any]:
     env, dbname = _database_environment(database_url)
     env["PGOPTIONS"] = (
@@ -537,15 +710,13 @@ def _import_database(
                 )
         tablespace_paths = _ensure_tablespaces(connection, data_root)
         with connection.cursor() as cursor:
-            if replace_existing:
-                cursor.execute(f"DROP SCHEMA IF EXISTS {MIDDLE_SCHEMA} CASCADE")
-                cursor.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
             cursor.execute("CREATE EXTENSION IF NOT EXISTS postgis")
             cursor.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-            cursor.execute(f"CREATE SCHEMA {SCHEMA}")
-            cursor.execute(f"CREATE SCHEMA {MIDDLE_SCHEMA}")
+            cursor.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(stage)))
+            cursor.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(stage_middle)))
+            cursor.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(stage)))
             cursor.execute(
-                """CREATE TABLE osm.dataset (
+                """CREATE TABLE dataset (
                        dataset_id text PRIMARY KEY,
                        region text NOT NULL,
                        snapshot_date date NOT NULL,
@@ -564,8 +735,8 @@ def _import_database(
                    )"""
             )
             cursor.execute(
-                """CREATE TABLE osm.source_extract (
-                       dataset_id text NOT NULL REFERENCES osm.dataset(dataset_id),
+                """CREATE TABLE source_extract (
+                       dataset_id text NOT NULL REFERENCES dataset(dataset_id),
                        slug text NOT NULL,
                        label text NOT NULL,
                        source_url text NOT NULL,
@@ -577,7 +748,7 @@ def _import_database(
                    )"""
             )
             cursor.execute(
-                """INSERT INTO osm.dataset
+                """INSERT INTO dataset
                    (dataset_id, region, snapshot_date, source_manifest, merged_pbf_sha256, status)
                    VALUES (%s, %s, %s, %s, %s, 'loading')""",
                 (
@@ -590,7 +761,7 @@ def _import_database(
             )
             for entry in manifest["extracts"]:
                 cursor.execute(
-                    """INSERT INTO osm.source_extract
+                    """INSERT INTO source_extract
                        (dataset_id, slug, label, source_url, source_snapshot, source_md5,
                         source_sha256, byte_size)
                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
@@ -610,7 +781,7 @@ def _import_database(
         ["osm2pgsql", "--version"], capture_output=True, text=True, check=True
     )
     osm2pgsql_version = (version_result.stdout or version_result.stderr).strip()
-    flat_nodes = manifest_path.parent / "osm-flat-nodes.bin"
+    flat_nodes = manifest_path.parent / f"{stage}-flat-nodes.bin"
     command = [
         "osm2pgsql",
         "--create",
@@ -626,9 +797,9 @@ def _import_database(
         "--style",
         str(REPO_ROOT / "tools" / "osm2pgsql_full.lua"),
         "--schema",
-        SCHEMA,
+        stage,
         "--middle-schema",
-        MIDDLE_SCHEMA,
+        stage_middle,
         "--database",
         dbname,
         str(merged),
@@ -638,7 +809,7 @@ def _import_database(
     manifest["osm2pgsql_log"] = str(osm2pgsql_log)
     _atomic_json(manifest_path, manifest)
     print(
-        f"Importing {merged.stat().st_size:,} bytes into PostgreSQL schema {SCHEMA} "
+        f"Importing {merged.stat().st_size:,} bytes into staging schema {stage} "
         f"with osm2pgsql cache {cache_mb} MiB; output log: {osm2pgsql_log}…",
         flush=True,
     )
@@ -654,7 +825,9 @@ def _import_database(
     except Exception:
         with psycopg.connect(database_url, autocommit=True) as connection:
             connection.execute(
-                "UPDATE osm.dataset SET status = 'failed' WHERE dataset_id = %s",
+                sql.SQL("UPDATE {}.dataset SET status = 'failed' WHERE dataset_id = %s").format(
+                    sql.Identifier(stage)
+                ),
                 (manifest["dataset_id"],),
             )
         raise
@@ -663,25 +836,26 @@ def _import_database(
         psycopg.connect(database_url, autocommit=True) as connection,
         connection.cursor() as cursor,
     ):
+        cursor.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(stage)))
         cursor.execute(
-            "CREATE INDEX osm_features_geometry_gist ON osm.features "
+            "CREATE INDEX osm_features_geometry_gist ON features "
             "USING gist (geom) TABLESPACE foundry_osm_data"
         )
         cursor.execute(
-            "CREATE UNIQUE INDEX osm_features_type_id ON osm.features "
+            "CREATE UNIQUE INDEX osm_features_type_id ON features "
             "(osm_type, osm_id) TABLESPACE foundry_osm_data"
         )
         cursor.execute(
-            "CREATE INDEX osm_features_tags_gin ON osm.features "
+            "CREATE INDEX osm_features_tags_gin ON features "
             "USING gin (tags jsonb_path_ops) TABLESPACE foundry_osm_data"
         )
         cursor.execute(
-            "CREATE INDEX osm_features_name_trgm ON osm.features "
+            "CREATE INDEX osm_features_name_trgm ON features "
             "USING gin ((tags ->> 'name') gin_trgm_ops) TABLESPACE foundry_osm_data"
         )
-        cursor.execute("ANALYZE osm.features")
+        cursor.execute("ANALYZE features")
         cursor.execute(
-            """CREATE VIEW osm.ontology_features AS
+            """CREATE VIEW ontology_features AS
                    SELECT f.osm_type, f.osm_id,
                           CASE f.osm_type
                             WHEN 'N' THEN 'https://www.openstreetmap.org/node/' || f.osm_id
@@ -696,11 +870,11 @@ def _import_database(
                           f.version, f.osm_timestamp, f.tags, f.node_refs, f.members, f.geom,
                           'urn:osm:source:' || d.dataset_id AS source_iri,
                           d.dataset_id
-                     FROM osm.features f
-                     CROSS JOIN osm.dataset d
+                     FROM features f
+                     CROSS JOIN dataset d
                     WHERE d.status = 'complete'"""
         )
-        stats = _database_stats(connection)
+        stats = _database_stats(connection, stage, stage_middle)
         expected = manifest.get("merged_counts", {})
         actual = {
             "nodes": stats["object_counts"]["nodes"],
@@ -709,12 +883,16 @@ def _import_database(
         }
         if any(expected.get(kind) != count for kind, count in actual.items()):
             cursor.execute(
-                "UPDATE osm.dataset SET status = 'failed' WHERE dataset_id = %s",
+                "UPDATE dataset SET status = 'failed' WHERE dataset_id = %s",
                 (manifest["dataset_id"],),
             )
             raise RuntimeError(f"Full-import count mismatch: PBF={expected}, PostgreSQL={actual}")
+        if sum(stats["invalid_geometry_counts"].values()):
+            raise RuntimeError("Staging snapshot contains invalid geometries")
+        if _sha256(merged) != manifest["merged_pbf"]["sha256"]:
+            raise RuntimeError("Merged PBF checksum changed during import")
         cursor.execute(
-            """UPDATE osm.dataset SET status = 'complete', imported_at = now(),
+            """UPDATE dataset SET status = 'complete', imported_at = now(),
                        import_seconds = %s, object_counts = %s, geometry_counts = %s,
                        invalid_geometry_counts = %s, extent = %s, database_bytes = %s,
                        postgis_version = %s, osm2pgsql_version = %s
@@ -731,10 +909,12 @@ def _import_database(
                 manifest["dataset_id"],
             ),
         )
+    previous = _publish_staging(database_url, stage, stage_middle, replace_existing)
     manifest["database_import"] = {
         **stats,
         "schema": SCHEMA,
         "middle_schema": MIDDLE_SCHEMA,
+        "previous_schemas": previous,
         "database_name": dbname,
         "tablespace_paths": tablespace_paths,
         "import_seconds": import_seconds,
@@ -955,7 +1135,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--replace-existing",
         action="store_true",
-        help="Drop only osm and osm_middle schemas before import.",
+        help="Stage and validate before atomically replacing active schemas.",
     )
     return parser.parse_args()
 
