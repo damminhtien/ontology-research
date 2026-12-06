@@ -50,7 +50,7 @@ from foundry.events import (  # noqa: E402
     EventLog,
     make_event,
 )
-from foundry.lake import MANIFEST_NAME, default_lake_root  # noqa: E402
+from foundry.lake import MANIFEST_NAME, LakeError, LakeWriter, default_lake_root  # noqa: E402
 from foundry.paths import data_root  # noqa: E402
 from foundry.production_validation import load_canonical_validation_status  # noqa: E402
 from foundry.readmodel import ReadModelStore  # noqa: E402
@@ -103,13 +103,15 @@ def platform_catalog(include_checksum: bool = False) -> dict:
     lake_root = default_lake_root()
     manifest_file = lake_root / MANIFEST_NAME
     partitions: list[dict] = []
-    parquet_bytes = 0
-    total_lake_rows = 0
+    parquet_bytes: int | None = None
+    total_lake_rows: int | None = None
 
     if manifest_file.exists():
         try:
-            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-            for entry in manifest.get("files", []):
+            entries = LakeWriter(lake_root).read_manifest_metadata()
+            parquet_bytes, total_lake_rows = 0, 0
+            for lake_file in entries:
+                entry = lake_file.to_dict()
                 row_count = int(entry.get("rows", 0))
                 byte_count = int(entry.get("bytes", 0))
                 parquet_bytes += byte_count
@@ -127,8 +129,9 @@ def platform_catalog(include_checksum: bool = False) -> dict:
                         "written_at": entry.get("written_at"),
                     }
                 )
-        except (OSError, ValueError, TypeError):
+        except (LakeError, OSError, ValueError, TypeError):
             partitions = []
+            parquet_bytes, total_lake_rows = None, None
 
     log_path = _admin_log_path()
     log = EventLog(log_path)
@@ -155,10 +158,10 @@ def platform_catalog(include_checksum: bool = False) -> dict:
                 "id": "canonical-event-log",
                 "name": "Canonical Event Log (JSONL)",
                 "format": "jsonl",
-                "records": total_events if total_events is not None else len(recent),
+                "records": total_events,
                 "bytes": raw_bytes,
                 "path": log_path.as_posix(),
-                "status": "active" if log_path.exists() else "empty",
+                "status": "active" if total_events else "empty" if total_events == 0 else "unknown",
             },
             {
                 "id": "parquet-lake",
@@ -167,20 +170,27 @@ def platform_catalog(include_checksum: bool = False) -> dict:
                 "records": total_lake_rows,
                 "bytes": parquet_bytes,
                 "path": lake_root.as_posix(),
-                "status": "active" if partitions else "empty",
+                "status": (
+                    "unknown" if parquet_bytes is None else "active" if partitions else "empty"
+                ),
             },
             {
                 "id": "read-model-projection",
                 "name": "CQRS Read-Model Projection",
-                "format": "sqlite/memory",
+                "format": "postgresql" if hasattr(model, "database") else "memory",
                 "records": stats.get("entities", 0),
-                "bytes": stats.get("assertions", 0) * 256,
+                "bytes": None,
                 "path": "projection://read-model",
                 "status": "active",
             },
         ],
         "partitions": partitions[:100],
         "sources": sorted(sources_map.values(), key=lambda s: -s["records"]),
+        "sources_scope": {
+            "kind": "geospatial_first_page",
+            "sample_size": len(geo_page.items),
+            "total_positions": geo_page.total,
+        },
         "summary": {
             "total_entities": stats.get("entities", 0),
             "total_assertions": stats.get("assertions", 0),

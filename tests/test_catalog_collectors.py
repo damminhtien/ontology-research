@@ -155,3 +155,67 @@ def test_reference_collector_does_not_invent_source_for_unowned_manifest(monkeyp
 
     assert result.assets == []
     assert result.snapshots == []
+
+
+def test_event_log_collector_counts_rotated_segments_and_records_checkpoints(monkeypatch, tmp_path):
+    from foundry.catalog.collectors import EventLogCollector
+    from foundry.events import EventLog, make_event
+
+    path = tmp_path / "production.jsonl"
+    log = EventLog(path, max_segment_bytes=1)
+    log.extend([make_event("EntityCreated", {"n": i}) for i in range(3)])
+    monkeypatch.setattr("foundry.catalog.collectors.production_event_log_path", lambda: path)
+    monkeypatch.setattr(
+        "foundry.catalog.collectors.demo_event_log_path", lambda: tmp_path / "absent.jsonl"
+    )
+    result = EventLogCollector().collect("2026-12-06T00:00:00Z")
+    asset = result.assets[0]
+    assert asset.physical_size_bytes == sum(size for _, size, _ in log.fingerprint())
+    assert asset.logical_record_count == 3
+    assert asset.freshness_status == "unknown"
+    assert result.snapshots[0].event_watermark == "3"
+    assert result.snapshots[0].metadata["snapshot_kind"] == "observed_log_checkpoint"
+
+
+def test_readmodel_collector_marks_projection_behind_log_as_stale(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from foundry.catalog.collectors import ReadModelCollector
+    from foundry.events import EventLog, make_event
+
+    log_path = tmp_path / "production.jsonl"
+    EventLog(log_path).extend([make_event("EntityCreated", {"n": i}) for i in range(5)])
+    model = SimpleNamespace(checkpoint_sequence=3, stats=lambda: {"entities": 0, "assertions": 0})
+    monkeypatch.setattr("foundry.console.api.monitor.event_log_path", lambda: log_path)
+    monkeypatch.setattr("foundry.console.api.projection._read_model", lambda: model)
+    result = ReadModelCollector().collect("2026-12-06T00:00:00Z")
+    assert result.assets[0].freshness_status == "stale"
+
+
+def test_truncated_reference_inventory_propagates_unknown_storage(monkeypatch, tmp_path):
+    from foundry.catalog.repository import CatalogRepository
+    from foundry.catalog.service import CatalogService
+    from foundry.console.api.provenance_access import ProvenanceScope
+
+    monkeypatch.setattr("foundry.catalog.collectors.reference_path", lambda: tmp_path)
+    monkeypatch.setattr(
+        ReferenceSnapshotCollector, "_manifest_paths", classmethod(lambda _cls, _root: ([], True))
+    )
+    service = CatalogService(CatalogRepository(), collectors=[ReferenceSnapshotCollector()])
+    service.refresh()
+    storage = service.storage_breakdown(scope=ProvenanceScope(all_sources=True))
+    assert storage["total_registered_bytes"] is None
+    assert storage["unknown_registered_objects"] == 1
+
+
+def test_truncated_raw_archive_inventory_has_explicit_gap(monkeypatch, tmp_path):
+    from foundry.catalog.collectors import RawArchiveCollector
+
+    root = tmp_path / "osint-vietnam-scs"
+    (root / "run1" / "raw").mkdir(parents=True)
+    (root / "run2" / "raw").mkdir(parents=True)
+    monkeypatch.setattr("foundry.catalog.collectors.crawl_path", lambda: tmp_path)
+    monkeypatch.setattr(RawArchiveCollector, "MAX_RUNS", 1)
+    result = RawArchiveCollector().collect("2026-12-06T00:00:00Z")
+    assert any(asset.asset_type == "inventory_gap" for asset in result.assets)
+    assert result.storage_objects[0].size_bytes is None

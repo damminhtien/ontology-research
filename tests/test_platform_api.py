@@ -46,6 +46,8 @@ def test_catalog_and_quality(platform_client):
     cat = c.get("/api/platform/catalog")
     assert cat.status_code == 200
     assert len(cat.json()["datasets"]) == 3
+    assert cat.json()["datasets"][2]["bytes"] is None
+    assert cat.json()["sources_scope"]["kind"] == "geospatial_first_page"
 
     qual = c.get("/api/platform/quality")
     assert qual.status_code == 200

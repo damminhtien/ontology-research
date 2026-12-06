@@ -1,5 +1,50 @@
 # Data Catalog
 
+Quality results are scoped to the checks actually run. Missing required
+checks, including semantic validation for unsupported formats and unverified
+checksums, produce `incomplete`; an empty dataset is `not_evaluated`. File
+SHA-256 checks run only for objects explicitly marked with a file-level hash,
+with a 128 MiB evaluation limit. Current v2 reference snapshots within that
+limit are also checked against their logical content hash. That hash is not
+treated as an individual Parquet file hash.
+Older saved quality reports are marked `legacy_unverified` and require
+reevaluation under the current policy; their historical results are retained.
+
+The PostgreSQL source collector reports OSM counts from the last validated
+import metadata, not a live count of the large OSM table. It reports exact
+vehicle-reference concept, entity, and assertion counts and canonical entity
+and assertion counts at their respective read transactions. Relation sizes
+include indexes, whose bytes are also reported separately.
+Unavailable databases retain unknown sizes rather than contributing zero.
+Event-log sizes cover all indexed segments. Saved log checkpoints describe
+observed watermarks, not independently archived copies of the log.
+
+Profiles use bounded head/middle/tail windows when supported, or a prefix
+otherwise. Both are disclosed as nonrepresentative; they cannot establish
+population accuracy. Source freshness remains unknown without a machine-readable
+freshness threshold. The production dashboard reports fixture SHACL separately.
+
+Run a bounded SHACL evaluation of the canonical event-log RDF projection with:
+
+```bash
+.venv/bin/python tools/validate_canonical_production.py
+```
+
+The report is stored outside Git under `quality/canonical-shacl.json`. It
+records the event watermark and content hash, the ontology/shape and projection
+implementation hash, skipped event types, and aggregated violations. It is
+marked stale when the log watermark, segment metadata, or validation contract
+changes. The quick dashboard freshness check does not rehash the whole log.
+This validates the canonical RDF projection, including historical assertions; it does
+not validate OSM primitives, reference snapshots, or the entire production
+estate. A conformant canonical projection therefore leaves overall production
+validation incomplete. Logs over 64 MiB require an explicit `--max-bytes` and
+enough memory for the RDF graph and SHACL engine.
+
+An assertion's `entity` or `location` object kind is preserved as an RDF type.
+Unnamed coordinate locations are valid; countries and administrative regions
+still require a name. This avoids inventing names from location identifiers.
+
 Data Catalog là projection metadata có thể dựng lại từ các storage hiện có. Nó
 giúp tìm asset, xem preview có giới hạn, kiểm tra storage và truy vết quan hệ
 giữa source, event log, read model, Parquet Lake, ontology và RDF snapshot.

@@ -159,3 +159,36 @@ def test_read_model_preview_filters_before_pagination_and_reports_bad_values(
     assert filtered.json()["filter_scope"] == "read_model_index"
     assert filtered.json()["records"][0]["name"] == "Patrol Bravo"
     assert invalid_filter.status_code == 400
+
+
+def test_quality_api_accepts_incomplete_and_profile_exposes_sampling_scope(monkeypatch):
+    class Service:
+        def evaluate_quality(self, asset_id, *, scope):
+            return {
+                "asset_id": asset_id,
+                "evaluated_at": "2026-12-06T00:00:00Z",
+                "overall_status": "incomplete",
+                "checks": [],
+            }
+
+        def profile_dataset(self, asset_id, **_kwargs):
+            return {
+                "asset_id": asset_id,
+                "profiled_at": "2026-12-06T00:00:00Z",
+                "stat_mode": "sampled",
+                "sample_size": 3,
+                "record_count": 100,
+                "dataset_version": "v1",
+                "fields": [],
+                "sampling_method": "head_middle_tail_windows_nonrepresentative",
+                "sampling_offsets": [0, 50, 99],
+            }
+
+    monkeypatch.setattr(catalog_api, "get_catalog_service", Service)
+    monkeypatch.setenv("FOUNDRY_PROVENANCE_TOKENS", '{"admin":["*"]}')
+    headers = {"Authorization": "Bearer admin"}
+    with TestClient(app) as client:
+        quality = client.get("/api/v1/catalog/assets/dataset%3Atest/quality", headers=headers)
+        profile = client.get("/api/v1/catalog/assets/dataset%3Atest/profile", headers=headers)
+    assert quality.status_code == 200 and quality.json()["overall_status"] == "incomplete"
+    assert profile.status_code == 200 and profile.json()["sampling_offsets"] == [0, 50, 99]

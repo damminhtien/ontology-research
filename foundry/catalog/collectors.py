@@ -64,6 +64,41 @@ class MetadataCollector(ABC):
         """Collect metadata descriptors without scanning full raw payloads."""
 
 
+def _inventory_gap(asset_id: str, name: str, now_iso: str) -> CollectorResult:
+    """Represent unenumerated storage so totals cannot be mistaken for complete."""
+    return CollectorResult(
+        assets=[
+            AssetDescriptor(
+                asset_id=asset_id,
+                name=name,
+                description="Storage inventory is incomplete.",
+                asset_type="inventory_gap",
+                data_layer="inventory",
+                source_id=None,
+                storage_backend="local_fs",
+                data_format="unknown",
+                availability_status="unknown",
+                freshness_status="unknown",
+                collected_at=now_iso,
+                metadata={"inventory_complete": False},
+            )
+        ],
+        storage_objects=[
+            StorageObjectDescriptor(
+                object_id=f"obj:{asset_id}",
+                asset_id=asset_id,
+                storage_backend="local_fs",
+                data_layer="inventory",
+                data_format="unknown",
+                location_key=f"inventory://{asset_id}",
+                size_bytes=None,
+                exists_on_disk=None,
+                metadata={"inventory_complete": False},
+            )
+        ],
+    )
+
+
 class SourceRegistryCollector(MetadataCollector):
     """Collect source contracts from config/source_registry.json without exposing secrets."""
 
@@ -189,19 +224,36 @@ class EventLogCollector(MetadataCollector):
                 continue
             seen_paths.add(resolved)
 
-            exists = log_path.exists()
-            size_bytes = log_path.stat().st_size if exists else None
+            log = EventLog(log_path)
+            exists = log_path.exists() or log.has_data()
+            size_bytes = None
             total_events: int | None = None
             latest_ts: str | None = None
             earliest_ts: str | None = None
 
             if exists:
                 try:
-                    log = EventLog(log_path)
+                    fingerprint = log.fingerprint()
                     total_events, recent = log.recent_events(limit=5)
+                    if fingerprint != log.fingerprint():
+                        raise RuntimeError("event log changed during collection")
+                    size_bytes = sum(size for _name, size, _mtime in fingerprint)
                     if recent:
                         latest_ts = recent[0].occurred_at
-                        earliest_ts = recent[-1].occurred_at
+                        snapshots.append(
+                            DatasetSnapshot(
+                                snapshot_id=f"snap:{asset_id}:{recent[0].event_id}",
+                                asset_id=asset_id,
+                                parent_snapshot_id=None,
+                                created_at=now_iso,
+                                record_count=total_events,
+                                size_bytes=size_bytes,
+                                schema_version="event-v6",
+                                event_watermark=str(recent[0].sequence),
+                                availability_status="unknown",
+                                metadata={"snapshot_kind": "observed_log_checkpoint"},
+                            )
+                        )
                 except Exception:
                     total_events = None
 
@@ -241,7 +293,7 @@ class EventLogCollector(MetadataCollector):
                     updated_at=latest_ts,
                     last_ingested_at=latest_ts,
                     availability_status="available" if exists else "unavailable",
-                    freshness_status="available" if exists else "unavailable",
+                    freshness_status="unknown",
                     quality_status="not_evaluated",
                     collected_at=now_iso,
                     tags=("event-log", "append-only", "canonical"),
@@ -471,7 +523,7 @@ class ParquetLakeCollector(MetadataCollector):
                 if manifest_corrupt or not manifest_path.exists()
                 else "empty"
                 if not files_meta
-                else "available"
+                else "unknown"
             ),
             quality_status="failed" if (manifest_corrupt or missing_count > 0) else "not_evaluated",
             collected_at=now_iso,
@@ -558,14 +610,19 @@ class ReadModelCollector(MetadataCollector):
 
         if avail == "available":
             try:
-                from foundry.events import EventLog
+                from foundry.console.api.monitor import event_log_path
 
-                _event_total, latest = EventLog(production_event_log_path()).recent_events(limit=1)
-                projected_sequence = stats.get("last_apply_event_sequence")
-                if latest and isinstance(projected_sequence, int):
-                    freshness = "available" if projected_sequence >= latest[0].sequence else "stale"
-                else:
-                    freshness = "unknown"
+                head = EventLog(event_log_path()).last_sequence
+                projected_sequence = model.checkpoint_sequence
+                freshness = (
+                    "unknown"
+                    if projected_sequence is None
+                    else "current"
+                    if projected_sequence == head
+                    else "stale"
+                    if projected_sequence < head
+                    else "inconsistent"
+                )
             except (OSError, RuntimeError, ValueError):
                 freshness = "unknown"
         else:
@@ -666,7 +723,7 @@ class OntologyAndDatasetCollector(MetadataCollector):
                         physical_row_count=None,
                         physical_size_bytes=sz,
                         availability_status="available",
-                        freshness_status="available",
+                        freshness_status="not_applicable",
                         quality_status="not_evaluated",
                         collected_at=now_iso,
                         tags=("rdf", "turtle", "semantic"),
@@ -708,7 +765,7 @@ class OntologyAndDatasetCollector(MetadataCollector):
                         schema_version=st["declared_version"],
                         physical_size_bytes=sz,
                         availability_status="available" if mod_file.exists() else "unavailable",
-                        freshness_status="available",
+                        freshness_status="not_applicable",
                         quality_status="not_evaluated",
                         collected_at=now_iso,
                         tags=("ontology", "owl", st["module"]),
@@ -768,10 +825,12 @@ class RawArchiveCollector(MetadataCollector):
         assets: list[AssetDescriptor] = []
         objects: list[StorageObjectDescriptor] = []
         snapshots: list[DatasetSnapshot] = []
-        runs = self._directories(raw_root, self.MAX_RUNS)
+        runs, incomplete = self._directories(raw_root, self.MAX_RUNS)
         for run_path in runs:
             run_id = run_path.name
-            for source_dir in self._directories(run_path / "raw", self.MAX_SOURCES_PER_RUN):
+            source_dirs, truncated = self._directories(run_path / "raw", self.MAX_SOURCES_PER_RUN)
+            incomplete = incomplete or truncated
+            for source_dir in source_dirs:
                 source_id = source_dir.name
                 manifest = source_dir / "manifest.jsonl"
                 if not manifest.is_file():
@@ -893,10 +952,14 @@ class RawArchiveCollector(MetadataCollector):
                         )
                     )
                     prior_snapshot_id = snapshot_id
+        if incomplete:
+            gap = _inventory_gap("dataset:inventory:raw_gap", "Raw archive inventory gap", now_iso)
+            assets.extend(gap.assets)
+            objects.extend(gap.storage_objects)
         return CollectorResult(assets=assets, storage_objects=objects, snapshots=snapshots)
 
     @staticmethod
-    def _directories(root: Path, limit: int) -> list[Path]:
+    def _directories(root: Path, limit: int) -> tuple[list[Path], bool]:
         """List direct child directories with a strict entry cap."""
         try:
             with os.scandir(root) as entries:
@@ -904,11 +967,11 @@ class RawArchiveCollector(MetadataCollector):
                 for entry in entries:
                     if entry.is_dir(follow_symlinks=False):
                         directories.append(Path(entry.path))
-                        if len(directories) == limit:
-                            break
-                return directories
+                        if len(directories) > limit:
+                            return directories[:limit], True
+                return directories, False
         except OSError:
-            return []
+            return [], root.exists()
 
     @classmethod
     def _manifest_tail(cls, path: Path) -> tuple[str | None, list[dict[str, Any]]]:
@@ -951,6 +1014,7 @@ class ReferenceSnapshotCollector(MetadataCollector):
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
+                manifest_scan_truncated = True
                 continue
             entries = manifest.get("snapshots") if isinstance(manifest, dict) else None
             if not isinstance(entries, list):
@@ -1022,11 +1086,8 @@ class ReferenceSnapshotCollector(MetadataCollector):
                                 partition=entry["id"],
                                 size_bytes=size,
                                 row_count=row_count,
-                                checksum=(
-                                    str(entry.get("content_sha256"))
-                                    if entry.get("content_sha256")
-                                    else None
-                                ),
+                                # Snapshot content hashes are not Parquet file hashes.
+                                checksum=None,
                                 exists_on_disk=size is not None,
                                 registered_in_manifest=True,
                                 metadata={"table": str(table)},
@@ -1063,11 +1124,7 @@ class ReferenceSnapshotCollector(MetadataCollector):
                             partition=entry["id"],
                             size_bytes=size,
                             row_count=row_count,
-                            checksum=(
-                                str(entry.get("content_sha256"))
-                                if entry.get("content_sha256")
-                                else None
-                            ),
+                            checksum=None,
                             exists_on_disk=size is not None,
                             registered_in_manifest=True,
                             metadata={"table": "entities"},
@@ -1211,7 +1268,27 @@ class ReferenceSnapshotCollector(MetadataCollector):
                 )
             )
             objects.extend(all_objects)
+            if len(entries) > self.MAX_SNAPSHOTS_PER_MANIFEST:
+                objects.append(
+                    StorageObjectDescriptor(
+                        object_id=f"obj:{asset_id}:history_gap",
+                        asset_id=asset_id,
+                        storage_backend="local_fs",
+                        data_layer="reference",
+                        data_format="unknown",
+                        location_key=f"inventory://{asset_id}/history_gap",
+                        size_bytes=None,
+                        exists_on_disk=None,
+                        metadata={"inventory_complete": False},
+                    )
+                )
             snapshots.extend(snapshot_rows)
+        if manifest_scan_truncated:
+            gap = _inventory_gap(
+                "dataset:inventory:reference_gap", "Reference inventory gap", now_iso
+            )
+            assets.extend(gap.assets)
+            objects.extend(gap.storage_objects)
         return CollectorResult(assets=assets, storage_objects=objects, snapshots=snapshots)
 
     @classmethod
@@ -1244,6 +1321,136 @@ class ReferenceSnapshotCollector(MetadataCollector):
                         truncated = bool(pending) or len(names) > 0
                         break
         return found, truncated or bool(pending)
+
+
+class PostgreSQLSourceCollector(MetadataCollector):
+    """Inventory OSM and vehicle reference projections without scanning OSM primitives."""
+
+    collector_id = "postgresql_sources"
+
+    def collect(self, now_iso: str) -> CollectorResult:
+        """Read validated import counts and current relation/index sizes."""
+        import psycopg
+
+        dsn = os.environ.get("FOUNDRY_DATABASE_URL", "postgresql:///ontology_research")
+        assets = []
+        objects = []
+        for kind in ("osm", "vehicle_reference", "canonical_projection"):
+            asset_id = f"dataset:postgresql:{kind}"
+            size = None
+            rows = None
+            details: dict[str, Any] = {}
+            availability = "unavailable"
+            try:
+                with psycopg.connect(dsn, connect_timeout=3) as connection:
+                    connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    connection.execute("SET LOCAL statement_timeout = '10s'")
+                    schemas = ["osm", "osm_middle"] if kind == "osm" else ["public"]
+                    if kind == "osm":
+                        if not connection.execute("SELECT to_regclass('osm.dataset')").fetchone()[
+                            0
+                        ]:
+                            raise ValueError("OSM dataset metadata is missing")
+                        dataset = connection.execute(
+                            """SELECT dataset_id, object_counts, imported_at
+                                 FROM osm.dataset WHERE status = 'complete'
+                                 ORDER BY imported_at DESC NULLS LAST LIMIT 1"""
+                        ).fetchone()
+                        if dataset:
+                            counts = dataset[1] or {}
+                            if all(
+                                isinstance(counts.get(k), int)
+                                for k in ("nodes", "ways", "relations")
+                            ):
+                                rows = sum(counts[k] for k in ("nodes", "ways", "relations"))
+                            details = {
+                                "dataset_id": dataset[0],
+                                "object_counts": counts,
+                                "count_scope": "validated import metadata, not a live table scan",
+                                "imported_at": str(dataset[2]) if dataset[2] else None,
+                            }
+                            availability = "available"
+                        predicate = "n.nspname = ANY(%s)"
+                        params = (schemas,)
+                    else:
+                        names = (
+                            ["reference_concepts", "reference_entities", "reference_assertions"]
+                            if kind == "vehicle_reference"
+                            else ["read_entities", "read_assertions"]
+                        )
+                        counts = {}
+                        for name in names:
+                            if not connection.execute(
+                                "SELECT to_regclass(%s)", (f"public.{name}",)
+                            ).fetchone()[0]:
+                                raise ValueError(f"Missing reference table {name}")
+                            from psycopg import sql
+
+                            counts[name] = connection.execute(
+                                sql.SQL("SELECT count(*) FROM public.{}").format(
+                                    sql.Identifier(name)
+                                )
+                            ).fetchone()[0]
+                        rows = sum(counts.values())
+                        details = {
+                            "table_counts": counts,
+                            "count_scope": "exact at read transaction",
+                        }
+                        availability = "available"
+                        predicate = (
+                            "n.nspname = 'public' AND left(c.relname, 10) = 'reference_'"
+                            if kind == "vehicle_reference"
+                            else "n.nspname = 'public' AND (left(c.relname, 5) = 'read_' "
+                            "OR left(c.relname, 9) = 'identity_' OR c.relname = 'projection_state')"
+                        )
+                        params = ()
+                    size_row = connection.execute(
+                        """SELECT COALESCE(sum(pg_total_relation_size(c.oid)), 0)::bigint,
+                                  COALESCE(sum(pg_indexes_size(c.oid)), 0)::bigint
+                             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                            WHERE c.relkind IN ('r', 'p', 'm') AND """
+                        + predicate,
+                        params,
+                    ).fetchone()
+                    size, index_bytes = int(size_row[0]), int(size_row[1])
+                    details["index_bytes_included_in_total"] = index_bytes
+            except (psycopg.Error, OSError, ValueError) as exc:
+                details = {"collection_error": type(exc).__name__}
+                availability, size, rows = "unavailable", None, None
+            assets.append(
+                AssetDescriptor(
+                    asset_id=asset_id,
+                    name=f"PostgreSQL {kind}",
+                    description="Source projection inventory; sizes include indexes.",
+                    asset_type="source_projection",
+                    data_layer="source",
+                    source_id=None,
+                    storage_backend="postgresql",
+                    data_format="relational",
+                    logical_record_count=rows,
+                    physical_row_count=rows,
+                    physical_size_bytes=size,
+                    availability_status=availability,
+                    freshness_status="unknown",
+                    collected_at=now_iso,
+                    metadata=details,
+                )
+            )
+            objects.append(
+                StorageObjectDescriptor(
+                    object_id=f"obj:{asset_id}",
+                    asset_id=asset_id,
+                    storage_backend="postgresql",
+                    data_layer="source",
+                    data_format="relational",
+                    location_key=f"postgresql://catalog/{kind}",
+                    size_bytes=size,
+                    row_count=rows,
+                    exists_on_disk=None if availability == "unavailable" else True,
+                    metadata={"includes_indexes": True},
+                )
+            )
+        return CollectorResult(assets=assets, storage_objects=objects)
 
 
 class OxigraphSnapshotCollector(MetadataCollector):
@@ -1427,5 +1634,6 @@ def default_collectors() -> list[MetadataCollector]:
         OntologyAndDatasetCollector(),
         RawArchiveCollector(),
         ReferenceSnapshotCollector(),
+        PostgreSQLSourceCollector(),
         OxigraphSnapshotCollector(),
     ]

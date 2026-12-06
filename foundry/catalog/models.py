@@ -110,6 +110,8 @@ class DatasetProfile:
     record_count: int | None
     dataset_version: str | None
     fields: tuple[dict[str, Any], ...] = ()
+    sampling_method: str = "not_recorded"
+    sampling_offsets: tuple[int, ...] = ()
     duplicate_count: int | None = None
     earliest_timestamp: str | None = None
     latest_timestamp: str | None = None
@@ -127,6 +129,7 @@ class QualityReport:
     evaluated_at: str
     overall_status: str
     checks: tuple[dict[str, Any], ...] = ()
+    policy_version: str = "2"
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to JSON-compatible dictionary."""

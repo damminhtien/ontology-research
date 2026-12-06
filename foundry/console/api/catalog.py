@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from foundry.catalog.service import CatalogPathError, CatalogService
 from foundry.console.api.provenance_access import ProvenanceScope, provenance_scope
@@ -68,6 +68,8 @@ class CatalogProfileResponse(BaseModel):
     record_count: int | None
     dataset_version: str | None
     fields: list[dict[str, Any]]
+    sampling_method: str = "not_recorded"
+    sampling_offsets: list[int] = Field(default_factory=list)
     duplicate_count: int | None = None
     earliest_timestamp: str | None = None
     latest_timestamp: str | None = None
@@ -78,8 +80,9 @@ class CatalogQualityResponse(BaseModel):
 
     asset_id: str
     evaluated_at: str
-    overall_status: Literal["passed", "failed", "unknown", "not_evaluated"]
+    overall_status: Literal["passed", "failed", "incomplete", "unknown", "not_evaluated"]
     checks: list[dict[str, Any]]
+    policy_version: str = "legacy_unverified"
 
 
 class CatalogSourcesResponse(BaseModel):

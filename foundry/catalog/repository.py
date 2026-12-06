@@ -267,7 +267,10 @@ class CatalogRepository:
                 self._conn.execute("DELETE FROM assets_fts")
             self._conn.execute("DELETE FROM assets")
             self._conn.execute("DELETE FROM storage_objects")
-            self._conn.execute("DELETE FROM snapshots")
+            # Keep observed append-log checkpoints; other snapshots are collector-owned.
+            self._conn.execute(
+                "DELETE FROM snapshots WHERE asset_id NOT LIKE 'dataset:event_log:%'"
+            )
             self._conn.execute("DELETE FROM lineage_edges")
             self._conn.execute("DELETE FROM asset_versions")
             self.upsert_assets(assets)
@@ -283,7 +286,7 @@ class CatalogRepository:
                     self._conn.execute(statement)
             self._record_asset_versions(assets, storage_objects)
             self._record_storage_history(assets, storage_objects, refreshed_at)
-            self.set_checkpoint("projection_contract_version", "4")
+            self.set_checkpoint("projection_contract_version", "5")
             self.set_checkpoint("last_refresh_at", refreshed_at)
 
     def _record_storage_history(
@@ -640,7 +643,10 @@ class CatalogRepository:
                 """,
                 (asset_id, limit),
             ).fetchall()
-        return [self._public_metadata(json.loads(r["report_json"])) for r in rows]
+        reports = [self._public_metadata(json.loads(r["report_json"])) for r in rows]
+        for report in reports:
+            report.setdefault("policy_version", "legacy_unverified")
+        return reports
 
     def search_assets(
         self,

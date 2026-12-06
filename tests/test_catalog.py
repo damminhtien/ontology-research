@@ -163,7 +163,10 @@ def test_asset_detail_loads_ontology_coverage_from_the_console_model(
     coverage = detail["ontology_coverage"]
     assert coverage["declared_mapped_classes"] == [vessel_iri]
     assert coverage["declared_mapped_properties"] == [name_iri]
-    assert coverage["observed_class_counts"] == {vessel_iri: 3}
+    assert coverage["observed_class_counts"] is None
+    assert coverage["canonical_counts_status"] == "not_evaluated_for_asset"
+    aggregate = service.ontology_coverage(scope=ProvenanceScope(all_sources=True))
+    assert aggregate["observed_class_counts"] == {vessel_iri: 3}
     assert coverage["field_mapping_count"] == 1
     assert coverage["unmapped_field_count"] == 1
     assert coverage["required_property_coverage"]["status"] == "unknown"
@@ -404,3 +407,231 @@ def test_parquet_preview_jumps_to_row_group_for_large_offset(monkeypatch, tmp_pa
         "source_id": "[redacted]",
         "value": "visible observation",
     }
+
+
+def test_quality_reports_incomplete_and_detects_bad_file_checksum(monkeypatch, tmp_path):
+    from hashlib import sha256
+
+    reference_root = tmp_path / "reference"
+    reference_root.mkdir()
+    content = reference_root / "part.parquet"
+    content.write_bytes(b"wrong bytes")
+    monkeypatch.setattr("foundry.catalog.service.reference_path", lambda: reference_root)
+    asset = _asset("dataset:test:quality", "Quality test")
+    obj = StorageObjectDescriptor(
+        object_id="object:quality",
+        asset_id=asset.asset_id,
+        storage_backend="local_fs",
+        data_layer="reference",
+        data_format="parquet",
+        location_key="catalog://reference/part.parquet",
+        size_bytes=content.stat().st_size,
+        checksum=sha256(b"correct data").hexdigest(),
+        exists_on_disk=True,
+        metadata={"checksum_scope": "file_sha256"},
+    )
+    repository = CatalogRepository()
+    repository.replace_projection(
+        assets=[asset],
+        storage_objects=[obj],
+        snapshots=[],
+        lineage_edges=[],
+        refreshed_at="2026-12-06T00:00:00Z",
+    )
+    service = CatalogService(repository, collectors=[])
+    monkeypatch.setattr(
+        service,
+        "preview_dataset",
+        lambda *_a, **_kw: {
+            "records": [{"vessel_name": "Test"}],
+            "total_available": 1,
+            "preview_status": "available",
+            "has_more": False,
+        },
+    )
+    report = service.evaluate_quality(asset.asset_id, scope=ProvenanceScope(all_sources=True))
+    assert report["overall_status"] == "failed"
+    assert next(c for c in report["checks"] if c["check_id"] == "PHY-003")["status"] == "failed"
+    content.write_bytes(b"correct data")
+    report = service.evaluate_quality(asset.asset_id, scope=ProvenanceScope(all_sources=True))
+    assert report["overall_status"] == "incomplete"
+    assert (
+        next(c for c in report["checks"] if c["check_id"] == "SEM-001")["status"] == "not_evaluated"
+    )
+
+
+def test_empty_dataset_does_not_pass_quality(monkeypatch):
+    from dataclasses import replace
+
+    asset = replace(_asset("dataset:test:empty", "Empty"), availability_status="empty")
+    repository = CatalogRepository()
+    repository.replace_projection(
+        assets=[asset],
+        storage_objects=[],
+        snapshots=[],
+        lineage_edges=[],
+        refreshed_at="2026-12-06T00:00:00Z",
+    )
+    service = CatalogService(repository, collectors=[])
+    monkeypatch.setattr(
+        service,
+        "preview_dataset",
+        lambda *_a, **_kw: {
+            "records": [],
+            "total_available": 0,
+            "preview_status": "available",
+            "has_more": False,
+        },
+    )
+    report = service.evaluate_quality(asset.asset_id, scope=ProvenanceScope(all_sources=True))
+    assert report["overall_status"] == "not_evaluated"
+
+
+def test_profile_discloses_stratified_nonrepresentative_windows(monkeypatch):
+    from dataclasses import replace
+
+    asset = replace(_asset("dataset:test:profile", "Profile"), logical_record_count=300)
+    repository = CatalogRepository()
+    repository.replace_projection(
+        assets=[asset],
+        storage_objects=[],
+        snapshots=[],
+        lineage_edges=[],
+        refreshed_at="2026-12-06T00:00:00Z",
+    )
+    service = CatalogService(repository, collectors=[])
+
+    def preview(_asset_id, *, limit, offset, **_kwargs):
+        return {
+            "records": [{"value": index} for index in range(offset, min(offset + limit, 300))],
+            "total_available": 300,
+            "preview_status": "available",
+            "has_more": offset + limit < 300,
+        }
+
+    monkeypatch.setattr(service, "preview_dataset", preview)
+    profile = service.profile_dataset(
+        asset.asset_id, sample_limit=30, scope=ProvenanceScope(all_sources=True)
+    )
+    assert profile["sampling_method"] == "head_middle_tail_windows_nonrepresentative"
+    assert tuple(profile["sampling_offsets"]) == (0, 145, 290)
+    assert profile["sample_size"] == 30
+    assert profile["stat_mode"] == "sampled"
+
+
+def test_reference_snapshot_logical_hash_detects_tampering(monkeypatch, tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from foundry.catalog.collectors import ReferenceSnapshotCollector
+    from foundry.provenance import stable_source_record_key
+    from foundry.reference import ReferenceConcept, ReferenceLabel, write_reference_snapshot
+
+    source = "wikidata"
+    concept = ReferenceConcept(
+        concept_id="urn:test:concept",
+        scheme_id="urn:test:scheme",
+        code="80",
+        labels=(ReferenceLabel("en", "Example"),),
+        broader_ids=(),
+        source_record_key=stable_source_record_key(source, "80"),
+        source_id=source,
+        source_version="v1",
+        license_id="CC0-1.0",
+        license_url="https://example.org/license",
+        retrieved_at="2026-12-06T00:00:00Z",
+    )
+    info = write_reference_snapshot([concept], root=tmp_path)
+    monkeypatch.setattr("foundry.catalog.collectors.reference_path", lambda: tmp_path)
+    monkeypatch.setattr("foundry.catalog.service.reference_path", lambda: tmp_path)
+    service = CatalogService(CatalogRepository(), collectors=[ReferenceSnapshotCollector()])
+    service.refresh()
+    asset = service.search_assets(scope=ProvenanceScope(all_sources=True))["items"][0]
+    report = service.evaluate_quality(asset["asset_id"], scope=ProvenanceScope(all_sources=True))
+    check = next(c for c in report["checks"] if c["check_id"] == "PHY-004")
+    assert check["status"] == "passed"
+    parquet = tmp_path / info.paths["concepts"]
+    table = pq.read_table(parquet)
+    table = table.set_column(table.schema.get_field_index("code"), "code", pa.array(["81"]))
+    pq.write_table(table, parquet)
+    report = service.evaluate_quality(asset["asset_id"], scope=ProvenanceScope(all_sources=True))
+    assert report["overall_status"] == "failed"
+    assert next(c for c in report["checks"] if c["check_id"] == "PHY-004")["status"] == "failed"
+
+
+def test_observed_event_log_checkpoints_survive_catalog_refresh():
+    from foundry.catalog.models import DatasetSnapshot
+
+    asset = _asset("dataset:event_log:production", "Event log")
+    repository = CatalogRepository()
+    for index in (1, 2):
+        snapshot = DatasetSnapshot(
+            snapshot_id=f"snap:log:{index}",
+            asset_id=asset.asset_id,
+            parent_snapshot_id=None,
+            created_at=f"2026-12-0{index}T00:00:00Z",
+            event_watermark=str(index),
+            availability_status="unknown",
+            metadata={"snapshot_kind": "observed_log_checkpoint"},
+        )
+        repository.replace_projection(
+            assets=[asset],
+            storage_objects=[],
+            snapshots=[snapshot],
+            lineage_edges=[],
+            refreshed_at=snapshot.created_at,
+        )
+    assert {item["event_watermark"] for item in repository.get_snapshots(asset.asset_id)} == {
+        "1",
+        "2",
+    }
+
+
+def test_legacy_quality_reports_are_labeled_for_reevaluation():
+    from foundry.catalog.models import QualityReport
+
+    repository = CatalogRepository()
+    repository.save_quality_report(
+        QualityReport(
+            asset_id="dataset:test",
+            evaluated_at="2026-12-01T00:00:00Z",
+            overall_status="passed",
+        )
+    )
+    legacy = {
+        "asset_id": "dataset:test",
+        "evaluated_at": "2026-12-01T00:00:00Z",
+        "overall_status": "passed",
+        "checks": [],
+    }
+    repository._conn.execute("UPDATE quality_reports SET report_json = ?", (json.dumps(legacy),))
+    history = repository.get_quality_history("dataset:test")
+    assert history[0]["policy_version"] == "legacy_unverified"
+
+
+def test_profile_does_not_call_unknown_pagination_complete(monkeypatch):
+    from dataclasses import replace
+
+    asset = replace(_asset("dataset:test:unknown", "Unknown"), logical_record_count=1)
+    repository = CatalogRepository()
+    repository.replace_projection(
+        assets=[asset],
+        storage_objects=[],
+        snapshots=[],
+        lineage_edges=[],
+        refreshed_at="2026-12-06T00:00:00Z",
+    )
+    service = CatalogService(repository, collectors=[])
+    monkeypatch.setattr(
+        service,
+        "preview_dataset",
+        lambda *_a, **_kw: {
+            "records": [{"vessel_name": "one"}],
+            "total_available": 1,
+            "preview_status": "available",
+            "has_more": None,
+        },
+    )
+    profile = service.profile_dataset(asset.asset_id, scope=ProvenanceScope(all_sources=True))
+    assert profile["stat_mode"] == "sampled"
+    assert profile["sampling_method"] == "prefix_nonrepresentative"

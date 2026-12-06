@@ -166,8 +166,8 @@ async function renderInventoryTab(body, params) {
         ${selectFilter("storage_backend", "Backend", ["source_registry", "local_fs", "git_repo", "parquet_lake", "sqlite_readmodel", "oxigraph"])}
         ${textFilter("data_format", "Format")}
         ${textFilter("schema_version", "Schema version")}
-        ${selectFilter("freshness_status", "Freshness", ["available", "unknown", "empty", "never_ingested", "ingestion_running", "ingestion_failed"])}
-        ${selectFilter("quality_status", "Quality", ["passed", "failed", "unknown", "not_evaluated"])}
+        ${selectFilter("freshness_status", "Freshness", ["current", "stale", "inconsistent", "unknown", "not_applicable", "empty", "never_ingested", "ingestion_running", "ingestion_failed"])}
+        ${selectFilter("quality_status", "Quality", ["passed", "failed", "incomplete", "unknown", "not_evaluated"])}
         ${textFilter("min_records", "Records ≥", "number")}
         ${textFilter("max_records", "Records ≤", "number")}
         ${textFilter("min_size_bytes", "Bytes ≥", "number")}
@@ -227,7 +227,7 @@ async function renderInventoryTab(body, params) {
                     <td class="mono">${fmtNum(a.logical_record_count)}</td>
                     <td class="mono">${fmtBytes(a.physical_size_bytes)}</td>
                     <td>${badge(a.availability_status === "available" ? "ok" : a.availability_status === "degraded" ? "warn" : ["unknown", "not_configured", "empty"].includes(a.availability_status) ? "info" : "error", a.availability_status)}</td>
-                    <td>${badge(a.freshness_status === "available" ? "ok" : ["unknown", "empty"].includes(a.freshness_status) ? "info" : "warn", a.freshness_status)}</td>
+                    <td>${badge(a.freshness_status === "current" ? "ok" : ["unknown", "empty", "not_applicable"].includes(a.freshness_status) ? "info" : "warn", a.freshness_status)}</td>
                   </tr>`
                     )
                     .join("")
@@ -289,7 +289,7 @@ async function renderAssetDetail(body, assetId, params) {
         <div class="row" style="gap:6px;">
           ${badge("info", a.data_layer)}
           ${badge(a.availability_status === "available" ? "ok" : "warn", a.availability_status)}
-          ${badge(a.freshness_status === "available" ? "ok" : ["unknown", "empty"].includes(a.freshness_status) ? "info" : "warn", a.freshness_status)}
+          ${badge(a.freshness_status === "current" ? "ok" : ["unknown", "empty", "not_applicable"].includes(a.freshness_status) ? "info" : "warn", a.freshness_status)}
         </div>
       </div>
       <p class="view-sub">${esc(a.description)}</p>
@@ -568,7 +568,7 @@ function renderLineageGraph(body, graph, params) {
 
 function renderProfileHtml(prof) {
   return `
-    <p class="view-sub">Mode: ${badge("info", prof.stat_mode)} · Records: ${fmtNum(prof.record_count)} · Sample Size: <strong>${fmtNum(prof.sample_size)}</strong> · Duplicates on declared key: ${fmtNum(prof.duplicate_count)} · Profiled At: <span class="mono">${esc(prof.profiled_at)}</span> · Version: <code>${esc((prof.dataset_version || "unknown").slice(0, 16))}</code></p>
+    <p class="view-sub">Mode: ${badge("info", prof.stat_mode)} · Sampling: ${esc(prof.sampling_method || "not recorded")} · Records: ${fmtNum(prof.record_count)} · Sample Size: <strong>${fmtNum(prof.sample_size)}</strong> · Duplicates on declared key: ${fmtNum(prof.duplicate_count)} · Profiled At: <span class="mono">${esc(prof.profiled_at)}</span> · Version: <code>${esc((prof.dataset_version || "unknown").slice(0, 16))}</code></p>
     ${
       (prof.fields || []).length
         ? `<table class="data"><thead><tr><th>Field</th><th>Nulls</th><th>Null Ratio</th><th>Distinct in sample</th><th>Numeric summary</th><th>Top values</th></tr></thead><tbody>
@@ -591,7 +591,7 @@ function renderProfileHtml(prof) {
 
 function renderQualityHtml(rep) {
   return `
-    <p class="view-sub">Overall: ${badge(rep.overall_status === "passed" ? "ok" : rep.overall_status === "failed" ? "error" : "warn", rep.overall_status)} · Evaluated: <span class="mono">${esc(rep.evaluated_at)}</span></p>
+    <p class="view-sub">Overall: ${rep.policy_version !== "2" ? badge("warn", "legacy result; reevaluate") : badge(rep.overall_status === "passed" ? "ok" : rep.overall_status === "failed" ? "error" : "warn", rep.overall_status)} · Policy: ${esc(rep.policy_version || "legacy_unverified")} · Evaluated: <span class="mono">${esc(rep.evaluated_at)}</span></p>
     <table class="data">
       <thead><tr><th>Check ID</th><th>Category</th><th>Name</th><th>Status</th><th>Affected / Denom</th><th>Time (ms)</th></tr></thead>
       <tbody>

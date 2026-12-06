@@ -104,11 +104,11 @@ class CatalogService:
         """Populate catalog lazily on first read if empty."""
         total, _ = self.repo.search_assets(limit=1)
         projection_version = self.repo.get_checkpoint("projection_contract_version")
-        if total == 0 or projection_version != "4":
+        if total == 0 or projection_version != "5":
             with self._refresh_lock:
                 total, _ = self.repo.search_assets(limit=1)
                 projection_version = self.repo.get_checkpoint("projection_contract_version")
-                if total == 0 or projection_version != "4":
+                if total == 0 or projection_version != "5":
                     self.refresh(force=True)
 
     def search_assets(self, **kwargs: Any) -> dict[str, Any]:
@@ -854,12 +854,17 @@ class CatalogService:
         dataset_version = self._asset_version(asset_id, asset)
         if not force:
             cached = self.repo.get_profile(asset_id)
-            if cached is not None and cached.get("dataset_version") == dataset_version:
+            if (
+                cached is not None
+                and cached.get("dataset_version") == dataset_version
+                and cached.get("sampling_method") not in {None, "not_recorded"}
+            ):
                 return cached
 
+        bounded_limit = min(max(sample_limit, 1), MAX_PREVIEW_ROWS)
         preview = self.preview_dataset(
             asset_id,
-            limit=min(sample_limit, MAX_PREVIEW_ROWS),
+            limit=bounded_limit,
             offset=0,
             scope=scope,
         )
@@ -874,7 +879,8 @@ class CatalogService:
                     "unavailable"
                     if asset["availability_status"] == "unavailable"
                     or preview["preview_status"] not in {"available"}
-                    or (total_rec is not None and total_rec > 0)
+                    or preview.get("has_more") is not False
+                    or total_rec != 0
                     else "exact"
                 ),
                 sample_size=0,
@@ -885,7 +891,32 @@ class CatalogService:
             self.repo.save_profile(profile)
             return profile.to_dict()
 
-        stat_mode = "exact" if total_rec is not None and len(rows) >= total_rec else "sampled"
+        complete_preview = (
+            preview["preview_status"] == "available"
+            and preview.get("has_more") is False
+            and total_rec is not None
+            and len(rows) == total_rec == preview.get("total_available")
+        )
+        sampling_method = "full_dataset" if complete_preview else "prefix_nonrepresentative"
+        offsets = [0]
+        # Spread a bounded profile over ordered data where random access is available.
+        # These windows are descriptive, not a probability sample.
+        if isinstance(total_rec, int) and total_rec > bounded_limit and bounded_limit >= 3:
+            width = bounded_limit // 3
+            windows = [0, max(0, total_rec // 2 - width // 2), total_rec - width]
+            sampled = []
+            complete = True
+            for offset in windows:
+                page = self.preview_dataset(asset_id, limit=width, offset=offset, scope=scope)
+                if page["preview_status"] != "available" or not page["records"]:
+                    complete = False
+                    break
+                sampled.extend(page["records"])
+            if complete:
+                rows = sampled
+                offsets = windows
+                sampling_method = "head_middle_tail_windows_nonrepresentative"
+        stat_mode = "exact" if sampling_method == "full_dataset" else "sampled"
         all_keys: list[str] = []
         seen_k: set[str] = set()
         for r in rows:
@@ -973,6 +1004,8 @@ class CatalogService:
             record_count=total_rec,
             dataset_version=dataset_version,
             fields=tuple(field_stats),
+            sampling_method=sampling_method,
+            sampling_offsets=tuple(offsets),
             duplicate_count=self._duplicate_count(rows, asset.get("schema_fields") or []),
             earliest_timestamp=min(timestamps) if timestamps else None,
             latest_timestamp=max(timestamps) if timestamps else None,
@@ -1414,8 +1447,12 @@ class CatalogService:
                 )
 
         canonical_counts: dict[str, dict[str, int]] | None = None
-        canonical_counts_status = "not_authorized_or_unavailable"
-        if scope.all_sources:
+        canonical_counts_status = (
+            "not_evaluated_for_asset"
+            if scope.all_sources and asset_id
+            else "not_authorized_or_unavailable"
+        )
+        if scope.all_sources and (asset_id is None or asset_id == "dataset:read_model:canonical"):
             try:
                 from foundry.console.api.projection import _read_model
 
@@ -1624,6 +1661,36 @@ class CatalogService:
                 ][:5],
             }
         )
+        checksum_rows = [row for row in objects if row.get("checksum")]
+        checksum_failures: list[str] = []
+        checksum_checked = 0
+        checksum_bytes = 0
+        for row in checksum_rows:
+            expected = str(row["checksum"])
+            if row.get("metadata", {}).get("checksum_scope") != "file_sha256":
+                continue
+            try:
+                path = self._resolve_location_uri(row["location_key"])
+                size = path.stat().st_size
+                if not path.is_file() or checksum_bytes + size > 128 * 1024 * 1024:
+                    continue
+                digest = hashlib.sha256()
+                with path.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                checksum_bytes += size
+                checksum_checked += 1
+                if digest.hexdigest() != expected:
+                    checksum_failures.append(row["object_id"])
+            except (CatalogPathError, OSError, ValueError):
+                continue
+        checksum_status = (
+            "failed"
+            if checksum_failures
+            else "passed"
+            if checksum_rows and checksum_checked == len(checksum_rows)
+            else "not_evaluated"
+        )
         checks.append(
             {
                 "check_id": "PHY-003",
@@ -1632,12 +1699,62 @@ class CatalogService:
                 "rule_version": "1.0.0",
                 "dataset_version": self._asset_version(asset_id, asset),
                 "severity": "warning",
-                "status": "not_evaluated",
-                "affected_count": None,
-                "denominator": sum(row.get("checksum") is not None for row in objects),
-                "evaluation_scope": "checksum bytes are not read during catalog refresh",
+                "status": checksum_status,
+                "affected_count": len(checksum_failures) if checksum_checked else None,
+                "denominator": len(checksum_rows),
+                "evaluation_scope": f"{checksum_checked} file SHA-256 checks; 128 MiB total limit",
                 "execution_ms": 0,
-                "sample_violations": [],
+                "sample_violations": checksum_failures[:5],
+            }
+        )
+
+        reference_status = "not_applicable"
+        reference_errors: list[str] = []
+        current_snapshot = metadata.get("current_snapshot_id")
+        if asset.get("asset_type") == "reference_dataset":
+            reference_status = "not_evaluated"
+            current_objects = [row for row in objects if row.get("partition") == current_snapshot]
+            sizes = [row.get("size_bytes") for row in current_objects]
+            if (
+                asset.get("schema_version") == "2"
+                and asset.get("source_id")
+                and current_snapshot
+                and sizes
+                and all(isinstance(size, int) and size >= 0 for size in sizes)
+                and sum(sizes) <= 128 * 1024 * 1024
+            ):
+                from foundry.reference import ReferenceError, iter_reference_snapshot_records
+
+                try:
+                    for _ in iter_reference_snapshot_records(
+                        reference_path(), asset["source_id"], current_snapshot
+                    ):
+                        pass
+                    reference_status = "passed"
+                except ReferenceError as exc:
+                    if "hash does not match" in str(exc):
+                        reference_status = "failed"
+                        reference_errors = ["snapshot content hash mismatch"]
+                    else:
+                        reference_status = "unknown"
+                except (OSError, ValueError, TypeError):
+                    reference_status = "unknown"
+        checks.append(
+            {
+                "check_id": "PHY-004",
+                "category": "physical",
+                "name": "Reference snapshot logical content hash",
+                "rule_version": "1.0.0",
+                "dataset_version": self._asset_version(asset_id, asset),
+                "severity": "critical",
+                "status": reference_status,
+                "affected_count": len(reference_errors)
+                if reference_status in {"failed", "passed"}
+                else None,
+                "denominator": 1 if reference_status in {"failed", "passed"} else None,
+                "evaluation_scope": "current reference v2 snapshot, up to 128 MiB",
+                "execution_ms": 0,
+                "sample_violations": reference_errors,
             }
         )
 
@@ -1663,7 +1780,13 @@ class CatalogService:
         with suppress(KeyError, CatalogPathError, OSError, ValueError):
             preview = self.preview_dataset(asset_id, limit=100, scope=scope)
         preview_rows = preview["records"] if preview else []
-        preview_scope = "sampled_preview"
+        complete_sample = bool(
+            preview is not None
+            and preview.get("preview_status") == "available"
+            and preview.get("has_more") is False
+            and preview.get("total_available") == len(preview_rows)
+        )
+        preview_scope = "entire dataset" if complete_sample else "bounded prefix sample"
         if schema_fields and preview is not None:
             required = [
                 field
@@ -1677,7 +1800,9 @@ class CatalogService:
                     for field in required
                     if field["name"] not in row or row.get(field["name"]) is None
                 ]
-                required_status = "failed" if violations else "passed"
+                required_status = (
+                    "failed" if violations else "passed" if complete_sample else "not_evaluated"
+                )
                 required_affected = len(violations)
                 required_denominator = len(required) * len(preview_rows)
             elif preview and preview.get("total_available") == 0:
@@ -1767,7 +1892,15 @@ class CatalogService:
                         type_violations.append(f"{row_index}:{name}")
         else:
             type_unknown = True
-        type_status = "failed" if type_violations else "unknown" if type_unknown else "passed"
+        type_status = (
+            "failed"
+            if type_violations
+            else "unknown"
+            if type_unknown or not type_checks
+            else "passed"
+            if complete_sample
+            else "not_evaluated"
+        )
         checks.append(
             {
                 "check_id": "STR-003",
@@ -1787,9 +1920,9 @@ class CatalogService:
 
         # SHACL applies only to actual bounded Turtle datasets.
         semantic_start = time.perf_counter()
-        semantic_status = "not_applicable"
-        semantic_affected: int | None = 0
-        semantic_denominator: int | None = 0
+        semantic_status = "not_evaluated"
+        semantic_affected: int | None = None
+        semantic_denominator: int | None = None
         semantic_samples: list[str] = []
         if asset.get("data_format") == "turtle":
             try:
@@ -1808,7 +1941,9 @@ class CatalogService:
                     graph, shacl_graph=shapes, inference="rdfs"
                 )
                 results = list(report_graph.subjects(RDF.type, SH.ValidationResult))
-                semantic_status = "passed" if conforms else "failed"
+                semantic_status = (
+                    "failed" if not conforms else "passed" if len(graph) else "not_evaluated"
+                )
                 semantic_affected = len(results)
                 semantic_denominator = len(graph)
                 semantic_samples = [
@@ -1833,7 +1968,7 @@ class CatalogService:
                 "denominator": semantic_denominator,
                 "evaluation_scope": "entire Turtle graph up to 5 MiB"
                 if asset.get("data_format") == "turtle"
-                else "not applicable",
+                else "not evaluated for this data format",
                 "execution_ms": round((time.perf_counter() - semantic_start) * 1000, 2),
                 "sample_violations": semantic_samples,
             }
@@ -1843,11 +1978,11 @@ class CatalogService:
         overall = (
             "failed"
             if "failed" in statuses
-            else (
-                "passed"
-                if "unknown" not in statuses and "not_evaluated" not in statuses
-                else "unknown"
-            )
+            else "not_evaluated"
+            if asset.get("availability_status") == "empty"
+            else "incomplete"
+            if any(status in {"unknown", "not_evaluated"} for status in statuses)
+            else "passed"
         )
         report = QualityReport(
             asset_id=asset_id,
