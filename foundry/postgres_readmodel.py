@@ -1484,10 +1484,12 @@ class PostgresReadModelStore:
             ).fetchone()
             rows = connection.execute(
                 """SELECT subject_id FROM read_assertions
-                     WHERE status = 'asserted' AND object_entity_id IS NOT NULL
+                     WHERE status = 'asserted' AND NULLIF(subject_id, '') IS NOT NULL
+                       AND NULLIF(object_entity_id, '') IS NOT NULL
                     UNION
                     SELECT object_entity_id FROM read_assertions
-                     WHERE status = 'asserted' AND object_entity_id IS NOT NULL"""
+                     WHERE status = 'asserted' AND NULLIF(subject_id, '') IS NOT NULL
+                       AND NULLIF(object_entity_id, '') IS NOT NULL"""
             ).fetchall()
         return {
             "assertions": counts[0],
