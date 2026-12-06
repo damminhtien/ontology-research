@@ -61,9 +61,9 @@ QID_TO_ENTITY_TYPE: dict[str, str] = {
 DEFAULT_QUERY_TEMPLATE = """
 SELECT ?item ?labelVi ?labelEn WHERE {
   ?item wdt:P31/wdt:P279* wd:%(class)s .
-  ?item rdfs:label ?labelVi .
-  FILTER(LANG(?labelVi) = "vi")
+  OPTIONAL { ?item rdfs:label ?labelVi . FILTER(LANG(?labelVi) = "vi") }
   OPTIONAL { ?item rdfs:label ?labelEn . FILTER(LANG(?labelEn) = "en") }
+  FILTER(BOUND(?labelVi) || BOUND(?labelEn))
 }
 LIMIT %(limit)d
 """
@@ -178,8 +178,7 @@ def _bindings(data: dict[str, object]) -> list[dict[str, object]]:
 CURSOR_QUERY_TEMPLATE = """
 SELECT ?item ?labelVi ?labelEn WHERE {
   ?item wdt:P31/wdt:P279* wd:%(class)s .
-  ?item rdfs:label ?labelVi .
-  FILTER(LANG(?labelVi) = "vi")
+  OPTIONAL { ?item rdfs:label ?labelVi . FILTER(LANG(?labelVi) = "vi") }
   FILTER(STR(?item) > "%(cursor)s")
   OPTIONAL { ?item rdfs:label ?labelEn . FILTER(LANG(?labelEn) = "en") }
 }
@@ -204,7 +203,7 @@ def iter_entities(
     """Page through the class closure by QID cursor; yields typed lane rows.
 
     One row per item per page (the template joins no types, and an item has
-    at most one vi label), so pages tile the closure exactly: the cursor is
+    at most one label per requested language), so pages tile the closure: the cursor is
     the last item IRI and each page continues strictly after it. Stops at a
     short page (closure exhausted) or after ``max_records`` rows.
     ``fetcher`` is injectable so tests never touch the network.
@@ -226,8 +225,6 @@ def iter_entities(
                 continue
             name_vi = (binding_.get("labelVi", {}).get("value") or "").strip()
             name_en = (binding_.get("labelEn", {}).get("value") or "").strip()
-            if not name_vi and not name_en:
-                continue  # unusable surface form; skipped, never silently wrong
             page.append(
                 ReferenceRecord(
                     qid=qid,
