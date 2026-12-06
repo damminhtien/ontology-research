@@ -246,8 +246,13 @@ def test_quality_geospatial_metrics_cover_all_pages(platform_client, monkeypatch
             return None
 
     class FakeModel:
+        checkpoint_sequence = None
+
         def stats(self):
             return {"assertions": 0}
+
+        def quality_assertion_summary(self):
+            return {"assertions": 100, "with_sources": 60, "linked_entity_ids": set()}
 
         def current_location(self, _entity_id):
             return None
@@ -277,11 +282,56 @@ def test_quality_geospatial_metrics_cover_all_pages(platform_client, monkeypatch
     data = response.json()
     metrics = {metric["key"]: metric for metric in data["metrics"]}
     assert data["summary"]["located_entities"] == 2001
-    assert metrics["provenance"]["numerator"] == 1999
-    assert metrics["provenance"]["denominator"] == 2001
-    assert metrics["provenance"]["value"] == 0.999
+    assert metrics["provenance"]["numerator"] == 60
+    assert metrics["provenance"]["denominator"] == 100
+    assert metrics["provenance"]["value"] == 0.6
     assert metrics["contradiction"]["numerator"] == 2
     assert metrics["contradiction"]["denominator"] == 2001
     assert metrics["completeness"]["value"] is None
     assert metrics["identity_resolution"]["value"] is None
     assert metrics["cq_pass_rate"]["value"] is None
+    assert data["overall_conforms"] is None
+    assert data["validation"]["fixtures"]["status"] == "passed"
+    assert data["validation"]["production"]["status"] == "not_evaluated"
+
+
+def test_quality_counts_unresolved_reviews_and_isolated_named_entity(platform_client, monkeypatch):
+    client, e1, _e2 = platform_client
+    log = EventLog(admin.DEFAULT_LOG)
+    queued = [make_event("ResolutionReviewQueued", {"reason": "test"}) for _ in range(500)]
+    resolved = [
+        make_event("ResolutionReviewResolved", {"review_event_id": event.event_id})
+        for event in queued[:300]
+    ]
+    log.extend([*queued, *resolved])
+    monkeypatch.setattr(platform_api, "_validation_graphs", lambda: (None, None, (), ()))
+    monkeypatch.setattr(platform_api, "shacl_validate", lambda *_a, **_kw: (True, None, None))
+    monkeypatch.setattr(platform_api, "run_competency_queries", lambda: [])
+    data = client.get("/api/platform/quality").json()
+    assert data["issues"]["review_backlog"] == 200
+    assert e1 in {item["entity_id"] for item in data["issues"]["isolated_entities"]}
+    assert data["validation"]["production"]["status"] == "not_evaluated"
+
+
+def test_quality_empty_assertion_provenance_is_not_evaluated(platform_client):
+    client, _e1, _e2 = platform_client
+    data = client.get("/api/platform/quality").json()
+    metric = next(item for item in data["metrics"] if item["key"] == "provenance")
+    assert metric["denominator"] == 0
+    assert metric["value"] is None
+
+
+def test_fixture_pass_does_not_hide_canonical_production_failure(platform_client, monkeypatch):
+    client, _, _ = platform_client
+    monkeypatch.setattr(platform_api, "_validation_graphs", lambda: (None, None, (), ()))
+    monkeypatch.setattr(platform_api, "shacl_validate", lambda *_a, **_kw: (True, None, None))
+    monkeypatch.setattr(platform_api, "run_competency_queries", lambda: [])
+    monkeypatch.setattr(
+        platform_api,
+        "load_canonical_validation_status",
+        lambda *_a: {"status": "failed", "violation_count": 1},
+    )
+    data = client.get("/api/platform/quality").json()
+    assert data["validation"]["fixtures"]["status"] == "passed"
+    assert data["validation"]["production"]["status"] == "failed"
+    assert data["overall_conforms"] is False

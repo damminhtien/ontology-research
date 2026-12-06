@@ -313,6 +313,10 @@ class ReadModelStore(Protocol):
         """Apply an assertion creation event."""
         ...
 
+    def quality_assertion_summary(self) -> dict:
+        """Summarize active assertions and entity relationship endpoints."""
+        ...
+
     def supersede_assertion(self, assertion_id: str, reason: str = "") -> None:
         """Retract an assertion in the read projection."""
         ...
@@ -896,6 +900,21 @@ class ReadModel:
         total = len(views)
         items = tuple(views[offset : offset + limit])
         return QueryPage(items, total, limit, offset, offset + len(items) < total)
+
+    def quality_assertion_summary(self) -> dict:
+        """Count active assertions and endpoint IDs in the in-memory projection."""
+        active = [record for record in self._assertions.values() if record.status == "asserted"]
+        linked = set()
+        for record in active:
+            if record.object.get("kind") == "entity" and record.subject_id:
+                linked.add(record.subject_id)
+                if record.object.get("value"):
+                    linked.add(record.object["value"])
+        return {
+            "assertions": len(active),
+            "with_sources": sum(bool(record.source_ids) for record in active),
+            "linked_entity_ids": linked,
+        }
 
     def catalog_assertions_page(
         self,

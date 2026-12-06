@@ -763,6 +763,11 @@ def assertion_to_rdf(
         else URIRef(require_absolute_iri(obj["value"], "object.value"))
     )
     graph.add((node, URIRef(ns + local), object_node))
+    if kind in {"entity", "location"}:
+        # Object kind is part of the event contract; retain that type when
+        # exporting even if no separate EntityCreated event exists for a point.
+        object_class = "Location" if kind == "location" else "Entity"
+        graph.add((object_node, RDF.type, URIRef(CORE_NS + object_class)))
 
     graph.add(
         (

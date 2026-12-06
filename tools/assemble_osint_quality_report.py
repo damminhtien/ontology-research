@@ -43,11 +43,18 @@ def _production_metrics(event_log_path: Path, database_url: str) -> dict[str, An
     """Read-only counts and lineage invariants from the current projections."""
     event_counts: dict[str, int] = {}
     last_sequence = 0
-    for event in EventLog(event_log_path).iter_all():
+    log = EventLog(event_log_path)
+    for event in log.iter_all():
         event_counts[event.event_type] = event_counts.get(event.event_type, 0) + 1
-        last_sequence = max(last_sequence, event.sequence or 0)
+        last_sequence = event.sequence or last_sequence + 1
+    content = log.content_sha256()
 
     with connect(database_url) as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        checkpoint_row = connection.execute(
+            "SELECT checkpoint_sequence FROM projection_state WHERE singleton = TRUE"
+        ).fetchone()
+        projection_checkpoint = checkpoint_row[0] if checkpoint_row else None
         identity = connection.execute(
             """SELECT count(*), count(DISTINCT source_id), count(DISTINCT entity_id),
                       (SELECT count(*) FROM (
@@ -95,7 +102,8 @@ def _production_metrics(event_log_path: Path, database_url: str) -> dict[str, An
     return {
         "event_log": {
             "path": "$FOUNDRY_DATA_ROOT/data/production.jsonl",
-            "sha256": _sha256(event_log_path),
+            "sha256": content["sha256"],
+            "hash_scope": "committed bytes across all segments",
             "last_sequence": last_sequence,
             "event_count": sum(event_counts.values()),
             "event_types": dict(sorted(event_counts.items())),
@@ -105,6 +113,25 @@ def _production_metrics(event_log_path: Path, database_url: str) -> dict[str, An
             "source_count": identity[1],
             "canonical_entities": identity[2],
             "cross_source_canonical_entities": identity[3],
+        },
+        "reconciliation": {
+            "projection_checkpoint": projection_checkpoint,
+            "log_scan_sequence": last_sequence,
+            "hash_sequence": content["last_sequence"],
+            "status": (
+                "unknown"
+                if projection_checkpoint is None
+                else "stale"
+                if projection_checkpoint < last_sequence
+                else "inconsistent"
+                if projection_checkpoint != last_sequence
+                or content["last_sequence"] != last_sequence
+                else "matched_at_observed_checkpoint"
+            ),
+            "scope": (
+                "read projection checkpoint; identity table checkpoint "
+                "is not independently verified"
+            ),
         },
         "assertions": {
             "count": assertions[0],

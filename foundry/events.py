@@ -1433,6 +1433,28 @@ class EventLog:
             for *_metadata, handle in segments:
                 handle.close()
 
+    def content_sha256(self) -> dict[str, int | str]:
+        """Hash the committed byte ranges of one stable log snapshot in replay order."""
+        segments = self._open_segment_snapshot()
+        digest = hashlib.sha256()
+        size = 0
+        sequence = 0
+        try:
+            for filename, committed_bytes, _first, last, handle in segments:
+                remaining = committed_bytes
+                while remaining:
+                    chunk = handle.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ValueError(f"committed event-log segment is truncated: {filename}")
+                    digest.update(chunk)
+                    size += len(chunk)
+                    remaining -= len(chunk)
+                sequence = last
+        finally:
+            for *_metadata, handle in segments:
+                handle.close()
+        return {"sha256": digest.hexdigest(), "size_bytes": size, "last_sequence": sequence}
+
     def event_by_id(self, event_id: str) -> SemanticEvent | None:
         """Read one committed event through the byte-offset sidecar index."""
         self._ensure_offset_index()

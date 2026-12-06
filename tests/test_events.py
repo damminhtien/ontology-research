@@ -697,3 +697,27 @@ class TestUpcasters:
         # otherwise old logs silently become unreadable
         assert {1} <= set(UPCASTERS)
         assert SCHEMA_VERSION - 1 in UPCASTERS
+
+
+def test_content_sha256_hashes_all_segments_and_changes_for_same_size_content(tmp_path):
+    from hashlib import sha256
+    from pathlib import Path
+
+    first = EventLog(tmp_path / "first.jsonl", max_segment_bytes=1)
+    first.extend(
+        [
+            make_event("EntityCreated", {"name": "AAAA"}),
+            make_event("EntityCreated", {"name": "BBBB"}),
+        ]
+    )
+    snapshot = first.content_sha256()
+    paths = [path for path, _size, _mtime in first.fingerprint()]
+    data = b"".join(Path(path).read_bytes() for path in paths)
+    assert snapshot["size_bytes"] == len(data)
+    assert snapshot["sha256"] == sha256(data).hexdigest()
+    assert snapshot["last_sequence"] == 2
+    archive = Path(paths[0])
+    archive.write_bytes(archive.read_bytes().replace(b"AAAA", b"CCCC"))
+    changed = first.content_sha256()
+    assert changed["size_bytes"] == snapshot["size_bytes"]
+    assert changed["sha256"] != snapshot["sha256"]

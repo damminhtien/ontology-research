@@ -548,3 +548,22 @@ def test_crosswalk_file_is_versioned_and_each_mapping_has_a_condition():
     assert set(crosswalk["profiles"]) == {"canonical-v1", "interop-v1"}
     for profile in crosswalk["profiles"].values():
         assert all(mapping.get("condition") for mapping in profile["mappings"])
+
+
+def test_source_record_match_is_reported_as_projected(tmp_path):
+    from foundry.events import make_event
+
+    log = EventLog(tmp_path / "events.jsonl")
+    log.append(
+        make_event(
+            "SourceRecordMatched",
+            {
+                "entity_id": ENTITY,
+                "entity_type": "Platform",
+                "name": "Example",
+            },
+        )
+    )
+    result = project_event_log(tmp_path / "events.jsonl")
+    assert "SourceRecordMatched" not in result.skipped_event_types
+    assert (URIRef(ENTITY), URIRef(CORE + "name"), None) in result.dataset.default_graph

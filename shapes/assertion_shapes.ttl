@@ -42,8 +42,12 @@ assertion:AssertionShape a sh:NodeShape ;
     sh:property [
         sh:path assertion:hasObject ;
         sh:maxCount 1 ;
-        sh:class core:Entity ;
         sh:message "Assertion may point at at most one object entity/location."@en ;
+    ] ;
+    sh:property [
+        sh:path assertion:hasObject ;
+        sh:class core:Entity ;
+        sh:message "Assertion object must be a core:Entity."@en ;
     ] ;
     # The literal object is typed per value (xsd:decimal, xsd:integer, plain
     # string, language tag), so the shape constrains it to a literal rather

@@ -481,3 +481,24 @@ class TestReadModelSnapshot:
         corrupt = tmp_path / "corrupt.pkl"
         corrupt.write_bytes(b"not a pickle")
         assert ReadModel.load_snapshot(corrupt) is None
+
+
+def test_quality_summary_counts_only_active_assertions_and_entity_relationships():
+    model = ReadModel()
+    for index in range(100):
+        model.add_assertion(
+            {
+                "assertion_id": f"urn:test:assertion:{index}",
+                "subject_id": E1,
+                "predicate_iri": "https://example.test/relatedTo",
+                "object": {"kind": "entity" if index == 0 else "literal", "value": E2},
+                "source_ids": [SRC] if index < 60 else [],
+                "valid_from": "2026-01-01T00:00:00Z",
+                "recorded_at": "2026-01-01T00:00:00Z",
+            }
+        )
+    summary = model.quality_assertion_summary()
+    assert summary == {"assertions": 100, "with_sources": 60, "linked_entity_ids": {E1, E2}}
+    model.supersede_assertion("urn:test:assertion:0")
+    summary = model.quality_assertion_summary()
+    assert summary == {"assertions": 99, "with_sources": 59, "linked_entity_ids": set()}

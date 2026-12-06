@@ -1474,6 +1474,27 @@ class PostgresReadModelStore:
         items = tuple(EntityView(*row) for row in rows)
         return QueryPage(items, total, limit, offset, offset + len(items) < total)
 
+    def quality_assertion_summary(self) -> dict:
+        """Aggregate active assertions and relationship endpoints in one snapshot."""
+        with self.database.connection() as connection:
+            connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            counts = connection.execute(
+                """SELECT count(*), count(*) FILTER (WHERE jsonb_array_length(source_ids) > 0)
+                     FROM read_assertions WHERE status = 'asserted'"""
+            ).fetchone()
+            rows = connection.execute(
+                """SELECT subject_id FROM read_assertions
+                     WHERE status = 'asserted' AND object_entity_id IS NOT NULL
+                    UNION
+                    SELECT object_entity_id FROM read_assertions
+                     WHERE status = 'asserted' AND object_entity_id IS NOT NULL"""
+            ).fetchall()
+        return {
+            "assertions": counts[0],
+            "with_sources": counts[1],
+            "linked_entity_ids": {row[0] for row in rows if row[0]},
+        }
+
     def catalog_assertions_page(
         self,
         *,

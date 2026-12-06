@@ -45,10 +45,14 @@ from foundry.console.api.provenance_access import (  # noqa: E402
 from foundry.console.local_auth import CONSOLE_SESSION_COOKIE  # noqa: E402
 from foundry.events import (  # noqa: E402
     EVENT_TYPE_ENTITY_CREATED,
+    EVENT_TYPE_REVIEW_QUEUED,
+    EVENT_TYPE_REVIEW_RESOLVED,
     EventLog,
     make_event,
 )
 from foundry.lake import MANIFEST_NAME, default_lake_root  # noqa: E402
+from foundry.paths import data_root  # noqa: E402
+from foundry.production_validation import load_canonical_validation_status  # noqa: E402
 from foundry.readmodel import ReadModelStore  # noqa: E402
 
 router = APIRouter(prefix="/platform", tags=["platform"])
@@ -94,7 +98,7 @@ class QueryBuilderRequest(BaseModel):
 
 
 @router.get("/catalog")
-def platform_catalog() -> dict:
+def platform_catalog(include_checksum: bool = False) -> dict:
     """Feature 01: Data Catalog & Lake Explorer (metadata projection, no full lake scan)."""
     lake_root = default_lake_root()
     manifest_file = lake_root / MANIFEST_NAME
@@ -127,8 +131,8 @@ def platform_catalog() -> dict:
             partitions = []
 
     log_path = _admin_log_path()
-    raw_bytes = log_path.stat().st_size if log_path.exists() else 0
     log = EventLog(log_path)
+    raw_bytes = sum(size for _path, size, _mtime in log.fingerprint())
     total_events, recent = log.recent_events(limit=25)
     model = _read_model()
     stats = model.stats()
@@ -143,9 +147,7 @@ def platform_catalog() -> dict:
             )
             bucket["records"] += 1
 
-    checksum = hashlib.sha256(
-        f"{raw_bytes}:{parquet_bytes}:{stats.get('entities', 0)}".encode()
-    ).hexdigest()[:16]
+    checksum = log.content_sha256() if include_checksum else None
 
     return {
         "datasets": [
@@ -185,7 +187,9 @@ def platform_catalog() -> dict:
             "total_locations": geo_page.total,
             "raw_bytes": raw_bytes,
             "parquet_bytes": parquet_bytes,
-            "snapshot_checksum": checksum,
+            "snapshot_checksum": checksum["sha256"] if checksum else None,
+            "snapshot_checksum_scope": "committed event-log bytes" if checksum else "not_evaluated",
+            "snapshot_checksum_sequence": checksum["last_sequence"] if checksum else None,
         },
         "preview_events": [
             {
@@ -235,15 +239,15 @@ def platform_quality() -> dict:
     identity, _ = _admin_identity(log)
     model = _read_model()
     stats = model.stats()
-    located_count, located_with_sources, conflict_count, conflicts = _geospatial_quality_counts(
-        model
-    )
+    located_count, _, conflict_count, conflicts = _geospatial_quality_counts(model)
 
     entity_ids = list(identity.store.entity_ids())
     total_entities = len(entity_ids)
     with_aliases = 0
     with_external_ids = 0
-    orphan_entities = []
+    assertion_summary = model.quality_assertion_summary()
+    linked_ids = assertion_summary["linked_entity_ids"]
+    isolated_entities = []
 
     for eid in entity_ids:
         rec = identity.store.get(eid)
@@ -253,9 +257,8 @@ def platform_quality() -> dict:
             with_aliases += 1
         if any(rec.external_ids.values()):
             with_external_ids += 1
-        loc = model.current_location(eid)
-        if not loc and not rec.aliases:
-            orphan_entities.append({"entity_id": eid, "entity_type": rec.entity_type})
+        if eid not in linked_ids:
+            isolated_entities.append({"entity_id": eid, "entity_type": rec.entity_type})
 
     total_assertions = max(int(stats.get("assertions", 0)), 0)
     data_graph, shapes_graph, _data_files, _shapes_files = _validation_graphs()
@@ -265,7 +268,12 @@ def platform_quality() -> dict:
     cq_results = run_competency_queries()
     cq_passed = sum(1 for r in cq_results if r.get("passed"))
 
-    _, review_events = log.recent_events(limit=200, event_types=("ResolutionReviewQueued",))
+    queued = set()
+    for event in log.iter_all():
+        if event.event_type == EVENT_TYPE_REVIEW_QUEUED:
+            queued.add(event.event_id)
+        elif event.event_type == EVENT_TYPE_REVIEW_RESOLVED:
+            queued.discard(event.payload.get("review_event_id"))
 
     def _ratio(num: int, den: int) -> float | None:
         return round(num / den, 4) if den > 0 else None
@@ -273,7 +281,7 @@ def platform_quality() -> dict:
     metrics = [
         {
             "key": "completeness",
-            "label": "Completeness",
+            "label": "Entity Name Coverage",
             "value": _ratio(with_aliases, total_entities),
             "numerator": with_aliases,
             "denominator": total_entities,
@@ -281,7 +289,7 @@ def platform_quality() -> dict:
         },
         {
             "key": "conformance",
-            "label": "SHACL Conformance",
+            "label": "Fixture SHACL Conformance",
             "value": 1.0 if conforms else 0.0,
             "numerator": 1 if conforms else 0,
             "denominator": 1,
@@ -290,10 +298,10 @@ def platform_quality() -> dict:
         {
             "key": "provenance",
             "label": "Provenance Coverage",
-            "value": round(located_with_sources / located_count, 4) if located_count else None,
-            "numerator": located_with_sources,
-            "denominator": located_count,
-            "formula": "Located observations with source_ids / All located observations",
+            "value": _ratio(assertion_summary["with_sources"], assertion_summary["assertions"]),
+            "numerator": assertion_summary["with_sources"],
+            "denominator": assertion_summary["assertions"],
+            "formula": "Active assertions with source_ids / All active assertions",
         },
         {
             "key": "identity_resolution",
@@ -305,7 +313,7 @@ def platform_quality() -> dict:
         },
         {
             "key": "contradiction",
-            "label": "Contradiction Rate",
+            "label": "Location Contradiction Rate",
             "value": round(conflict_count / located_count, 4) if located_count else None,
             "numerator": conflict_count,
             "denominator": located_count,
@@ -321,13 +329,45 @@ def platform_quality() -> dict:
         },
     ]
 
+    projection_sequence = model.checkpoint_sequence
+    event_log_head = log.last_sequence
+    canonical = load_canonical_validation_status(
+        _admin_log_path(), data_root() / "quality" / "canonical-shacl.json"
+    )
+    production_status = (
+        "failed"
+        if canonical["status"] == "failed"
+        else "incomplete"
+        if canonical["status"] == "passed"
+        else "not_evaluated"
+    )
     return {
-        "overall_conforms": conforms,
+        "overall_conforms": False if production_status == "failed" else None,
+        "projection": {
+            "checkpoint_sequence": projection_sequence,
+            "event_log_head": event_log_head,
+            "status": (
+                "unknown"
+                if projection_sequence is None
+                else "current"
+                if projection_sequence == event_log_head
+                else "stale"
+                if projection_sequence < event_log_head
+                else "inconsistent"
+            ),
+        },
+        "validation": {
+            "schema": {"status": "not_evaluated"},
+            "fixtures": {"status": "passed" if conforms else "failed"},
+            "production": {"status": production_status, "canonical_event_log": canonical},
+        },
         "metrics": metrics,
         "issues": {
             "location_conflicts": conflicts[:50],
-            "orphan_entities": orphan_entities[:50],
-            "review_backlog": len(review_events),
+            "location_conflict_count": conflict_count,
+            "isolated_entities": isolated_entities[:50],
+            "isolated_entity_count": len(isolated_entities),
+            "review_backlog": len(queued),
         },
         "summary": {
             "total_entities": total_entities,

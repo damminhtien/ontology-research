@@ -4,15 +4,16 @@ import { esc, get, badge } from "../api.js";
 export async function renderQuality(view) {
   const data = await get("/api/platform/quality");
   const issues = data.issues || {};
+  const productionStatus = data.validation?.production?.status || "not_evaluated";
 
   view.innerHTML = `
     <div class="platform-header panel">
       <div>
-        <div class="live-indicator"><span class="pulse-dot ${data.overall_conforms ? "green" : "red"}"></span> PRODUCTION QUALITY</div>
+        <div class="live-indicator">DATA QUALITY</div>
         <h2>Data Quality Center</h2>
         <p class="view-sub">Formula-backed semantic &amp; production data quality metrics with explicit denominators.</p>
       </div>
-      <div>${badge(data.overall_conforms ? "ok" : "error", data.overall_conforms ? "SHACL CONFORMANT" : "VIOLATIONS DETECTED")}</div>
+      <div>${badge(productionStatus === "failed" ? "error" : "info", `PRODUCTION SHACL: ${productionStatus.toUpperCase()}`)}</div>
     </div>
 
     <div class="cards">
@@ -26,7 +27,7 @@ export async function renderQuality(view) {
               <div class="value mono">${pct === null ? "—" : `${pct}%`}</div>
               <div class="sub">${m.numerator} / ${m.denominator}</div>
               <div class="sub" style="font-size:10px;opacity:0.75;margin-top:4px;">${esc(m.formula)}</div>
-              ${pct === null ? '<div class="sub">No located observations to evaluate.</div>' : `<span class="meter ${isBad ? "low" : ""}" style="margin-top:8px;"><div style="width:${pct}%"></div></span>`}
+              ${pct === null ? '<div class="sub">Not evaluated or no records.</div>' : `<span class="meter ${isBad ? "low" : ""}" style="margin-top:8px;"><div style="width:${pct}%"></div></span>`}
             </div>`;
         })
         .join("")}
@@ -35,8 +36,8 @@ export async function renderQuality(view) {
     <div class="grid-2" style="margin-top:16px;">
       <section class="panel">
         <div class="row section-heading">
-          <h3>Location Conflicts (${(issues.location_conflicts || []).length})</h3>
-          ${badge((issues.location_conflicts || []).length ? "error" : "ok", `${(issues.location_conflicts || []).length} active`)}
+          <h3>Location Conflicts (${issues.location_conflict_count ?? "—"})</h3>
+          ${badge(issues.location_conflict_count ? "error" : "ok", `${issues.location_conflict_count ?? "unknown"} active; up to 50 shown`)}
         </div>
         <div class="table-wrap" style="max-height:280px;">
           <table class="data">
@@ -63,7 +64,7 @@ export async function renderQuality(view) {
 
       <section class="panel">
         <div class="row section-heading">
-          <h3>Orphan / Unlabeled Entities (${(issues.orphan_entities || []).length})</h3>
+          <h3>Entities without entity relationships (${issues.isolated_entity_count ?? "—"})</h3>
           <span class="badge info">Review Backlog: ${issues.review_backlog ?? 0}</span>
         </div>
         <div class="table-wrap" style="max-height:280px;">
@@ -71,8 +72,8 @@ export async function renderQuality(view) {
             <thead><tr><th>Entity ID</th><th>Type</th><th>Inspect</th></tr></thead>
             <tbody>
               ${
-                (issues.orphan_entities || []).length
-                  ? issues.orphan_entities
+                (issues.isolated_entities || []).length
+                  ? issues.isolated_entities
                       .map(
                         (o) => `<tr>
                           <td class="mono" style="font-size:11px;">${esc(o.entity_id)}</td>
@@ -81,7 +82,7 @@ export async function renderQuality(view) {
                         </tr>`
                       )
                       .join("")
-                  : `<tr><td colspan="3" class="empty">All entities have canonical aliases or locations.</td></tr>`
+                  : `<tr><td colspan="3" class="empty">No isolated entities found.</td></tr>`
               }
             </tbody>
           </table>

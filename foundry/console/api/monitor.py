@@ -141,6 +141,9 @@ def validation() -> dict:
                 )
 
     return {
+        "scope": "benchmark_fixtures",
+        "schema_conformance": {"status": "not_evaluated"},
+        "production_conformance": {"status": "not_evaluated"},
         "data": data_files,
         "shapes": shapes_files,
         "conforms": conforms,
