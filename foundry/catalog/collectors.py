@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from foundry.catalog.models import (
     AssetDescriptor,
@@ -21,6 +22,7 @@ from foundry.events import EventLog
 from foundry.lake import MANIFEST_NAME, LakeError, LakeWriter, default_lake_root
 from foundry.paths import (
     crawl_path,
+    data_root,
     demo_event_log_path,
     production_event_log_path,
     reference_path,
@@ -1323,6 +1325,110 @@ class ReferenceSnapshotCollector(MetadataCollector):
         return found, truncated or bool(pending)
 
 
+class OSMArtifactCollector(MetadataCollector):
+    """Inventory the external Geofabrik artifact tree without reading file content."""
+
+    collector_id = "osm_artifacts"
+    MAX_ENTRIES = 20_000
+
+    def collect(self, now_iso: str) -> CollectorResult:
+        """List bounded source artifacts and report gaps without reading content."""
+        root = data_root() / "data" / "osm" / "geofabrik"
+        if not root.is_dir():
+            return CollectorResult()
+        root = root.resolve()
+        asset_id = "dataset:osm:artifacts"
+        objects = []
+        pending = [root]
+        seen_inodes: set[tuple[int, int]] = set()
+        inspected = 0
+        complete = True
+        configured = os.environ.get("FOUNDRY_OXIGRAPH_SNAPSHOT_ROOT")
+        oxigraph_root = Path(configured).expanduser().resolve() if configured else None
+        while pending:
+            directory = pending.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        inspected += 1
+                        if inspected > self.MAX_ENTRIES:
+                            complete = False
+                            pending.clear()
+                            break
+                        path = Path(entry.path)
+                        if entry.is_symlink():
+                            complete = False
+                            continue
+                        if oxigraph_root and path.resolve() == oxigraph_root:
+                            continue  # The Oxigraph collector inventories this subtree.
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(path)
+                            continue
+                        if not entry.is_file(follow_symlinks=False):
+                            complete = False
+                            continue
+                        stat = entry.stat(follow_symlinks=False)
+                        identity = (stat.st_dev, stat.st_ino)
+                        if identity in seen_inodes:
+                            continue
+                        seen_inodes.add(identity)
+                        relative = path.relative_to(root).as_posix()
+                        objects.append(
+                            StorageObjectDescriptor(
+                                object_id=f"obj:osm:{hashlib.sha256(relative.encode()).hexdigest()[:20]}",
+                                asset_id=asset_id,
+                                storage_backend="local_fs",
+                                data_layer="source",
+                                data_format="file",
+                                location_key=f"catalog://osm/{quote(relative, safe='/')}",
+                                size_bytes=stat.st_size,
+                                exists_on_disk=True,
+                                metadata={
+                                    "allocated_bytes": stat.st_blocks * 512,
+                                    "registration_basis": "filesystem_inventory",
+                                },
+                            )
+                        )
+            except OSError:
+                complete = False
+        if not complete:
+            objects.append(
+                StorageObjectDescriptor(
+                    object_id="obj:osm:inventory_gap",
+                    asset_id=asset_id,
+                    storage_backend="local_fs",
+                    data_layer="source",
+                    data_format="unknown",
+                    location_key="inventory://osm/gap",
+                    size_bytes=None,
+                    exists_on_disk=None,
+                    metadata={"inventory_complete": False},
+                )
+            )
+        asset = AssetDescriptor(
+            asset_id=asset_id,
+            name="OSM Geofabrik artifacts",
+            description="Source PBFs, flat-node files, RDF exports, and related artifacts.",
+            asset_type="source_artifacts",
+            data_layer="source",
+            source_id=None,
+            storage_backend="local_fs",
+            data_format="mixed",
+            physical_size_bytes=sum(obj.size_bytes for obj in objects if obj.size_bytes is not None)
+            if complete
+            else None,
+            availability_status="available" if complete else "degraded",
+            freshness_status="unknown",
+            collected_at=now_iso,
+            metadata={
+                "inventory_complete": complete,
+                "file_count": len(seen_inodes),
+                "size_basis": "logical file bytes; allocated bytes recorded per file",
+            },
+        )
+        return CollectorResult(assets=[asset], storage_objects=objects)
+
+
 class PostgreSQLSourceCollector(MetadataCollector):
     """Inventory OSM and vehicle reference projections without scanning OSM primitives."""
 
@@ -1370,8 +1476,14 @@ class PostgreSQLSourceCollector(MetadataCollector):
                                 "imported_at": str(dataset[2]) if dataset[2] else None,
                             }
                             availability = "available"
-                        predicate = "n.nspname = ANY(%s)"
+                        predicate = (
+                            "(n.nspname = ANY(%s) OR starts_with(n.nspname, 'osm_previous_') "
+                            "OR starts_with(n.nspname, 'osm_middle_previous_') "
+                            "OR starts_with(n.nspname, 'osm_stage_') "
+                            "OR starts_with(n.nspname, 'osm_middle_stage_'))"
+                        )
                         params = (schemas,)
+                        details["storage_scope"] = "active, retained, and staging OSM schemas"
                     else:
                         names = (
                             ["reference_concepts", "reference_entities", "reference_assertions"]
@@ -1634,6 +1746,7 @@ def default_collectors() -> list[MetadataCollector]:
         OntologyAndDatasetCollector(),
         RawArchiveCollector(),
         ReferenceSnapshotCollector(),
+        OSMArtifactCollector(),
         PostgreSQLSourceCollector(),
         OxigraphSnapshotCollector(),
     ]

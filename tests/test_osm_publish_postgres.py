@@ -137,6 +137,19 @@ def test_postgres_inventory_records_osm_import_count_and_reference_tables(
     assert osm.logical_record_count == 931_849_204
     assert osm.metadata["count_scope"] == "validated import metadata, not a live table scan"
     assert osm.physical_size_bytes is not None
+    assert osm.metadata["storage_scope"] == "active, retained, and staging OSM schemas"
+    with psycopg.connect(osm_database) as connection:
+        expected_size = connection.execute(
+            """SELECT sum(pg_total_relation_size(c.oid)) FROM pg_class c
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE (n.nspname IN ('osm', 'osm_middle')
+                    OR starts_with(n.nspname, 'osm_previous_')
+                    OR starts_with(n.nspname, 'osm_middle_previous_')
+                    OR starts_with(n.nspname, 'osm_stage_')
+                    OR starts_with(n.nspname, 'osm_middle_stage_'))
+                  AND c.relkind IN ('r', 'p', 'm')"""
+        ).fetchone()[0]
+    assert osm.physical_size_bytes == expected_size
     assert reference.logical_record_count == 3
     assert reference.metadata["table_counts"] == {
         "reference_concepts": 1,

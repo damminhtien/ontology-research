@@ -2205,6 +2205,8 @@ class CatalogService:
             root = default_lake_root()
         elif namespace == "reference":
             root = reference_path()
+        elif namespace == "osm":
+            root = data_root() / "data" / "osm" / "geofabrik"
         elif namespace == "crawl":
             root = crawl_path() / "osint-vietnam-scs"
         elif namespace == "oxigraph":

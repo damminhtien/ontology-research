@@ -15,6 +15,13 @@ import metadata, not a live count of the large OSM table. It reports exact
 vehicle-reference concept, entity, and assertion counts and canonical entity
 and assertion counts at their respective read transactions. Relation sizes
 include indexes, whose bytes are also reported separately.
+OSM storage size includes active, retained previous, and staging schemas;
+primitive counts describe only the active snapshot.
+The external Geofabrik artifact tree is inventoried separately, including
+PBF and flat-node files. File sizes are logical bytes; allocated disk blocks
+are recorded per file. Hard links are counted once within that tree. A bounded
+scan, inaccessible entry, or skipped symlink makes its total unknown.
+The artifact inventory is a filesystem scan, not an atomic filesystem snapshot.
 Unavailable databases retain unknown sizes rather than contributing zero.
 Event-log sizes cover all indexed segments. Saved log checkpoints describe
 observed watermarks, not independently archived copies of the log.

@@ -219,3 +219,31 @@ def test_truncated_raw_archive_inventory_has_explicit_gap(monkeypatch, tmp_path)
     result = RawArchiveCollector().collect("2026-12-06T00:00:00Z")
     assert any(asset.asset_type == "inventory_gap" for asset in result.assets)
     assert result.storage_objects[0].size_bytes is None
+
+
+def test_osm_artifacts_count_nested_files_and_flag_symlink_gaps(monkeypatch, tmp_path):
+    import os
+
+    from foundry.catalog.collectors import OSMArtifactCollector
+
+    root = tmp_path / "data" / "osm" / "geofabrik" / "snapshot"
+    (root / "source").mkdir(parents=True)
+    pbf = root / "source" / "extract.pbf"
+    pbf.write_bytes(b"12345")
+    (root / "flat-nodes.bin").write_bytes(b"1234567")
+    (root / "source" / "point #1?.pbf").write_bytes(b"9")
+    os.link(pbf, root / "source" / "extract-hardlink.pbf")
+    monkeypatch.delenv("FOUNDRY_OXIGRAPH_SNAPSHOT_ROOT", raising=False)
+    monkeypatch.setattr("foundry.catalog.collectors.data_root", lambda: tmp_path)
+    collector = OSMArtifactCollector()
+    result = collector.collect("2026-12-06T00:00:00Z")
+    assert result.assets[0].physical_size_bytes == 13
+    assert result.assets[0].metadata["file_count"] == 3
+    assert all(obj.location_key.startswith("catalog://osm/") for obj in result.storage_objects)
+    assert any(
+        "%23" in obj.location_key and "%3F" in obj.location_key for obj in result.storage_objects
+    )
+    (root / "external-link").symlink_to(tmp_path / "elsewhere")
+    result = collector.collect("2026-12-06T00:00:00Z")
+    assert result.assets[0].physical_size_bytes is None
+    assert any(obj.size_bytes is None for obj in result.storage_objects)
