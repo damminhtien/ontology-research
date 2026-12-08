@@ -33,6 +33,28 @@ osm:FeatureShape a sh:NodeShape ;
     sh:property [
         sh:path osm:geometry ;
         sh:maxCount 1 ;
+    ] ;
+    sh:property [
+        sh:path osm:represents ;
+        sh:maxCount 1 ;
+        sh:class core:Entity ;
+    ] ;
+    sh:property [
+        sh:path osm:representsScore ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minInclusive 0 ;
+        sh:maxInclusive 1 ;
+    ] ;
+    sh:property [
+        sh:path osm:representsMethod ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+    ] ;
+    sh:property [
+        sh:path osm:representsEvidenceJson ;
+        sh:maxCount 1 ;
+        sh:datatype rdf:JSON ;
     ] .
 
 osm:WayShape a sh:NodeShape ;

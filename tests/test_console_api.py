@@ -57,7 +57,7 @@ class TestOntologyEndpoints:
         } <= classes.keys()
         properties = model["properties"]
         property_iris = {prop["iri"] for prop in properties}
-        assert len(properties) == 126
+        assert len(properties) == 129
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
@@ -66,6 +66,11 @@ class TestOntologyEndpoints:
         assert {
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy",
+        } <= property_iris
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#representsScore",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#representsMethod",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#representsEvidenceJson",
         } <= property_iris
         assert {
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaAircraftType",

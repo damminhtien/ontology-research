@@ -25,11 +25,20 @@ ONTOLOGY_FILES = {
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 XSD = "http://www.w3.org/2001/XMLSchema#"
 OSM = "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#"
+CORE = "https://damminhtien.github.io/ontology-research/ontology/core#"
 GEOSPARQL = "http://www.opengis.net/ont/geosparql#"
 PROV = "http://www.w3.org/ns/prov#"
 DCTERMS = "http://purl.org/dc/terms/"
 CRS84 = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
 OSM_TYPE_CLASSES = {"N": "Node", "W": "Way", "R": "Relation"}
+
+
+def _has_geo_projection(connection: psycopg.Connection[Any]) -> bool:
+    """Return whether the derived OSM geo-entity tables are installed."""
+    row = connection.execute(
+        "SELECT to_regclass('osm.geo_entities'), to_regclass('osm.geo_entity_links')"
+    ).fetchone()
+    return bool(row and row[0] and row[1])
 
 
 def _iri(value: str) -> str:
@@ -98,17 +107,60 @@ def _write_ontology_graphs(compressed: Any) -> int:
     return quad_count
 
 
+def _write_geo_entities(
+    connection: psycopg.Connection[Any], compressed: Any, graph: str, dataset_id: str
+) -> tuple[int, int]:
+    """Write canonical Location resources for one applied OSM dedup projection."""
+    entity_count = 0
+    quad_count = 0
+    with connection.cursor(name="osm_rdf_geo_entities") as cursor:
+        cursor.itersize = 1_000
+        cursor.execute(
+            """SELECT canonical_id, display_name, identity_scheme, identity_value
+                 FROM osm.geo_entities
+                WHERE dataset_id = %s
+                ORDER BY canonical_id""",
+            (dataset_id,),
+        )
+        while rows := cursor.fetchmany(1_000):
+            for canonical_id, name, scheme, value in rows:
+                entity = _iri(canonical_id)
+                entity_count += 1
+                for class_name in ("Entity", "Location"):
+                    compressed.write(
+                        _quad(entity, _iri(f"{RDF}type"), _iri(f"{CORE}{class_name}"), graph)
+                    )
+                    quad_count += 1
+                compressed.write(
+                    _quad(entity, _iri(f"{CORE}name"), _literal(name, f"{XSD}string"), graph)
+                )
+                quad_count += 1
+                if scheme and value:
+                    compressed.write(
+                        _quad(
+                            entity,
+                            _iri(f"{DCTERMS}identifier"),
+                            _literal(f"{scheme}:{value}"),
+                            graph,
+                        )
+                    )
+                    quad_count += 1
+    return entity_count, quad_count
+
+
 def _serialize(
     connection: psycopg.Connection[Any],
     manifest: dict[str, Any],
     output_path: Path,
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int, int]:
     dataset_id = manifest["dataset_id"]
     graph = _iri(f"urn:graph:osm:{dataset_id}")
     source = f"urn:osm:source:{dataset_id}"
     quad_count = 0
     feature_count = 0
     ontology_quad_count = 0
+    geo_entity_count = 0
+    geo_link_count = 0
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_path.with_suffix(output_path.suffix + ".part")
     try:
@@ -125,14 +177,34 @@ def _serialize(
             quad_count += _write_dataset_header(write_quad, manifest)
             ontology_quad_count = _write_ontology_graphs(compressed)
             quad_count += ontology_quad_count
+            has_geo_projection = _has_geo_projection(connection)
+            if has_geo_projection:
+                geo_entity_count, geo_entity_quad_count = _write_geo_entities(
+                    connection, compressed, graph, dataset_id
+                )
+                quad_count += geo_entity_quad_count
             with connection.transaction(), connection.cursor(name="osm_rdf_export") as cursor:
                 cursor.itersize = 1_000
-                cursor.execute(
-                    """SELECT feature_iri, osm_type, osm_id, version, osm_timestamp, tags,
-                                      node_refs, members, ST_AsText(geom)
-                                 FROM osm.ontology_features
-                                ORDER BY osm_type, osm_id"""
-                )
+                feature_query = """SELECT f.feature_iri, f.osm_type, f.osm_id, f.version,
+                                         f.osm_timestamp, f.tags, f.node_refs, f.members,
+                                         ST_AsText(f.geom), l.canonical_id, l.score,
+                                         l.method, l.evidence_json
+                                    FROM osm.ontology_features f
+                                    LEFT JOIN osm.geo_entity_links l
+                                      ON l.dataset_id = f.dataset_id
+                                     AND l.osm_type = f.osm_type
+                                     AND l.osm_id = abs(f.osm_id)
+                                   WHERE f.dataset_id = %s
+                                   ORDER BY f.osm_type, f.osm_id"""
+                if not has_geo_projection:
+                    feature_query = """SELECT feature_iri, osm_type, osm_id, version,
+                                             osm_timestamp, tags, node_refs, members,
+                                             ST_AsText(geom), NULL, NULL, NULL, NULL
+                                        FROM osm.ontology_features
+                                       ORDER BY osm_type, osm_id"""
+                    cursor.execute(feature_query)
+                else:
+                    cursor.execute(feature_query, (dataset_id,))
                 while rows := cursor.fetchmany(1_000):
                     for (
                         feature_iri,
@@ -144,6 +216,10 @@ def _serialize(
                         node_refs,
                         members,
                         wkt,
+                        canonical_id,
+                        link_score,
+                        link_method,
+                        link_evidence,
                     ) in rows:
                         feature = _iri(feature_iri)
                         object_class = _iri(f"{OSM}{OSM_TYPE_CLASSES[osm_type]}")
@@ -187,6 +263,36 @@ def _serialize(
                             _quad(feature, _iri(f"{OSM}derivedFrom"), _iri(source), graph)
                         )
                         quad_count += 7
+                        if canonical_id:
+                            compressed.write(
+                                _quad(feature, _iri(f"{OSM}represents"), _iri(canonical_id), graph)
+                            )
+                            compressed.write(
+                                _quad(
+                                    feature,
+                                    _iri(f"{OSM}representsScore"),
+                                    _literal(str(link_score), f"{XSD}decimal"),
+                                    graph,
+                                )
+                            )
+                            compressed.write(
+                                _quad(
+                                    feature,
+                                    _iri(f"{OSM}representsMethod"),
+                                    _literal(link_method, f"{XSD}string"),
+                                    graph,
+                                )
+                            )
+                            compressed.write(
+                                _quad(
+                                    feature,
+                                    _iri(f"{OSM}representsEvidenceJson"),
+                                    _json_literal(link_evidence or {}),
+                                    graph,
+                                )
+                            )
+                            quad_count += 4
+                            geo_link_count += 1
                         if osm_type == "W":
                             compressed.write(
                                 _quad(
@@ -234,7 +340,7 @@ def _serialize(
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
-    return feature_count, quad_count, ontology_quad_count
+    return feature_count, quad_count, ontology_quad_count, geo_entity_count, geo_link_count
 
 
 def _sha256(path: Path) -> str:
@@ -265,7 +371,13 @@ def main() -> int:
     )
     started = time.perf_counter()
     with psycopg.connect(database_url) as connection:
-        feature_count, quad_count, ontology_quad_count = _serialize(connection, manifest, output)
+        (
+            feature_count,
+            quad_count,
+            ontology_quad_count,
+            geo_entity_count,
+            geo_link_count,
+        ) = _serialize(connection, manifest, output)
     elapsed = round(time.perf_counter() - started, 3)
     manifest["rdf_export"] = {
         "path": str(output),
@@ -275,6 +387,8 @@ def main() -> int:
         "quad_count": quad_count,
         "ontology_quad_count": ontology_quad_count,
         "ontology_modules": sorted(ONTOLOGY_FILES),
+        "geo_entity_count": geo_entity_count,
+        "geo_link_count": geo_link_count,
         "elapsed_seconds": elapsed,
         "format": "RDF 1.1 N-Quads gzip",
         "created_at": datetime.now(UTC).isoformat(),

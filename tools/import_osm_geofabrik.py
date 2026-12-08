@@ -260,6 +260,14 @@ def _source_counts(info: dict[str, Any]) -> dict[str, int]:
     return result
 
 
+def _source_count_totals(extracts: list[dict[str, Any]]) -> dict[str, int]:
+    """Sum primitive counts across the source extracts before overlap removal."""
+    return {
+        kind: sum(int(entry.get("counts", {}).get(kind, 0)) for entry in extracts)
+        for kind in ("nodes", "ways", "relations")
+    }
+
+
 def _manifest_path(root: Path, snapshot_date: str) -> Path:
     return root / snapshot_date / "manifest.json"
 
@@ -413,6 +421,17 @@ def _merge_sources(manifest: dict[str, Any], manifest_path: Path) -> Path:
         "file_info": _file_info(output),
     }
     manifest["merged_counts"] = _source_counts(manifest["merged_pbf"]["file_info"])
+    source_counts = _source_count_totals(manifest["extracts"])
+    manifest["primitive_merge"] = {
+        "source_counts": source_counts,
+        "merged_counts": manifest["merged_counts"],
+        "duplicates_removed": {
+            kind: source_counts[kind] - manifest["merged_counts"].get(kind, 0)
+            for kind in source_counts
+        },
+        "unique_key": ["osm_type", "osm_id"],
+        "status": "complete",
+    }
     _atomic_json(manifest_path, manifest)
     return output
 
@@ -853,6 +872,12 @@ def _import_database_locked(
             "CREATE INDEX osm_features_name_trgm ON features "
             "USING gin ((tags ->> 'name') gin_trgm_ops) TABLESPACE foundry_osm_data"
         )
+        cursor.execute(
+            "CREATE INDEX osm_features_name_key ON features "
+            "((lower(regexp_replace(coalesce(tags->>'name', ''), "
+            "'[^[:alnum:]]+', ' ', 'g')))) "
+            "WHERE tags ? 'name'"
+        )
         cursor.execute("ANALYZE features")
         cursor.execute(
             """CREATE VIEW ontology_features AS
@@ -971,6 +996,28 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 "emits duplicate objects once.",
             ]
         )
+    primitive_merge = manifest.get("primitive_merge")
+    if primitive_merge:
+        source_counts = primitive_merge["source_counts"]
+        merged_counts = primitive_merge["merged_counts"]
+        removed = primitive_merge["duplicates_removed"]
+        lines.extend(
+            [
+                "",
+                "## Primitive overlap audit",
+                "",
+                "- Unique source key: `(" + ", ".join(primitive_merge["unique_key"]) + ")`.",
+                f"- Source totals: {sum(source_counts.values()):,} objects "
+                f"({source_counts['nodes']:,} nodes, {source_counts['ways']:,} ways, "
+                f"{source_counts['relations']:,} relations).",
+                f"- Merged totals: {sum(merged_counts.values()):,} objects "
+                f"({merged_counts['nodes']:,} nodes, {merged_counts['ways']:,} ways, "
+                f"{merged_counts['relations']:,} relations).",
+                f"- Identical overlap objects removed: {sum(removed.values()):,} "
+                f"({removed['nodes']:,} nodes, {removed['ways']:,} ways, "
+                f"{removed['relations']:,} relations).",
+            ]
+        )
     imported = manifest.get("database_import")
     if imported:
         counts = imported["object_counts"]
@@ -1040,8 +1087,27 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
                 f"- Quads: {rdf_export['quad_count']:,}.",
                 f"- Local ontology TBox quads: {rdf_export['ontology_quad_count']:,} "
                 f"({', '.join(rdf_export['ontology_modules'])}).",
+                f"- Canonical OSM locations: {rdf_export.get('geo_entity_count', 0):,}; "
+                f"feature links: {rdf_export.get('geo_link_count', 0):,}.",
                 f"- Compressed bytes: {rdf_export['bytes']:,}.",
                 f"- SHA-256: `{rdf_export['sha256']}`.",
+            ]
+        )
+    osm_dedup = manifest.get("osm_dedup")
+    if osm_dedup:
+        lines.extend(
+            [
+                "",
+                "## Canonical OSM geo-entity projection",
+                "",
+                f"- Algorithm: `{osm_dedup['algorithm_version']}`.",
+                f"- Named features considered: {osm_dedup['feature_count']:,}.",
+                f"- Candidate pairs: {osm_dedup['candidate_pair_count']:,}; "
+                f"automatic pairs: {osm_dedup['auto_pair_count']:,}; "
+                f"review pairs: {osm_dedup['review_pair_count']:,}.",
+                f"- Canonical locations: {osm_dedup['canonical_entity_count']:,}; "
+                f"feature links: {osm_dedup['linked_feature_count']:,}.",
+                f"- Report: `{osm_dedup['report_path']}`.",
             ]
         )
     oxigraph = manifest.get("oxigraph_store")
@@ -1101,6 +1167,7 @@ def _write_report(manifest: dict[str, Any], manifest_path: Path) -> Path:
             "```bash",
             ".venv/bin/python tools/import_osm_geofabrik.py "
             f"--snapshot-date {manifest['snapshot_date']} --replace-existing",
+            f"make osm-dedup OSM_MANIFEST='{manifest_path}' OSM_DEDUP_ARGS='--apply'",
             f".venv/bin/python tools/export_osm_rdf.py --manifest '{manifest_path}'",
             oxigraph_command,
             "```",

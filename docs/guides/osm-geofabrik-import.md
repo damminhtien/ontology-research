@@ -113,3 +113,33 @@ WHERE tags @> '{"amenity":"port"}'::jsonb
 
 The schema is an independent source-data projection. It does not append every
 OSM primitive as a canonical event-log event.
+
+## Canonical geo-entity deduplication
+
+The import keeps OSM primitives immutable. Exact overlap is removed during
+`osmium merge` and enforced again by the `(osm_type, osm_id)` unique index.
+Semantic deduplication is a separate, bounded projection over named features;
+it never deletes or rewrites `osm.features`.
+
+Run a dry-run for the active snapshot first:
+
+```bash
+make osm-dedup \
+  OSM_MANIFEST="$HOME/Data/ontology-research/data/osm/YYMMDD/manifest.json"
+```
+
+Apply the accepted links only after inspecting the report:
+
+```bash
+make osm-dedup \
+  OSM_MANIFEST="$HOME/Data/ontology-research/data/osm/YYMMDD/manifest.json" \
+  OSM_DEDUP_ARGS="--apply"
+```
+
+The projection writes `osm.geo_entities`, `osm.geo_entity_links`, and
+`osm.geo_entity_candidates`. It considers named node/way/relation features,
+uses exact authoritative Wikidata identifiers or the deterministic weighted
+score at threshold `0.95`, and records review/block decisions with their
+evidence. Canonical IDs are stable `urn:world:location:osm:*` resources typed
+as `core:Location`. OSM RDF export emits `osm:represents` links plus score,
+method, and evidence properties.
