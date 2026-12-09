@@ -82,6 +82,12 @@ def _main() -> int:
     parser.add_argument("--dataset", default="vehicle_reference_er_bench")
     parser.add_argument("--manifest-directory", type=Path, default=DEFAULT_MANIFEST_DIRECTORY)
     parser.add_argument("--febrl4-directory", type=Path, default=DEFAULT_FEBRL4_DIRECTORY)
+    parser.add_argument(
+        "--data-directory",
+        type=Path,
+        default=None,
+        help="directory containing extracted external benchmark files",
+    )
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--csv-output", type=Path, default=None)
     parser.add_argument("--pareto-svg", type=Path, default=None)
@@ -121,6 +127,7 @@ def _main() -> int:
             args.dataset,
             manifest_directory=args.manifest_directory,
             febrl4_directory=args.febrl4_directory,
+            data_directory=args.data_directory,
             config=config,
             seeds=args.seeds,
         )
@@ -129,6 +136,7 @@ def _main() -> int:
                 args.dataset,
                 manifest_directory=args.manifest_directory,
                 febrl4_directory=args.febrl4_directory,
+                data_directory=args.data_directory,
                 config=config,
                 seeds=args.seeds,
             )

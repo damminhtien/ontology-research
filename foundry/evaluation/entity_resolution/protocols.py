@@ -194,6 +194,8 @@ class EvaluationDataset:
     labels: tuple[PairLabel, ...]
     gold_clusters: Mapping[str, str]
     manifest: Mapping[str, Any] = field(default_factory=dict)
+    pair_universe: Mapping[str, Iterable[PairKey]] = field(default_factory=dict)
+    split_record_ids: Mapping[str, Iterable[str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Check record, label, and cluster references at load time."""
@@ -214,8 +216,26 @@ class EvaluationDataset:
             missing = sorted(known - set(self.gold_clusters))
             extra = sorted(set(self.gold_clusters) - known)
             raise ValueError(f"gold cluster coverage mismatch; missing={missing}, extra={extra}")
+        frozen_pair_universe: dict[str, frozenset[PairKey]] = {}
+        for split, pairs in self.pair_universe.items():
+            normalized_pairs = frozenset(canonical_pair(*pair) for pair in pairs)
+            unknown_pairs = sorted(
+                pair for pair in normalized_pairs if pair[0] not in known or pair[1] not in known
+            )
+            if unknown_pairs:
+                raise ValueError(f"pair universe references unknown records: {unknown_pairs[:3]}")
+            frozen_pair_universe[str(split)] = normalized_pairs
+        frozen_split_record_ids: dict[str, frozenset[str]] = {}
+        for split, record_ids in self.split_record_ids.items():
+            normalized_ids = frozenset(str(record_id) for record_id in record_ids)
+            unknown_ids = sorted(normalized_ids - known)
+            if unknown_ids:
+                raise ValueError(f"split references unknown records: {unknown_ids[:3]}")
+            frozen_split_record_ids[str(split)] = normalized_ids
         object.__setattr__(self, "gold_clusters", MappingProxyType(dict(self.gold_clusters)))
         object.__setattr__(self, "manifest", _freeze_mapping(self.manifest))
+        object.__setattr__(self, "pair_universe", MappingProxyType(frozen_pair_universe))
+        object.__setattr__(self, "split_record_ids", MappingProxyType(frozen_split_record_ids))
 
     @property
     def record_index(self) -> Mapping[str, EntityRecord]:
@@ -238,9 +258,16 @@ class EvaluationDataset:
 
     def records_for_split(self, split: str) -> tuple[EntityRecord, ...]:
         """Return records whose gold cluster participates in a split."""
-        record_ids = {
-            record_id
-            for label in self.labels_for_split(split)
-            for record_id in (label.left_record_id, label.right_record_id)
-        }
+        record_ids = set(self.split_record_ids.get(split, ()))
+        if not record_ids:
+            record_ids = {
+                record_id
+                for label in self.labels_for_split(split)
+                for record_id in (label.left_record_id, label.right_record_id)
+            }
         return tuple(record for record in self.records if record.record_id in record_ids)
+
+    def pairs_for_split(self, split: str) -> frozenset[PairKey] | None:
+        """Return an explicit pair universe when the benchmark supplies one."""
+        pairs = self.pair_universe.get(split)
+        return frozenset(pairs) if pairs is not None else None

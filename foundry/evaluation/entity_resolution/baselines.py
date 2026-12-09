@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import difflib
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -13,6 +13,7 @@ from foundry.evaluation.entity_resolution.protocols import (
     Candidate,
     EntityRecord,
     EvaluationDataset,
+    PairKey,
 )
 from foundry.identity import DEFAULT_IDENTIFIER_POLICIES, normalize_name
 
@@ -262,25 +263,39 @@ def generate_candidates(
     max_pairs: int = 100_000,
     type_filter: bool = False,
     ontology_context: OntologyContext | None = None,
+    allowed_pairs: Collection[PairKey] | None = None,
+    cross_source_only: bool = False,
 ) -> tuple[Candidate, ...]:
     """Generate bounded candidates, retaining deterministic method evidence."""
     records = dataset.record_index
     selected = tuple(sorted(record_ids or records))
     if any(record_id not in records for record_id in selected):
         raise ValueError("candidate record_ids must reference dataset records")
-    pairs: set[tuple[str, str]] = set()
-    if len(selected) <= 250 and method_id in {"B2", "B5"}:
-        pairs.update(combinations(selected, 2))
+    selected_set = set(selected)
+    if allowed_pairs is not None:
+        pairs = {
+            tuple(sorted(pair))
+            for pair in allowed_pairs
+            if pair[0] in selected_set and pair[1] in selected_set
+        }
     else:
-        blocks: dict[str, list[str]] = defaultdict(list)
-        for record_id in selected:
-            for key in _block_keys(records[record_id]):
-                blocks[key].append(record_id)
-        for block in blocks.values():
-            for pair in combinations(sorted(set(block)), 2):
-                pairs.add(pair)
-                if len(pairs) > max_pairs:
-                    raise ValueError("candidate pair limit exceeded; narrow the benchmark")
+        pairs: set[tuple[str, str]] = set()
+        if len(selected) <= 250 and method_id in {"B2", "B5"}:
+            pairs.update(combinations(selected, 2))
+        else:
+            blocks: dict[str, list[str]] = defaultdict(list)
+            for record_id in selected:
+                for key in _block_keys(records[record_id]):
+                    blocks[key].append(record_id)
+            for block in blocks.values():
+                for pair in combinations(sorted(set(block)), 2):
+                    pairs.add(pair)
+                    if len(pairs) > max_pairs:
+                        raise ValueError("candidate pair limit exceeded; narrow the benchmark")
+    if len(pairs) > max_pairs:
+        raise ValueError("candidate pair limit exceeded; narrow the benchmark")
+    if cross_source_only:
+        pairs = {pair for pair in pairs if records[pair[0]].source_id != records[pair[1]].source_id}
     if method_id == "B0":
         pairs = {
             pair

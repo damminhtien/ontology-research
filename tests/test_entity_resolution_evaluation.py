@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
 
+from foundry.evaluation.entity_resolution.baselines import generate_candidates
 from foundry.evaluation.entity_resolution.clustering import build_clusters
 from foundry.evaluation.entity_resolution.constraints import ConstraintEvidence, ConstraintSet
 from foundry.evaluation.entity_resolution.datasets import (
@@ -19,6 +23,7 @@ from foundry.evaluation.entity_resolution.metrics import (
     clustering_metrics,
     latency_metrics,
     pairwise_metrics,
+    precision_coverage_curve,
 )
 from foundry.evaluation.entity_resolution.ontology_features import (
     AblationLevel,
@@ -48,6 +53,43 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_MANIFEST = (
     REPO_ROOT / "benchmarks/entity_resolution/manifests/vehicle_reference_er_bench.json"
 )
+
+
+def _sha256(path: Path) -> str:
+    """Hash a temporary test data file using the production chunking contract."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_json_lines(path: Path, rows: list[dict], *, compressed: bool = False) -> None:
+    """Write a small test-only JSONL file in the format used by the loaders."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = "".join(json.dumps(row) + "\n" for row in rows)
+    if compressed:
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            handle.write(payload)
+    else:
+        path.write_text(payload, encoding="utf-8")
+
+
+def _write_manifest(path: Path, payload: dict) -> None:
+    """Write a complete temporary manifest accepted by the common reader."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "dataset": path.stem,
+                "version": "test",
+                "status": "integrated",
+                "source": {"url": "https://example.invalid/test"},
+                "license": {"id": "test"},
+                "schema": {"records": "test"},
+                "known_limitations": [],
+                **payload,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
 
 
 def _prediction(left: str, right: str, score: float, decision: Decision) -> Prediction:
@@ -198,6 +240,195 @@ def test_fixture_loader_verifies_checksums_and_label_sources() -> None:
     report = validate_no_leakage(dataset)
     assert report.checked_labels == 17
     assert report.forbidden_fields == ()
+
+
+def test_wdc_loader_preserves_official_pair_universe_and_checksums(tmp_path: Path) -> None:
+    """WDC uses sampled official pairs rather than an inferred all-pairs universe."""
+    data_directory = tmp_path / "wdc"
+    rows = {
+        "train.json.gz": [
+            {
+                "id_left": 1,
+                "id_right": 2,
+                "title_left": "Alpha camera",
+                "title_right": "Alpha camera",
+                "description_left": None,
+                "description_right": None,
+                "brand_left": "A",
+                "brand_right": "A",
+                "price_left": "1",
+                "price_right": "2",
+                "priceCurrency_left": "USD",
+                "priceCurrency_right": "USD",
+                "cluster_id_left": 10,
+                "cluster_id_right": 10,
+                "pair_id": "1#2",
+                "label": 1,
+            }
+        ],
+        "validation.json.gz": [
+            {
+                "id_left": 3,
+                "id_right": 4,
+                "title_left": "Beta camera",
+                "title_right": "Beta camera",
+                "description_left": None,
+                "description_right": None,
+                "brand_left": "B",
+                "brand_right": "B",
+                "price_left": "1",
+                "price_right": "2",
+                "priceCurrency_left": "USD",
+                "priceCurrency_right": "USD",
+                "cluster_id_left": 10,
+                "cluster_id_right": 10,
+                "pair_id": "3#4",
+                "label": 1,
+            }
+        ],
+        "test.json.gz": [
+            {
+                "id_left": 5,
+                "id_right": 6,
+                "title_left": "Gamma camera",
+                "title_right": "Delta camera",
+                "description_left": None,
+                "description_right": None,
+                "brand_left": "C",
+                "brand_right": "D",
+                "price_left": "1",
+                "price_right": "2",
+                "priceCurrency_left": "USD",
+                "priceCurrency_right": "USD",
+                "cluster_id_left": 20,
+                "cluster_id_right": 21,
+                "pair_id": "5#6",
+                "label": 0,
+            }
+        ],
+    }
+    file_hashes = {}
+    for filename, file_rows in rows.items():
+        path = data_directory / filename
+        _write_json_lines(path, file_rows, compressed=True)
+        file_hashes[filename] = _sha256(path)
+    manifest_directory = tmp_path / "manifests"
+    _write_manifest(
+        manifest_directory / "wdc_products.json",
+        {
+            "evaluation": {"pair_scope": "official"},
+            "leakage_policy": {"allow_train_validation_entity_overlap": True},
+            "loader": {
+                "kind": "wdc_products_pairwise",
+                "require_test_entity_disjoint": True,
+                "split_files": {
+                    "train": "train.json.gz",
+                    "validation": "validation.json.gz",
+                    "test": "test.json.gz",
+                },
+                "files": file_hashes,
+            },
+        },
+    )
+    dataset = load_named_dataset(
+        "wdc_products",
+        manifest_directory=manifest_directory,
+        data_directory=data_directory,
+    )
+    assert len(dataset.records) == 6
+    assert dataset.pairs_for_split("test") == frozenset({("wdc-5", "wdc-6")})
+    assert {label.source for label in dataset.labels} == {LabelSource.SILVER}
+    assert validate_no_leakage(dataset).forbidden_fields == ()
+
+
+def test_geographic_loader_records_singleton_overlap_without_leaking_gold(tmp_path: Path) -> None:
+    """GeoSet normalization is deterministic and keeps cluster truth out of features."""
+    data_directory = tmp_path / "geoset" / "geographicalSettelments"
+    records = [
+        {"id": 1, "data": {"label": "Alpha", "lat": 1.0, "lon": 1.0, "ontology": source}}
+        for source in (
+            "http://dbpedia.org/",
+            "http://sws.geonames.org/",
+            "http://rdf.freebase.com/",
+            "http://data.nytimes.com/",
+        )
+    ]
+    for index, record in enumerate(records, start=1):
+        record["id"] = index
+    clusters = [
+        {"id": 0, "data": {"clusteredVertices": [1, 2, 3, 4]}},
+        {"id": 1, "data": {"clusteredVertices": [1]}},
+    ]
+    _write_json_lines(data_directory / "settlements.json", records)
+    _write_json_lines(data_directory / "combinedSettlements(PerfectMatch).json", clusters)
+    (data_directory / "readMe.txt").write_text("test", encoding="utf-8")
+    manifest_directory = tmp_path / "manifests"
+    relative_files = {
+        "geographicalSettelments/settlements.json": "settlements.json",
+        "geographicalSettelments/combinedSettlements(PerfectMatch).json": (
+            "combinedSettlements(PerfectMatch).json"
+        ),
+        "geographicalSettelments/readMe.txt": "readMe.txt",
+    }
+    _write_manifest(
+        manifest_directory / "geographic_settlements.json",
+        {
+            "evaluation": {"pair_scope": "cross_source"},
+            "loader": {
+                "kind": "geographic_settlements",
+                "records": "geographicalSettelments/settlements.json",
+                "clusters": "geographicalSettelments/combinedSettlements(PerfectMatch).json",
+                "files": {
+                    relative: _sha256(data_directory / local)
+                    for relative, local in relative_files.items()
+                },
+            },
+        },
+    )
+    dataset = load_named_dataset(
+        "geographic_settlements",
+        manifest_directory=manifest_directory,
+        data_directory=tmp_path / "geoset",
+    )
+    assert len(dataset.records) == 4
+    assert len(dataset.labels) == 6
+    assert dataset.manifest["observed_statistics"]["effective_cluster_count"] == 1
+    assert dataset.manifest["observed_statistics"]["singleton_overlap_resolution_record_ids"] == [
+        "geoset-1"
+    ]
+    assert validate_no_leakage(dataset).forbidden_fields == ()
+
+
+def test_candidate_scope_and_precision_coverage_are_bounded() -> None:
+    """Explicit pair/source scopes remain deterministic on dense candidate sets."""
+    records = tuple(
+        EntityRecord(record_id, source, "Settlement", attributes={"name": record_id})
+        for record_id, source in (("a", "one"), ("b", "one"), ("c", "two"))
+    )
+    dataset = EvaluationDataset(
+        "scope",
+        "1",
+        records,
+        (),
+        {"a": "1", "b": "1", "c": "2"},
+        manifest={"evaluation": {"pair_scope": "cross_source"}},
+        split_record_ids={"validation": ("a", "b", "c"), "test": ("a", "b", "c")},
+    )
+    candidates = generate_candidates(
+        dataset,
+        method_id="B2",
+        record_ids=("a", "b", "c"),
+        allowed_pairs={("a", "b"), ("a", "c")},
+        cross_source_only=True,
+    )
+    assert {candidate.pair for candidate in candidates} == {("a", "c")}
+    predictions = tuple(
+        _prediction(f"left-{index}", f"right-{index}", 1.0 - index / 1000, Decision.REVIEW)
+        for index in range(1, 1000)
+    )
+    curve = precision_coverage_curve(predictions, {("left-999", "right-999")})
+    assert len(curve) == 999
+    assert curve[-1]["accepted_pairs"] == 999
 
 
 def test_febrl4_named_loader_enforces_manifest_checksums(tmp_path: Path) -> None:

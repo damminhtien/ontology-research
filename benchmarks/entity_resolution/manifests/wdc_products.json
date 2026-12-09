@@ -1,27 +1,73 @@
 {
   "dataset": "wdc_products",
-  "version": "WDC Products 2022 benchmark, 27 variants",
-  "status": "manifest_only",
+  "version": "WDC Products 2022 official 80pair, large development, 100% unseen test",
+  "status": "integrated",
   "source": {
-    "url": "https://webdatacommons.org/largescaleproductcorpus/wdc-products/",
+    "url": "https://webdatacommons.org/largescaleproductcorpus/wdc-products/index.html",
+    "archive_url": "https://data.dws.informatik.uni-mannheim.de/largescaleproductcorpus/data/wdc-products/80pair.zip",
     "publisher": "Web Data Commons, University of Mannheim",
-    "retrieved_at": "2026-12-09"
+    "released": "2022-12-20",
+    "retrieved_at": "2026-12-09",
+    "archive_sha256": "b2044939cee5ea6f12148a2f3551508de3cb77660dfc91767c44daaf9d8a9c4a"
   },
   "license": {
     "id": "review_required",
-    "text": "Benchmark code and derived web offers require separate license and redistribution review; no permissive data license is assumed."
+    "text": "The official page provides public downloads but does not state a permissive redistribution license for the derived web offers; retain the archive checksum and perform project-specific reuse review."
   },
   "schema": {
-    "records": "product offers with heterogeneous schema.org attributes",
-    "ground_truth": "official pairwise and multi-class train/validation/test variants"
+    "records": "pairwise product offers with id, brand, title, description, price, and priceCurrency",
+    "ground_truth": "publisher pair labels plus cluster_id retained outside model features",
+    "format": "gzip-compressed JSON Lines"
   },
   "statistics": {
-    "offers": 11715,
-    "entities": 2162,
+    "overall_offers": 11715,
+    "overall_entities": 2162,
     "source_shops": 3259,
-    "variants": 27
+    "variants": 27,
+    "selected_corner_cases_percent": 80,
+    "selected_development_size": "large",
+    "selected_test_unseen_percent": 100,
+    "train_pairs": 19835,
+    "validation_pairs": 4500,
+    "test_pairs": 4500,
+    "test_positive_pairs": 500,
+    "test_negative_pairs": 4000
   },
-  "official_splits": {"source": "nine train, nine validation, and nine test sets; offer-disjoint"},
-  "preprocessing": ["Use the publisher's split and pair-generation files unchanged.", "Do not use product identifiers as labels and features without a feature-matched control."],
-  "known_limitations": ["Derived from 2020 web data and may contain source-specific schema artifacts.", "Original offer redistribution and license terms must be confirmed before download."]
+  "official_splits": {
+    "source": "nine train, nine validation, and nine test sets for each hardness/development/unseen configuration",
+    "offer_disjoint": true,
+    "test_entity_disjoint_for_selected_variant": true
+  },
+  "preprocessing": [
+    "Use the official 80pair archive and the large train/validation files unchanged.",
+    "Use the 100% unseen gold-standard file for the test split.",
+    "Map title to the framework's name field while retaining other published attributes.",
+    "Do not expose cluster_id, pair label, or pair_id as model features.",
+    "Treat publisher-generated labels as silver until independent adjudication is added."
+  ],
+  "evaluation": {"pair_scope": "official"},
+  "leakage_policy": {
+    "allow_train_validation_entity_overlap": true,
+    "test_entity_disjoint": true
+  },
+  "loader": {
+    "kind": "wdc_products_pairwise",
+    "require_test_entity_disjoint": true,
+    "split_files": {
+      "train": "wdcproducts80cc20rnd000un_train_large.json.gz",
+      "validation": "wdcproducts80cc20rnd000un_valid_large.json.gz",
+      "test": "wdcproducts80cc20rnd100un_gs.json.gz"
+    },
+    "files": {
+      "wdcproducts80cc20rnd000un_train_large.json.gz": "53148f25fb0a4796801f30554a09ac258e7ae72a022ad668647bbc99375554c5",
+      "wdcproducts80cc20rnd000un_valid_large.json.gz": "3f49df54a8d46c6b7dc59cd003e9f2021fab396af04a5e81c27b6e122b1eba6d",
+      "wdcproducts80cc20rnd100un_gs.json.gz": "258f9b408e715410f07480bf4ad39788a10d5cee1512e322091de43dafae1297"
+    }
+  },
+  "known_limitations": [
+    "Derived from 2020 web data and may contain source-specific schema artifacts.",
+    "The selected test set is an official sampled pair universe, not every possible offer pair.",
+    "The framework records the publisher's cluster IDs only as evaluation truth; they are not independently adjudicated here.",
+    "Original offer redistribution and license terms must be confirmed before download."
+  ]
 }

@@ -72,9 +72,18 @@ def validate_no_leakage(dataset: EvaluationDataset) -> LeakageReport:
         cluster_right = dataset.gold_clusters[label.right_record_id]
         split_by_cluster[cluster_left].add(label.split)
         split_by_cluster[cluster_right].add(label.split)
-    crossed = {
-        cluster: sorted(splits) for cluster, splits in split_by_cluster.items() if len(splits) > 1
-    }
+    leakage_policy = dataset.manifest.get("leakage_policy", {})
+    allow_train_validation_overlap = (
+        isinstance(leakage_policy, Mapping)
+        and leakage_policy.get("allow_train_validation_entity_overlap") is True
+    )
+    crossed = {}
+    for cluster, splits in split_by_cluster.items():
+        if len(splits) <= 1:
+            continue
+        if allow_train_validation_overlap and splits <= {"train", "validation"}:
+            continue
+        crossed[cluster] = sorted(splits)
     if crossed:
         raise LeakageError(f"gold entities cross split boundaries: {crossed}")
     return LeakageReport(

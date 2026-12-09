@@ -49,6 +49,7 @@ from foundry.evaluation.entity_resolution.protocols import (
     EntityRecord,
     EvaluationDataset,
     MatchLabel,
+    PairKey,
     Prediction,
 )
 from foundry.evaluation.entity_resolution.statistical_tests import bootstrap_estimate
@@ -169,14 +170,45 @@ def _universe(
     labels: Iterable[object],
     candidates: Iterable[Candidate],
     max_exact_pairs: int,
+    explicit_pairs: Iterable[PairKey] | None = None,
 ) -> tuple[set[tuple[str, str]], str]:
     """Choose an exact or bounded pair universe without unbounded memory use."""
+    if explicit_pairs is not None:
+        pairs = set(explicit_pairs)
+        pairs.update(candidate.pair for candidate in candidates)
+        pairs.update(label.pair for label in labels)
+        return pairs, "official_pair_universe"
     possible = len(record_ids) * (len(record_ids) - 1) // 2
     if possible <= max_exact_pairs:
         return set(itertools.combinations(sorted(record_ids), 2)), "all_record_pairs"
     pairs = {candidate.pair for candidate in candidates}
     pairs.update(label.pair for label in labels)
     return pairs, "candidate_and_labeled_pairs"
+
+
+def _pair_scope_options(
+    dataset: EvaluationDataset,
+    records: Sequence[EntityRecord],
+    split: str,
+) -> tuple[frozenset[PairKey] | None, bool, int | None]:
+    """Return explicit candidate scope and its denominator for one split."""
+    evaluation = dataset.manifest.get("evaluation", {})
+    scope = evaluation.get("pair_scope") if isinstance(evaluation, Mapping) else None
+    explicit_pairs = dataset.pairs_for_split(split)
+    cross_source_only = scope == "cross_source"
+    if explicit_pairs is not None:
+        possible_pairs = len(explicit_pairs)
+    elif cross_source_only:
+        source_counts: dict[str, int] = {}
+        for record in records:
+            source_counts[record.source_id] = source_counts.get(record.source_id, 0) + 1
+        possible_pairs = sum(
+            source_counts[left] * source_counts[right]
+            for left, right in itertools.combinations(sorted(source_counts), 2)
+        )
+    else:
+        possible_pairs = None
+    return explicit_pairs, cross_source_only, possible_pairs
 
 
 def _predictions(
@@ -282,10 +314,17 @@ def _tune_threshold(
     ontology_context: OntologyContext,
     method_id: str,
     ontology_level: AblationLevel | None,
+    explicit_pairs: Iterable[PairKey] | None = None,
 ) -> tuple[float, dict[str, Any], bool]:
     """Tune a threshold on validation only under a precision constraint."""
     truth = {label.pair for label in labels if label.label == MatchLabel.MATCH}
-    universe, _ = _universe(tuple(records), labels, candidates, config.max_exact_universe_pairs)
+    universe, _ = _universe(
+        tuple(records),
+        labels,
+        candidates,
+        config.max_exact_universe_pairs,
+        explicit_pairs=explicit_pairs,
+    )
     constraint_aware = ontology_level in {AblationLevel.O6, AblationLevel.O7}
     operating_points = _validation_threshold_curve(
         candidates,
@@ -378,6 +417,12 @@ def _run_method(
     test_labels = dataset.labels_for_split("test")
     validation_records = dataset.records_for_split("validation")
     test_records = dataset.records_for_split("test")
+    validation_pair_universe, validation_cross_source, validation_possible_pairs = (
+        _pair_scope_options(dataset, validation_records, "validation")
+    )
+    test_pair_universe, test_cross_source, test_possible_pairs = _pair_scope_options(
+        dataset, test_records, "test"
+    )
     record_index = dataset.record_index
     constraints = constraints_from_labels(dataset.labels)
     constraints.disjoint_types.update(ontology_context.disjoint_types)
@@ -401,6 +446,8 @@ def _run_method(
             AblationLevel.O7,
         },
         ontology_context=ontology_context,
+        allowed_pairs=validation_pair_universe,
+        cross_source_only=validation_cross_source,
     )
     if level is not None:
         validation_candidates = tuple(
@@ -427,6 +474,7 @@ def _run_method(
         ontology_context=ontology_context,
         method_id=method_name,
         ontology_level=level,
+        explicit_pairs=validation_pair_universe,
     )
     test_start = time.perf_counter()
     test_candidates = generate_candidates(
@@ -446,6 +494,8 @@ def _run_method(
             AblationLevel.O7,
         },
         ontology_context=ontology_context,
+        allowed_pairs=test_pair_universe,
+        cross_source_only=test_cross_source,
     )
     if level is not None:
         test_candidates = tuple(
@@ -480,7 +530,11 @@ def _run_method(
     )
     truth = {label.pair for label in test_labels if label.label == MatchLabel.MATCH}
     universe, universe_policy = _universe(
-        tuple(test_records_by_id), test_labels, test_candidates, config.max_exact_universe_pairs
+        tuple(test_records_by_id),
+        test_labels,
+        test_candidates,
+        config.max_exact_universe_pairs,
+        explicit_pairs=test_pair_universe,
     )
     cluster_map = build_clusters(
         test_records,
@@ -511,6 +565,7 @@ def _run_method(
                 {label.pair for label in validation_labels if label.label == MatchLabel.MATCH},
                 left_record_ids=[record.record_id for record in validation_records],
                 right_record_ids=[record.record_id for record in validation_records],
+                possible_pair_count=validation_possible_pairs,
                 elapsed_seconds=validation_elapsed,
             ),
         },
@@ -521,6 +576,7 @@ def _run_method(
                 truth,
                 left_record_ids=[record.record_id for record in test_records],
                 right_record_ids=[record.record_id for record in test_records],
+                possible_pair_count=test_possible_pairs,
                 elapsed_seconds=test_elapsed,
             ),
             "clustering": clustering_metrics(
@@ -676,6 +732,7 @@ def run_named_experiment(
     *,
     manifest_directory: Path = DEFAULT_MANIFEST_DIRECTORY,
     febrl4_directory: Path = DEFAULT_FEBRL4_DIRECTORY,
+    data_directory: Path | None = None,
     config: EvaluationConfig | None = None,
     seeds: Sequence[int] = DEFAULT_SEEDS,
 ) -> dict[str, Any]:
@@ -684,6 +741,7 @@ def run_named_experiment(
         name,
         manifest_directory=manifest_directory,
         febrl4_directory=febrl4_directory,
+        data_directory=data_directory,
     )
     return run_experiment(dataset, config=config, seeds=seeds)
 
@@ -693,6 +751,7 @@ def run_named_robustness_experiments(
     *,
     manifest_directory: Path = DEFAULT_MANIFEST_DIRECTORY,
     febrl4_directory: Path = DEFAULT_FEBRL4_DIRECTORY,
+    data_directory: Path | None = None,
     config: EvaluationConfig | None = None,
     seeds: Sequence[int] = DEFAULT_SEEDS,
 ) -> dict[str, Any]:
@@ -703,6 +762,7 @@ def run_named_robustness_experiments(
         name,
         manifest_directory=manifest_directory,
         febrl4_directory=febrl4_directory,
+        data_directory=data_directory,
     )
     context = default_ontology_context(dataset)
     return run_robustness_experiments(

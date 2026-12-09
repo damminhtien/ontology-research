@@ -1,16 +1,57 @@
 {
   "dataset": "geographic_settlements",
-  "version": "Leipzig benchmark release, 2019",
-  "status": "manifest_only",
+  "version": "Leipzig Geographic Settlements release 2019-05-29",
+  "status": "integrated",
   "source": {
     "url": "https://pubs.dbs.uni-leipzig.de/index.php/research/projects/benchmark-datasets-for-entity-resolution",
+    "archive_url": "https://dbs.uni-leipzig.de/files/datasets/geographicalSettelments.zip",
     "publisher": "Database group, University of Leipzig",
-    "retrieved_at": "2026-12-09"
+    "released": "2019-05-29",
+    "retrieved_at": "2026-12-09",
+    "archive_sha256": "76a5b8d261607f6c77a9cd79eaf4b0bb60e8b4ebfad3802b4bd01a02d97cc02e"
   },
-  "license": {"id": "Creative Commons", "text": "The publisher states that the datasets are available under a Creative Commons license; exact version and attribution must be retained."},
-  "schema": {"records": "name, longitude, latitude across DBpedia, Geonames, Freebase, and NYTimes", "ground_truth": "multi-source entity clusters"},
-  "statistics": {"entities": 3054, "matches": 4391, "clusters": 820, "sources": 4},
-  "official_splits": {"source": "publisher release; split file/version must be recorded at download"},
-  "preprocessing": ["Preserve source identity and coordinates; do not round coordinates before the baseline.", "Record the exact downloaded archive checksum."],
-  "known_limitations": ["Coordinate proximity can act as a near-identifier if not controlled.", "The current manifest records availability metadata only; no raw data is committed."]
+  "license": {
+    "id": "Creative Commons",
+    "text": "The publisher states that the datasets are made available under a Creative Commons license; preserve attribution and confirm the exact applicable version at reuse time."
+  },
+  "schema": {
+    "records": "label, lat, lon, id, ontology across DBpedia, GeoNames, Freebase, and NYTimes",
+    "ground_truth": "publisher combinedSettlements(PerfectMatch) multi-source clusters",
+    "format": "JSON Lines"
+  },
+  "statistics": {
+    "entities": 3054,
+    "matches": 4391,
+    "publisher_cluster_rows": 820,
+    "sources": 4,
+    "source_names": ["dbpedia", "freebase", "geonames", "nytimes"]
+  },
+  "official_splits": {
+    "source": "no official train/validation/test split is supplied by the publisher",
+    "framework_split": "entity-disjoint stable-hash 60/20/20 split"
+  },
+  "preprocessing": [
+    "Preserve source identity, labels, and coordinates without rounding.",
+    "Use only record-level fields as model inputs; cluster membership and typeIntern remain evaluation truth.",
+    "Resolve the publisher's one duplicated singleton assignment by retaining the non-singleton assignment and record the decision in the report.",
+    "Derive positive cross-source pairs from normalized clusters and keep all singleton records in the partition."
+  ],
+  "evaluation": {"pair_scope": "cross_source"},
+  "loader": {
+    "kind": "geographic_settlements",
+    "records": "geographicalSettelments/settlements.json",
+    "clusters": "geographicalSettelments/combinedSettlements(PerfectMatch).json",
+    "split_seed": 42,
+    "files": {
+      "geographicalSettelments/combinedSettlements(PerfectMatch).json": "3d851ff2861e8942ea6a2cf46ea6763299e77f2c27673e841b6f589579dfcd3d",
+      "geographicalSettelments/readMe.txt": "6099ca0323d83c64f393d47eb546fbfe5644b26e2fe297b36702546d66e7352e",
+      "geographicalSettelments/settlements.json": "030e3a7ceebfba58c39513f3c3d61bc4a485d2dfe1582a8293cd1b74bcae8a5a"
+    }
+  },
+  "known_limitations": [
+    "Coordinate proximity can act as a near-identifier if not controlled; the baseline reports this explicitly as structured input.",
+    "The publisher mapping is treated as silver in this framework because no independent adjudication was performed here.",
+    "The source contains one record assigned to both a multi-record cluster and a singleton row; the deterministic normalization is documented above.",
+    "The stable-hash split is framework-defined and is not a replacement for an official literature split."
+  ]
 }

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import json
 import random
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,11 @@ from foundry.evaluation.entity_resolution.protocols import (
     LabelSource,
     MatchLabel,
     PairLabel,
+    canonical_pair,
+)
+
+DEFAULT_EXTERNAL_DATA_DIRECTORY = (
+    Path(__file__).resolve().parents[3] / "build" / "entity-resolution" / "data"
 )
 
 
@@ -100,6 +107,17 @@ def _resolve_manifest_file(manifest: DatasetManifest, relative: str) -> Path:
     return path
 
 
+def _resolve_data_file(data_directory: Path, relative: str) -> Path:
+    """Resolve an externally downloaded file without allowing path traversal."""
+    root = data_directory.resolve()
+    path = (root / relative).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as exc:
+        raise DatasetUnavailable(f"dataset file escapes its data directory: {relative}") from exc
+    return path
+
+
 def verify_manifest_files(manifest: DatasetManifest) -> dict[str, str]:
     """Verify all checksum-pinned local loader files."""
     loader = manifest.raw.get("loader")
@@ -117,6 +135,34 @@ def verify_manifest_files(manifest: DatasetManifest) -> dict[str, str]:
         if expected and digest != expected:
             raise DatasetUnavailable(
                 f"checksum mismatch for {path}: expected {expected}, observed {digest}"
+            )
+        observed[str(relative)] = digest
+    return observed
+
+
+def verify_data_files(
+    manifest: DatasetManifest,
+    data_directory: Path,
+) -> dict[str, str]:
+    """Verify checksum-pinned files in an external, non-versioned data directory."""
+    loader = manifest.raw.get("loader")
+    if not isinstance(loader, dict):
+        return {}
+    files = loader.get("files", {})
+    if not isinstance(files, dict):
+        raise DatasetUnavailable(f"manifest {manifest.path} loader.files must be an object")
+    if not data_directory.is_dir():
+        raise DatasetUnavailable(f"dataset data directory is not available: {data_directory}")
+    observed: dict[str, str] = {}
+    for relative, expected in sorted(files.items()):
+        path = _resolve_data_file(data_directory, str(relative))
+        if not path.is_file():
+            raise DatasetUnavailable(f"dataset file is not available: {path}")
+        digest = sha256_file(path)
+        expected_hash = expected.get("sha256") if isinstance(expected, Mapping) else expected
+        if expected_hash and digest != expected_hash:
+            raise DatasetUnavailable(
+                f"checksum mismatch for {path}: expected {expected_hash}, observed {digest}"
             )
         observed[str(relative)] = digest
     return observed
@@ -143,6 +189,25 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
                 raise DatasetUnavailable(f"invalid JSONL at {path}:{line_number}: {exc}") from exc
             if not isinstance(value, dict):
                 raise DatasetUnavailable(f"JSONL row at {path}:{line_number} is not an object")
+            rows.append(value)
+    return rows
+
+
+def _read_gzip_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Read gzip-compressed JSON Lines with the same strict contract as JSONL."""
+    rows: list[dict[str, Any]] = []
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise DatasetUnavailable(
+                    f"invalid gzip JSONL at {path}:{line_number}: {exc}"
+                ) from exc
+            if not isinstance(value, dict):
+                raise DatasetUnavailable(f"gzip JSONL row at {path}:{line_number} is not an object")
             rows.append(value)
     return rows
 
@@ -280,11 +345,304 @@ def load_febrl4_dataset(data_directory: Path, *, seed: int = 42) -> EvaluationDa
     )
 
 
+def _wdc_record(row: Mapping[str, Any], side: str) -> tuple[EntityRecord, str]:
+    """Convert one WDC pair side without exposing the publisher cluster as a feature."""
+    raw_id = row.get(f"id_{side}")
+    raw_cluster = row.get(f"cluster_id_{side}")
+    if raw_id in (None, "") or raw_cluster in (None, ""):
+        raise DatasetUnavailable(f"WDC Products row is missing id or cluster_id for side {side}")
+    record_id = f"wdc-{raw_id}"
+    attributes = {
+        "name": row.get(f"title_{side}") or "",
+        "description": row.get(f"description_{side}"),
+        "brand": row.get(f"brand_{side}"),
+        "price": row.get(f"price_{side}"),
+        "priceCurrency": row.get(f"priceCurrency_{side}"),
+    }
+    return (
+        EntityRecord(
+            record_id=record_id,
+            source_id="wdc-products",
+            entity_type="Product",
+            attributes=attributes,
+            evidence_quality=0.5,
+        ),
+        str(raw_cluster),
+    )
+
+
+def load_wdc_products_dataset(
+    manifest_path: Path,
+    data_directory: Path,
+) -> EvaluationDataset:
+    """Load one official WDC Products pairwise configuration.
+
+    WDC's pairwise benchmark is a sampled evaluation universe.  The loader
+    therefore keeps the publisher's pair IDs as the only pair universe and
+    never treats every combination of offers as an observed negative.
+    """
+    manifest = read_manifest(manifest_path)
+    loader = manifest.raw.get("loader")
+    if not isinstance(loader, dict) or loader.get("kind") != "wdc_products_pairwise":
+        raise DatasetUnavailable(f"manifest {manifest_path} does not define a WDC pairwise loader")
+    observed_files = verify_data_files(manifest, data_directory)
+    split_files = loader.get("split_files")
+    if not isinstance(split_files, dict) or set(split_files) != {"train", "validation", "test"}:
+        raise DatasetUnavailable("WDC loader.split_files must define train, validation, and test")
+
+    records: dict[str, EntityRecord] = {}
+    clusters: dict[str, str] = {}
+    labels: list[PairLabel] = []
+    pair_universe: dict[str, set[tuple[str, str]]] = {split: set() for split in split_files}
+    split_record_ids: dict[str, set[str]] = {split: set() for split in split_files}
+    records_by_split: dict[str, set[str]] = {split: set() for split in split_files}
+
+    for split in ("train", "validation", "test"):
+        relative = str(split_files[split])
+        path = _resolve_data_file(data_directory, relative)
+        rows = _read_gzip_jsonl(path)
+        for row in rows:
+            if "pair_id" not in row or "label" not in row:
+                raise DatasetUnavailable(f"WDC row in {path} is missing pair_id or label")
+            left, left_cluster = _wdc_record(row, "left")
+            right, right_cluster = _wdc_record(row, "right")
+            for record, cluster in ((left, left_cluster), (right, right_cluster)):
+                existing = records.get(record.record_id)
+                if existing is not None and dict(existing.attributes) != dict(record.attributes):
+                    raise DatasetUnavailable(
+                        f"WDC offer {record.record_id} has conflicting attributes"
+                    )
+                records[record.record_id] = existing or record
+                previous_cluster = clusters.setdefault(record.record_id, cluster)
+                if previous_cluster != cluster:
+                    raise DatasetUnavailable(
+                        f"WDC offer {record.record_id} has conflicting clusters"
+                    )
+                split_record_ids[split].add(record.record_id)
+                records_by_split[split].add(record.record_id)
+            pair = canonical_pair(left.record_id, right.record_id)
+            pair_universe[split].add(pair)
+            labels.append(
+                PairLabel(
+                    left_record_id=left.record_id,
+                    right_record_id=right.record_id,
+                    label=(MatchLabel.MATCH if int(row["label"]) == 1 else MatchLabel.NON_MATCH),
+                    source=LabelSource.SILVER,
+                    split=split,
+                    evidence_ref=f"wdc-products:{row['pair_id']}",
+                    rationale=(
+                        "official WDC Products pair label derived from publisher cluster IDs; "
+                        "the cluster ID is retained only as independent evaluation truth"
+                    ),
+                )
+            )
+
+    train_clusters = {clusters[record_id] for record_id in records_by_split["train"]}
+    validation_clusters = {clusters[record_id] for record_id in records_by_split["validation"]}
+    test_clusters = {clusters[record_id] for record_id in records_by_split["test"]}
+    if records_by_split["train"] & records_by_split["validation"]:
+        raise DatasetUnavailable("WDC train and validation offer IDs overlap")
+    if records_by_split["train"] & records_by_split["test"]:
+        raise DatasetUnavailable("WDC train and test offer IDs overlap")
+    if loader.get("require_test_entity_disjoint") and (
+        train_clusters & test_clusters or validation_clusters & test_clusters
+    ):
+        raise DatasetUnavailable("WDC test entities overlap the development entities")
+    observed_manifest = {
+        **manifest.to_dict(),
+        "observed_files": observed_files,
+        "observed_statistics": {
+            "records": len(records),
+            "labels": len(labels),
+            "pairs_by_split": {split: len(pairs) for split, pairs in pair_universe.items()},
+            "clusters": len(set(clusters.values())),
+        },
+    }
+    return EvaluationDataset(
+        name=manifest.name,
+        version=manifest.version,
+        records=tuple(records[record_id] for record_id in sorted(records)),
+        labels=tuple(labels),
+        gold_clusters=clusters,
+        manifest=observed_manifest,
+        pair_universe=pair_universe,
+        split_record_ids=split_record_ids,
+    )
+
+
+_GEOGRAPHIC_SOURCE_NAMES = {
+    "http://dbpedia.org/": "dbpedia",
+    "http://rdf.freebase.com/": "freebase",
+    "http://data.nytimes.com/": "nytimes",
+    "http://sws.geonames.org/": "geonames",
+}
+
+
+def _geographic_source(value: Any) -> str:
+    """Normalize the publisher's source URI for provenance and source scoping."""
+    source = str(value or "").strip()
+    return _GEOGRAPHIC_SOURCE_NAMES.get(source, source.rstrip("/").rsplit("/", 1)[-1])
+
+
+def _stable_cluster_split(cluster_id: str, seed: int) -> str:
+    """Assign a cluster to an entity-disjoint split using a stable hash."""
+    digest = hashlib.sha256(f"{seed}:{cluster_id}".encode()).digest()
+    bucket = int.from_bytes(digest[:2], "big") % 100
+    return "train" if bucket < 60 else "validation" if bucket < 80 else "test"
+
+
+def load_geographic_settlements_dataset(
+    manifest_path: Path,
+    data_directory: Path,
+    *,
+    split_seed: int = 42,
+) -> EvaluationDataset:
+    """Load GeoSet and create a deterministic entity-disjoint clustering split."""
+    manifest = read_manifest(manifest_path)
+    loader = manifest.raw.get("loader")
+    if not isinstance(loader, dict) or loader.get("kind") != "geographic_settlements":
+        raise DatasetUnavailable(
+            f"manifest {manifest_path} does not define a geographic settlements loader"
+        )
+    observed_files = verify_data_files(manifest, data_directory)
+    records_path = _resolve_data_file(data_directory, str(loader["records"]))
+    clusters_path = _resolve_data_file(data_directory, str(loader["clusters"]))
+    raw_records = _read_jsonl(records_path)
+    records: dict[str, EntityRecord] = {}
+    numeric_to_record: dict[str, str] = {}
+    for row in raw_records:
+        raw_id = str(row.get("id", "")).strip()
+        data = row.get("data")
+        if not raw_id or not isinstance(data, Mapping) or not str(data.get("label", "")).strip():
+            raise DatasetUnavailable(f"invalid Geographic Settlements record in {records_path}")
+        record_id = f"geoset-{raw_id}"
+        if record_id in records:
+            raise DatasetUnavailable(f"duplicate Geographic Settlements record ID: {raw_id}")
+        attributes: dict[str, Any] = {"name": str(data["label"])}
+        for field_name in ("lat", "lon"):
+            if data.get(field_name) is not None:
+                attributes[field_name] = data[field_name]
+        source = _geographic_source(data.get("ontology"))
+        records[record_id] = EntityRecord(
+            record_id=record_id,
+            source_id=f"geoset:{source}",
+            entity_type="Settlement",
+            attributes=attributes,
+            evidence_quality=0.5,
+        )
+        numeric_to_record[raw_id] = record_id
+
+    raw_clusters = _read_jsonl(clusters_path)
+    assignments: dict[str, str] = {}
+    cluster_members: dict[str, tuple[str, ...]] = {}
+    singleton_conflicts: list[str] = []
+    for index, row in enumerate(raw_clusters):
+        data = row.get("data")
+        members = data.get("clusteredVertices") if isinstance(data, Mapping) else None
+        if not isinstance(members, list) or not members:
+            raise DatasetUnavailable(f"invalid Geographic Settlements cluster at line {index + 1}")
+        cluster_id = f"geoset-cluster-{index:04d}"
+        member_ids = tuple(numeric_to_record.get(str(member)) for member in members)
+        if any(member_id is None for member_id in member_ids):
+            raise DatasetUnavailable("Geographic Settlements cluster references an unknown record")
+        normalized_members = tuple(sorted({member_id for member_id in member_ids if member_id}))
+        cluster_members[cluster_id] = normalized_members
+        for record_id in normalized_members:
+            previous_cluster = assignments.get(record_id)
+            if previous_cluster is None:
+                assignments[record_id] = cluster_id
+                continue
+            previous_members = cluster_members[previous_cluster]
+            if len(normalized_members) == 1 and len(previous_members) > 1:
+                singleton_conflicts.append(record_id)
+                continue
+            if len(previous_members) == 1 and len(normalized_members) > 1:
+                assignments[record_id] = cluster_id
+                singleton_conflicts.append(record_id)
+                continue
+            raise DatasetUnavailable(
+                f"Geographic Settlements has overlapping non-singleton clusters for {record_id}"
+            )
+
+    if set(assignments) != set(records):
+        missing = sorted(set(records) - set(assignments))
+        raise DatasetUnavailable(f"Geographic Settlements clusters omit records: {missing[:3]}")
+    effective_members: dict[str, list[str]] = {}
+    for record_id, cluster_id in assignments.items():
+        effective_members.setdefault(cluster_id, []).append(record_id)
+    effective_members = {
+        cluster_id: sorted(member_ids) for cluster_id, member_ids in effective_members.items()
+    }
+    gold_clusters = {
+        record_id: cluster_id
+        for cluster_id, member_ids in effective_members.items()
+        for record_id in member_ids
+    }
+    split_by_cluster = {
+        cluster_id: _stable_cluster_split(cluster_id, split_seed)
+        for cluster_id in effective_members
+    }
+    split_record_ids: dict[str, set[str]] = {
+        split: set() for split in ("train", "validation", "test")
+    }
+    labels: list[PairLabel] = []
+    for cluster_id, member_ids in sorted(effective_members.items()):
+        split = split_by_cluster[cluster_id]
+        split_record_ids[split].update(member_ids)
+        for left_id, right_id in combinations(member_ids, 2):
+            labels.append(
+                PairLabel(
+                    left_record_id=left_id,
+                    right_record_id=right_id,
+                    label=MatchLabel.MATCH,
+                    source=LabelSource.SILVER,
+                    split=split,
+                    evidence_ref=f"geographic-settlements:{cluster_id}",
+                    rationale=(
+                        "publisher perfect-match cluster; independently normalized here as "
+                        "silver truth because no new manual adjudication was performed"
+                    ),
+                )
+            )
+    observed_manifest = {
+        **manifest.to_dict(),
+        "observed_files": observed_files,
+        "observed_statistics": {
+            "records": len(records),
+            "source_counts": {
+                source: sum(record.source_id == f"geoset:{source}" for record in records.values())
+                for source in sorted(
+                    {record.source_id.removeprefix("geoset:") for record in records.values()}
+                )
+            },
+            "publisher_cluster_rows": len(raw_clusters),
+            "effective_cluster_count": len(effective_members),
+            "positive_pairs": len(labels),
+            "singleton_overlap_resolution_record_ids": sorted(set(singleton_conflicts)),
+            "split_seed": split_seed,
+            "split_cluster_counts": {
+                split: sum(value == split for value in split_by_cluster.values())
+                for split in split_record_ids
+            },
+        },
+    }
+    return EvaluationDataset(
+        name=manifest.name,
+        version=manifest.version,
+        records=tuple(records[record_id] for record_id in sorted(records)),
+        labels=tuple(labels),
+        gold_clusters=gold_clusters,
+        manifest=observed_manifest,
+        split_record_ids=split_record_ids,
+    )
+
+
 def load_named_dataset(
     name: str,
     *,
     manifest_directory: Path,
     febrl4_directory: Path | None = None,
+    data_directory: Path | None = None,
 ) -> EvaluationDataset:
     """Load an offline dataset or fail closed with its manifest status."""
     if name == "febrl4":
@@ -318,5 +676,17 @@ def load_named_dataset(
     if manifest.status not in {"offline_fixture", "integrated"}:
         raise DatasetUnavailable(
             f"dataset {name} is manifest-only ({manifest.status}); see {manifest.path}"
+        )
+    loader = manifest.raw.get("loader")
+    if isinstance(loader, dict) and loader.get("kind") == "wdc_products_pairwise":
+        return load_wdc_products_dataset(
+            manifest_path,
+            data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
+        )
+    if isinstance(loader, dict) and loader.get("kind") == "geographic_settlements":
+        return load_geographic_settlements_dataset(
+            manifest_path,
+            data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
+            split_seed=int(loader.get("split_seed", 42)),
         )
     return load_jsonl_dataset(manifest_path)

@@ -119,8 +119,8 @@ Current local status:
 | Dataset | Status | Notes |
 | --- | --- | --- |
 | FEBRL4 | integrated | local checksum-pinned Splink files; entity-disjoint 60/20/20 loader |
-| WDC Products | manifest-only | official benchmark metadata verified; data/license redistribution needs review |
-| Geographic Settlements | manifest-only | Leipzig source and CC statement recorded; exact archive checksum still required |
+| WDC Products | integrated | official `80pair` archive, large development, 100% unseen test; raw archive stays outside Git |
+| Geographic Settlements | integrated | Leipzig archive, checksum-pinned loader, entity-disjoint 60/20/20 framework split |
 | OpenEA D-W-15K-V2 | manifest-only | OpenEA v2 source and GPL statement recorded; archive not local |
 | OpenEA D-W-100K-V2 | manifest-only | same limitation at larger scale |
 | DBP2.0 | manifest-only | exact official archive/version still needs pinning |
@@ -197,7 +197,69 @@ alignment rather than ordinary open-world ER; and OpenSanctions labels are
 monthly, access-controlled, and include unsure judgments. These datasets must
 therefore be reported separately rather than pooled into one headline F1.
 
-The current result is an executable framework and a bounded offline result,
-not evidence that ontology improves entity resolution in general. External
-results remain blocked until their official archives, licenses, checksums, and
-split files are locally pinned.
+The current result is an executable framework and bounded results on the local
+fixture, FEBRL4, WDC Products, and Geographic Settlements. These external
+results are still dataset-specific observations, not evidence that ontology
+improves entity resolution in general. WDC labels are treated as silver and
+use the publisher's sampled pair universe; GeoSet uses a framework-defined
+entity-disjoint split and records one deterministic singleton-overlap
+normalization. OpenEA, DBP2.0, OpenSanctions, and WDC Block remain blocked
+until their official archives, licenses, checksums, and split files are locally
+pinned.
+
+## Hard-dataset execution
+
+Raw archives remain outside Git. Download and verify the official releases into
+an external directory, then point the CLI at the extracted files:
+
+```bash
+mkdir -p /private/tmp/ontology-research-hard-datasets/wdc80pair
+curl -L --fail --silent --show-error \
+  https://data.dws.informatik.uni-mannheim.de/largescaleproductcorpus/data/wdc-products/80pair.zip \
+  -o /private/tmp/ontology-research-hard-datasets/wdc80pair/80pair.zip
+echo 'b2044939cee5ea6f12148a2f3551508de3cb77660dfc91767c44daaf9d8a9c4a  80pair.zip' \
+  | shasum -a 256 -c -
+unzip -q -o /private/tmp/ontology-research-hard-datasets/wdc80pair/80pair.zip \
+  -d /private/tmp/ontology-research-hard-datasets/wdc80pair
+
+mkdir -p /private/tmp/ontology-research-hard-datasets/geographic_settlements
+curl -L --fail --silent --show-error \
+  https://dbs.uni-leipzig.de/files/datasets/geographicalSettelments.zip \
+  -o /private/tmp/ontology-research-hard-datasets/geographic_settlements/geographicalSettelments.zip
+echo '76a5b8d261607f6c77a9cd79eaf4b0bb60e8b4ebfad3802b4bd01a02d97cc02e  geographicalSettelments.zip' \
+  | shasum -a 256 -c -
+unzip -q -o /private/tmp/ontology-research-hard-datasets/geographic_settlements/geographicalSettelments.zip \
+  -d /private/tmp/ontology-research-hard-datasets/geographic_settlements
+```
+
+The selected WDC configuration is intentionally difficult: 80% corner cases,
+large development sets, and a test split whose 500 product entities are unseen
+in development. The loader uses only the official 4,500 test pairs as the
+pairwise universe; it does not treat every unobserved offer pair as a negative.
+GeoSet has no publisher train/validation/test split, so the loader creates a
+stable-hash 60/20/20 split by normalized gold cluster and evaluates only
+cross-source candidate pairs. The publisher's cluster membership is retained
+only as silver truth, never as a feature.
+
+Example runs:
+
+```bash
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset wdc_products \
+  --data-directory /private/tmp/ontology-research-hard-datasets/wdc80pair \
+  --output benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.json \
+  --csv-output benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.csv \
+  --pareto-svg docs/evaluations/figures/wdc-products-80cc-100un-v1-pareto.svg \
+  --pr-svg docs/evaluations/figures/wdc-products-80cc-100un-v1-pr.svg
+
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset geographic_settlements \
+  --data-directory /private/tmp/ontology-research-hard-datasets/geographic_settlements \
+  --output benchmarks/entity_resolution/reports/geographic-settlements-v1.json \
+  --csv-output benchmarks/entity_resolution/reports/geographic-settlements-v1.csv \
+  --pareto-svg docs/evaluations/figures/geographic-settlements-v1-pareto.svg \
+  --pr-svg docs/evaluations/figures/geographic-settlements-v1-pr.svg
+```
+
+The first executed hard-dataset results are recorded in
+[`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).

@@ -165,9 +165,9 @@ def precision_coverage_curve(
     )
     positives = set(truth_pairs)
     points = []
-    for count in range(1, len(ordered) + 1):
-        selected = set(ordered[:count])
-        true_positive = len(selected & positives)
+    true_positive = 0
+    for count, pair in enumerate(ordered, start=1):
+        true_positive += pair in positives
         precision = true_positive / count
         points.append(
             {
@@ -186,6 +186,7 @@ def candidate_metrics(
     *,
     left_record_ids: Collection[str],
     right_record_ids: Collection[str],
+    possible_pair_count: int | None = None,
     recall_at_k: Sequence[int] = (1, 5, 10),
     elapsed_seconds: float | None = None,
     peak_rss_bytes: int | None = None,
@@ -196,10 +197,13 @@ def candidate_metrics(
     truth = set(truth_pairs)
     left_set = set(left_record_ids)
     right_set = set(right_record_ids)
-    possible_pairs = (
+    inferred_possible_pairs = (
         len(left_set) * (len(left_set) - 1) // 2
         if left_set == right_set
         else len(left_set) * len(right_set)
+    )
+    possible_pairs = (
+        possible_pair_count if possible_pair_count is not None else inferred_possible_pairs
     )
     by_left: dict[str, list[Candidate]] = defaultdict(list)
     for candidate in candidate_list:
