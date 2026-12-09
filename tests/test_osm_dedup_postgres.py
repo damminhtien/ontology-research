@@ -70,8 +70,8 @@ def dedup_database():
                 "N",
                 3,
                 "https://www.openstreetmap.org/node/3",
-                {"name": "Example Port", "amenity": "harbour"},
-                "POINT(106.50 21.50)",
+                {"name": "Example Port", "amenity": "harbour", "wikidata": "Q456"},
+                "POINT(105.8502 21.0202)",
             ),
             (
                 "other",
@@ -125,7 +125,7 @@ def test_dedup_projection_is_idempotent_and_preserves_source_rows(dedup_database
         assert connection.execute("SELECT count(*) FROM osm.features").fetchone()[0] == 4
         assert connection.execute("SELECT count(*) FROM osm.geo_entity_links").fetchone()[0] == 2
         assert (
-            connection.execute("SELECT count(*) FROM osm.geo_entity_candidates").fetchone()[0] == 0
+            connection.execute("SELECT count(*) FROM osm.geo_entity_candidates").fetchone()[0] == 2
         )
 
 

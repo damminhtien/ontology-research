@@ -39,6 +39,8 @@ from foundry.osm_dedup import (  # noqa: E402
 )
 
 _STAGING_TABLE = "_osm_geo_dedup_features"
+_DECISION_STAGING_TABLE = "_osm_geo_dedup_decisions"
+_CANDIDATE_BATCH_SIZE = 5_000
 
 
 def _feature_sql() -> str:
@@ -224,6 +226,27 @@ def _create_projection_tables(connection: psycopg.Connection[Any]) -> None:
     )
 
 
+def _create_decision_staging_table(connection: psycopg.Connection[Any]) -> None:
+    """Create the transaction-local sink for review and blocked candidates."""
+    connection.execute(
+        f"""
+        CREATE TEMP TABLE {_DECISION_STAGING_TABLE} (
+            dataset_id text NOT NULL,
+            left_osm_type text NOT NULL,
+            left_osm_id bigint NOT NULL,
+            right_osm_type text NOT NULL,
+            right_osm_id bigint NOT NULL,
+            left_feature_iri text NOT NULL,
+            right_feature_iri text NOT NULL,
+            score numeric(7, 6) NOT NULL,
+            decision text NOT NULL,
+            evidence_json jsonb NOT NULL,
+            algorithm_version text NOT NULL
+        ) ON COMMIT DROP
+        """
+    )
+
+
 def _iter_candidate_rows(
     connection: psycopg.Connection[Any], max_block_size: int
 ) -> Iterator[tuple[OSMFeature, OSMFeature]]:
@@ -287,14 +310,12 @@ def _blocking_stats(connection: psycopg.Connection[Any], max_block_size: int) ->
 
 def _component_rows(
     components: tuple[tuple[OSMFeature, ...], ...],
-    decisions: list[tuple[OSMFeature, OSMFeature, PairDecision]],
+    auto_decisions: list[tuple[OSMFeature, OSMFeature, PairDecision]],
     dataset_id: str,
 ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
     """Build canonical-entity and feature-link rows from accepted components."""
     best_decisions: dict[str, PairDecision] = {}
-    for left, right, decision in decisions:
-        if not decision.auto_link:
-            continue
+    for left, right, decision in auto_decisions:
         for feature in (left, right):
             previous = best_decisions.get(feature.source_key)
             if previous is None or decision.score > previous.score:
@@ -340,33 +361,47 @@ def _component_rows(
     return entity_rows, link_rows
 
 
-def _candidate_rows(
-    decisions: list[tuple[OSMFeature, OSMFeature, PairDecision]], dataset_id: str
-) -> list[tuple[Any, ...]]:
-    """Build review rows for non-automatic candidate pairs."""
-    rows = []
-    for left, right, decision in decisions:
-        if decision.auto_link:
-            continue
-        decision_name = "BLOCKED" if decision.conflicts else "REVIEW"
-        ordered_features = sorted((left, right), key=lambda feature: feature.source_key)
-        ordered_left, ordered_right = ordered_features
-        rows.append(
-            (
-                dataset_id,
-                ordered_left.osm_type,
-                ordered_left.osm_id,
-                ordered_right.osm_type,
-                ordered_right.osm_id,
-                ordered_left.feature_iri,
-                ordered_right.feature_iri,
-                decision.score,
-                decision_name,
-                json.dumps(decision.evidence(), ensure_ascii=False, sort_keys=True),
-                ALGORITHM_VERSION,
-            )
+def _candidate_row(
+    left: OSMFeature,
+    right: OSMFeature,
+    decision: PairDecision,
+    dataset_id: str,
+) -> tuple[Any, ...]:
+    """Build one review row for the transaction-local candidate sink."""
+    decision_name = "BLOCKED" if decision.conflicts else "REVIEW"
+    ordered_left, ordered_right = sorted((left, right), key=lambda feature: feature.source_key)
+    return (
+        dataset_id,
+        ordered_left.osm_type,
+        ordered_left.osm_id,
+        ordered_right.osm_type,
+        ordered_right.osm_id,
+        ordered_left.feature_iri,
+        ordered_right.feature_iri,
+        decision.score,
+        decision_name,
+        json.dumps(decision.evidence(), ensure_ascii=False, sort_keys=True),
+        ALGORITHM_VERSION,
+    )
+
+
+def _insert_candidate_rows(
+    connection: psycopg.Connection[Any], rows: list[tuple[Any, ...]]
+) -> None:
+    """Flush a bounded batch of review rows into the transaction-local sink."""
+    if not rows:
+        return
+    with connection.cursor() as cursor:
+        cursor.executemany(
+            f"""
+            INSERT INTO {_DECISION_STAGING_TABLE}
+                (dataset_id, left_osm_type, left_osm_id, right_osm_type, right_osm_id,
+                 left_feature_iri, right_feature_iri, score, decision, evidence_json,
+                 algorithm_version)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+            """,
+            rows,
         )
-    return rows
 
 
 def _replace_projection(
@@ -374,7 +409,6 @@ def _replace_projection(
     dataset_id: str,
     entity_rows: list[tuple[Any, ...]],
     link_rows: list[tuple[Any, ...]],
-    candidate_rows: list[tuple[Any, ...]],
 ) -> None:
     """Replace one dataset's derived projection inside the active transaction."""
     _create_projection_tables(connection)
@@ -400,16 +434,18 @@ def _replace_projection(
             """,
             link_rows,
         )
-        cursor.executemany(
-            """
-            INSERT INTO osm.geo_entity_candidates
-                (dataset_id, left_osm_type, left_osm_id, right_osm_type, right_osm_id,
-                 left_feature_iri, right_feature_iri, score, decision, evidence_json,
-                 algorithm_version)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
-            """,
-            candidate_rows,
-        )
+    connection.execute(
+        f"""
+        INSERT INTO osm.geo_entity_candidates
+            (dataset_id, left_osm_type, left_osm_id, right_osm_type, right_osm_id,
+             left_feature_iri, right_feature_iri, score, decision, evidence_json,
+             algorithm_version)
+        SELECT dataset_id, left_osm_type, left_osm_id, right_osm_type, right_osm_id,
+               left_feature_iri, right_feature_iri, score, decision, evidence_json,
+               algorithm_version
+          FROM {_DECISION_STAGING_TABLE}
+        """
+    )
 
 
 def run_dedup(
@@ -435,36 +471,52 @@ def run_dedup(
         connection.execute(f"CREATE INDEX ON {_STAGING_TABLE} (address_key)")
         connection.execute(f"ANALYZE {_STAGING_TABLE}")
         blocking = _blocking_stats(connection, max_block_size)
+        if apply:
+            _create_decision_staging_table(connection)
         feature_map: dict[str, OSMFeature] = {}
-        decisions: list[tuple[OSMFeature, OSMFeature, PairDecision]] = []
+        auto_decisions: list[tuple[OSMFeature, OSMFeature, PairDecision]] = []
+        candidate_batch: list[tuple[Any, ...]] = []
+        candidate_pair_count = 0
+        auto_pair_count = 0
+        blocked_pair_count = 0
         for left, right in _iter_candidate_rows(connection, max_block_size):
-            if len(decisions) >= max_candidate_pairs:
+            if candidate_pair_count >= max_candidate_pairs:
                 raise RuntimeError(
                     f"candidate pair limit exceeded ({max_candidate_pairs}); "
                     "increase --max-candidate-pairs or narrow the dataset"
                 )
             decision = score_pair(left, right)
-            feature_map[left.source_key] = left
-            feature_map[right.source_key] = right
-            decisions.append((left, right, decision))
+            candidate_pair_count += 1
+            if decision.auto_link:
+                feature_map[left.source_key] = left
+                feature_map[right.source_key] = right
+                auto_decisions.append((left, right, decision))
+                auto_pair_count += 1
+            else:
+                blocked_pair_count += bool(decision.conflicts)
+                if apply:
+                    candidate_batch.append(_candidate_row(left, right, decision, dataset_id))
+                    if len(candidate_batch) >= _CANDIDATE_BATCH_SIZE:
+                        _insert_candidate_rows(connection, candidate_batch)
+                        candidate_batch.clear()
 
-        components = cluster_auto_links(feature_map, decisions)
-        entity_rows, link_rows = _component_rows(components, decisions, dataset_id)
-        candidate_rows = _candidate_rows(decisions, dataset_id)
         if apply:
-            _replace_projection(connection, dataset_id, entity_rows, link_rows, candidate_rows)
+            _insert_candidate_rows(connection, candidate_batch)
 
-    auto_pair_count = sum(decision.auto_link for _, _, decision in decisions)
-    blocked_pair_count = sum(bool(decision.conflicts) for _, _, decision in decisions)
+        components = cluster_auto_links(feature_map, auto_decisions)
+        entity_rows, link_rows = _component_rows(components, auto_decisions, dataset_id)
+        if apply:
+            _replace_projection(connection, dataset_id, entity_rows, link_rows)
+
     return {
         "dataset_id": dataset_id,
         "algorithm_version": ALGORITHM_VERSION,
         "threshold": AUTO_LINK_THRESHOLD,
         "applied": apply,
         "feature_count": blocking["feature_count"],
-        "candidate_pair_count": len(decisions),
+        "candidate_pair_count": candidate_pair_count,
         "auto_pair_count": auto_pair_count,
-        "review_pair_count": len(decisions) - auto_pair_count,
+        "review_pair_count": candidate_pair_count - auto_pair_count,
         "blocked_pair_count": blocked_pair_count,
         "canonical_entity_count": len(entity_rows),
         "linked_feature_count": len(link_rows),
