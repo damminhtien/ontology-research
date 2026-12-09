@@ -11,6 +11,7 @@ import math
 import platform
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -39,6 +40,30 @@ FUZZY_REVIEW_THRESHOLD = 0.50
 SEED = 42
 
 Pair = tuple[str, str]
+
+
+def _git_sha() -> str:
+    """Return the exact source revision used for a benchmark run."""
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=REPO_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def _ontology_fingerprint() -> str:
+    """Hash ontology and SHACL inputs without importing the evaluation runner."""
+    digest = hashlib.sha256()
+    paths = sorted((*REPO_ROOT.glob("ontology/**/*.ttl"), *REPO_ROOT.glob("shapes/**/*.ttl")))
+    for path in paths:
+        digest.update(path.relative_to(REPO_ROOT).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -1163,6 +1188,8 @@ def run_evaluation(
 
     report = {
         "report_version": 2,
+        "git_commit_sha": _git_sha(),
+        "ontology_contract_sha256": _ontology_fingerprint(),
         "protocol": {
             "seed": seed,
             "max_random_pairs_for_splink_training": max_pairs,
