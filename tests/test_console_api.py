@@ -39,7 +39,7 @@ class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
         classes = model["classes"]
-        assert len(classes) == 66
+        assert len(classes) == 67
         assert {
             "http://www.opengis.net/ont/geosparql#Feature",
             "http://www.opengis.net/ont/geosparql#Geometry",
@@ -56,13 +56,14 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft",
             "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#ProductModel",
             "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#PhysicalAsset",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#Specification",
             "https://damminhtien.github.io/ontology-research/ontology/domain/platform#UAV",
             "https://damminhtien.github.io/ontology-research/ontology/domain/platform#UGV",
             "https://damminhtien.github.io/ontology-research/ontology/domain/platform#USV",
         } <= classes.keys()
         properties = model["properties"]
         property_iris = {prop["iri"] for prop in properties}
-        assert len(properties) == 141
+        assert len(properties) == 148
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
@@ -96,6 +97,13 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasProductModel",
             "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#manufacturedBy",
             "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasSourceRecord",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasSpecification",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#specificationKind",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#specificationValue",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#specificationUnit",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasCamera",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#isToy",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#modelYear",
         } <= property_iris
         assert {
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode",

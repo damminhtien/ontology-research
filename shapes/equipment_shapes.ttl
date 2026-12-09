@@ -27,3 +27,18 @@ equipment:ProductVariantShape a sh:NodeShape ;
         sh:path equipment:variantOf ;
         sh:minCount 1 ; sh:maxCount 1 ; sh:class equipment:ProductModel
     ] .
+
+equipment:SpecificationShape a sh:NodeShape ;
+    sh:targetClass equipment:Specification ;
+    sh:property [
+        sh:path equipment:specificationKind ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1
+    ] ;
+    sh:property [
+        sh:path equipment:specificationValue ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:decimal
+    ] ;
+    sh:property [
+        sh:path equipment:specificationUnit ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI
+    ] .

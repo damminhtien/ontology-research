@@ -64,6 +64,11 @@ equipment:SourceRecord a owl:Class ;
     rdfs:label "Source record"@en ;
     rdfs:comment "An immutable source-scoped record or response version retained for replay and provenance."@en .
 
+equipment:Specification a owl:Class ;
+    rdfs:subClassOf core:InformationObject ;
+    rdfs:label "Equipment specification"@en ;
+    rdfs:comment "A source-qualified specification value attached to a product model or physical asset."@en .
+
 #################################################################
 # Shared relationships
 #################################################################
@@ -92,6 +97,11 @@ equipment:manufacturedBy a owl:ObjectProperty ;
     rdfs:domain equipment:ProductModel ;
     rdfs:range core:Organization ;
     rdfs:label "manufactured by"@en .
+
+equipment:hasSpecification a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range equipment:Specification ;
+    rdfs:label "has specification"@en .
 
 equipment:hasClassification a owl:ObjectProperty ;
     rdfs:domain core:Entity ;
@@ -133,3 +143,33 @@ equipment:retrievedAt a owl:DatatypeProperty ;
     rdfs:domain equipment:SourceRecord ;
     rdfs:range xsd:dateTime ;
     rdfs:label "retrieved at"@en .
+
+equipment:specificationKind a owl:DatatypeProperty ;
+    rdfs:domain equipment:Specification ;
+    rdfs:range xsd:string ;
+    rdfs:label "specification kind"@en .
+
+equipment:specificationValue a owl:DatatypeProperty ;
+    rdfs:domain equipment:Specification ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "source-reported specification value"@en .
+
+equipment:specificationUnit a owl:ObjectProperty ;
+    rdfs:domain equipment:Specification ;
+    rdfs:range core:Entity ;
+    rdfs:label "specification unit"@en .
+
+equipment:hasCamera a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "has camera"@en .
+
+equipment:isToy a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "is toy"@en .
+
+equipment:modelYear a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range xsd:gYear ;
+    rdfs:label "model year"@en .
