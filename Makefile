@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval entity-resolution-eval rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -152,6 +152,9 @@ splink-fetch:
 
 splink-eval:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-splink.txt python tools/evaluate_splink.py
+
+entity-resolution-eval:
+	$(PY) tools/evaluate_entity_resolution.py $(ENTITY_RESOLUTION_ARGS)
 
 rdf-export-eval:
 	$(PY) tools/benchmark_rdf_export.py \

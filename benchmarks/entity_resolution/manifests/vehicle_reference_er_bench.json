@@ -1,0 +1,23 @@
+{
+  "dataset": "vehicle_reference_er_bench",
+  "version": "vehicle-reference-er-bench-v1",
+  "status": "offline_fixture",
+  "source": {"url": "repository://benchmarks/entity_resolution/fixtures/vehicle_reference_er_v1", "publisher": "Semantic Foundry evaluation fixture", "retrieved_at": "2026-12-09"},
+  "license": {"id": "repository-fixture", "text": "Synthetic and manually verified benchmark fixture; do not treat it as an external domain gold set."},
+  "schema": {"records": "JSONL source records", "ground_truth": "separate manually verified and synthetic adversarial pair labels plus cluster map"},
+  "statistics": {"records": 27, "labeled_pairs": 17, "gold_clusters": 19},
+  "official_splits": {"source": "fixture protocol", "entity_disjoint": true},
+  "preprocessing": ["Preserve separate gold and feature files.", "Use no production event log or ontology axiom as a label source."],
+  "known_limitations": ["Small offline regression fixture; not a representative maritime or aviation survey."],
+  "loader": {
+    "kind": "jsonl",
+    "records": "../fixtures/vehicle_reference_er_v1/records.jsonl",
+    "labels": "../fixtures/vehicle_reference_er_v1/pairs.jsonl",
+    "clusters": "../fixtures/vehicle_reference_er_v1/clusters.json",
+    "files": {
+      "../fixtures/vehicle_reference_er_v1/records.jsonl": "4df9a7a52642f4bc7ebdda5bbebae3ab55eebb0cd972f2b053c5507f952a8274",
+      "../fixtures/vehicle_reference_er_v1/pairs.jsonl": "e2ea7178351f923db0ffaeb6d1fe6ec213e1832dbb1f679cb56af2c26d3bf257",
+      "../fixtures/vehicle_reference_er_v1/clusters.json": "92169aa5e0381d896321a81dea9d1829160052a1cf93757f72421a5532310f1c"
+    }
+  }
+}

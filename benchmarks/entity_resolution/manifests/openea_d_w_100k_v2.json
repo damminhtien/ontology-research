@@ -1,0 +1,12 @@
+{
+  "dataset": "openea_d_w_100k_v2",
+  "version": "OpenEA D-W-100K-V2.0",
+  "status": "manifest_only",
+  "source": {"url": "https://github.com/nju-websoft/OpenEA", "publisher": "OpenEA project", "retrieved_at": "2026-12-09"},
+  "license": {"id": "GPL-3.0 for D-W-100K-V2", "text": "The OpenEA repository states that D-W-100K-V2 is distributed under the project dataset terms; verify the archive license before reuse."},
+  "schema": {"records": "large English knowledge graphs with relations and attributes", "ground_truth": "official alignment links and graph splits"},
+  "statistics": {"scale": "100K", "languages": ["English"], "alignment_task": "large-scale knowledge graph entity alignment"},
+  "official_splits": {"source": "OpenEA v2.0 split files; download and checksum exact archive"},
+  "preprocessing": ["Use bounded-memory graph loading and record index construction time.", "Prevent alignment links and test entities from feature neighborhoods."],
+  "known_limitations": ["Large-scale graph alignment is not the same as open-world ER.", "Hardware requirements may prevent local execution."]
+}

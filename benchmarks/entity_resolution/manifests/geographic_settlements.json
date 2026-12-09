@@ -1,0 +1,16 @@
+{
+  "dataset": "geographic_settlements",
+  "version": "Leipzig benchmark release, 2019",
+  "status": "manifest_only",
+  "source": {
+    "url": "https://pubs.dbs.uni-leipzig.de/index.php/research/projects/benchmark-datasets-for-entity-resolution",
+    "publisher": "Database group, University of Leipzig",
+    "retrieved_at": "2026-12-09"
+  },
+  "license": {"id": "Creative Commons", "text": "The publisher states that the datasets are available under a Creative Commons license; exact version and attribution must be retained."},
+  "schema": {"records": "name, longitude, latitude across DBpedia, Geonames, Freebase, and NYTimes", "ground_truth": "multi-source entity clusters"},
+  "statistics": {"entities": 3054, "matches": 4391, "clusters": 820, "sources": 4},
+  "official_splits": {"source": "publisher release; split file/version must be recorded at download"},
+  "preprocessing": ["Preserve source identity and coordinates; do not round coordinates before the baseline.", "Record the exact downloaded archive checksum."],
+  "known_limitations": ["Coordinate proximity can act as a near-identifier if not controlled.", "The current manifest records availability metadata only; no raw data is committed."]
+}

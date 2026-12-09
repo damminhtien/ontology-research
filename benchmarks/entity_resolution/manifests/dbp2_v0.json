@@ -1,0 +1,12 @@
+{
+  "dataset": "dbp2.0",
+  "version": "DBP2.0 alignment benchmark, source release to be pinned",
+  "status": "manifest_only",
+  "source": {"url": "https://github.com/nju-websoft/OpenEA", "publisher": "OpenEA / DBP2.0 authors", "retrieved_at": "2026-12-09"},
+  "license": {"id": "verify_at_download", "text": "DBP2.0 is derived from public knowledge graphs; retain the exact source and dataset license when integrating."},
+  "schema": {"records": "knowledge graph entities with candidate alignments", "ground_truth": "open-world alignment links and unmatched entities where provided"},
+  "statistics": {"scale": "not yet pinned", "alignment_task": "open-world knowledge graph alignment"},
+  "official_splits": {"source": "must be recorded from the official release; no split is assumed by this manifest"},
+  "preprocessing": ["Do not infer unmatched labels from absence of a link.", "Freeze graph and alignment versions before test evaluation."],
+  "known_limitations": ["The requested DBP2.0 name needs exact archive/version confirmation before execution.", "No result is reported until the official files are pinned."]
+}

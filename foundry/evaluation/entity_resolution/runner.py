@@ -1,0 +1,604 @@
+"""Reproducible conventional and ontology-ablation experiment runner."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.metadata
+import itertools
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from foundry.evaluation.entity_resolution.baselines import (
+    BASELINE_SPECS,
+    generate_candidates,
+)
+from foundry.evaluation.entity_resolution.clustering import build_clusters
+from foundry.evaluation.entity_resolution.constraints import (
+    ConstraintSet,
+    constraints_from_labels,
+)
+from foundry.evaluation.entity_resolution.datasets import (
+    load_named_dataset,
+)
+from foundry.evaluation.entity_resolution.metrics import (
+    candidate_metrics,
+    clustering_metrics,
+    pairwise_metrics,
+    precision_coverage_curve,
+)
+from foundry.evaluation.entity_resolution.ontology_features import (
+    AblationLevel,
+    OntologyContext,
+    active_features,
+    compute_ontology_features,
+    is_hard_incompatibility,
+    weighted_score,
+)
+from foundry.evaluation.entity_resolution.protocols import (
+    Candidate,
+    Decision,
+    EntityRecord,
+    EvaluationDataset,
+    MatchLabel,
+    Prediction,
+)
+from foundry.evaluation.entity_resolution.statistical_tests import bootstrap_estimate
+from foundry.evaluation.entity_resolution.validation import validate_no_leakage
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_MANIFEST_DIRECTORY = REPO_ROOT / "benchmarks" / "entity_resolution" / "manifests"
+DEFAULT_FEBRL4_DIRECTORY = REPO_ROOT / "build" / "splink-evaluation" / "datasets"
+DEFAULT_SEEDS = (42, 43, 44, 45, 46)
+
+
+@dataclass(frozen=True)
+class EvaluationConfig:
+    """Frozen protocol parameters shared by all controlled comparisons."""
+
+    baseline_method: str = "B2"
+    ontology_levels: tuple[AblationLevel, ...] = tuple(AblationLevel)
+    precision_target: float = 0.95
+    precision_targets: tuple[float, ...] = (0.95, 0.99, 0.999)
+    max_candidate_pairs: int = 100_000
+    max_exact_universe_pairs: int = 1_000_000
+    bootstrap_resamples: int = 2_000
+
+    def __post_init__(self) -> None:
+        """Validate precision-first operating constraints."""
+        if not 0.0 < self.precision_target <= 1.0:
+            raise ValueError("precision_target must be in (0, 1]")
+        if self.max_candidate_pairs < 1 or self.max_exact_universe_pairs < 1:
+            raise ValueError("pair limits must be positive")
+
+
+def default_ontology_context(dataset: EvaluationDataset) -> OntologyContext:
+    """Build the small explicit context used by the offline domain fixture."""
+    disjoint_types = {
+        frozenset(("Vessel", "Aircraft")),
+        frozenset(("VehicleModel", "VehicleFamily")),
+        frozenset(("Vessel", "VehicleModel")),
+        frozenset(("Vessel", "VehicleFamily")),
+        frozenset(("Aircraft", "VehicleModel")),
+        frozenset(("Aircraft", "VehicleFamily")),
+    }
+    subclass_of = {
+        "Vessel": ("Vehicle",),
+        "Aircraft": ("Vehicle",),
+        "VehicleModel": ("VehicleConcept",),
+        "VehicleFamily": ("VehicleConcept",),
+        "CivilianVessel": ("Vessel",),
+        "AircraftModel": ("VehicleModel",),
+    }
+    property_domains = {"madeBy": ("Vessel", "Aircraft", "VehicleModel")}
+    property_ranges = {"madeBy": ("Organization",)}
+    return OntologyContext(
+        subclass_of=subclass_of,
+        concept_alignments={"Vessel": ("CivilianVessel",), "AircraftModel": ("VehicleModel",)},
+        disjoint_types=frozenset(disjoint_types),
+        property_domains=property_domains,
+        property_ranges=property_ranges,
+        record_index=dataset.record_index,
+    )
+
+
+def _git_sha() -> str:
+    """Return the exact source revision or an explicit unknown marker."""
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=REPO_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def _ontology_fingerprint() -> str:
+    """Hash ontology and shape bytes used by the evaluation contract."""
+    digest = hashlib.sha256()
+    paths = sorted((*REPO_ROOT.glob("ontology/**/*.ttl"), *REPO_ROOT.glob("shapes/**/*.ttl")))
+    for path in paths:
+        digest.update(path.relative_to(REPO_ROOT).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _package_versions() -> dict[str, str]:
+    """Collect installed versions without requiring optional evaluators."""
+    versions = {"python": platform.python_version()}
+    for name in ("rdflib", "pyshacl", "psutil", "splink", "duckdb"):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = "unavailable"
+    return versions
+
+
+def _environment() -> dict[str, Any]:
+    """Capture software and hardware identifiers required for reproduction."""
+    try:
+        logical_cpus = os.cpu_count()
+    except OSError:
+        logical_cpus = None
+    return {
+        "software": _package_versions(),
+        "hardware": {
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "processor": platform.processor(),
+            "logical_cpu_count": logical_cpus,
+        },
+        "python_executable": sys.executable,
+    }
+
+
+def _universe(
+    record_ids: Sequence[str],
+    labels: Iterable[object],
+    candidates: Iterable[Candidate],
+    max_exact_pairs: int,
+) -> tuple[set[tuple[str, str]], str]:
+    """Choose an exact or bounded pair universe without unbounded memory use."""
+    possible = len(record_ids) * (len(record_ids) - 1) // 2
+    if possible <= max_exact_pairs:
+        return set(itertools.combinations(sorted(record_ids), 2)), "all_record_pairs"
+    pairs = {candidate.pair for candidate in candidates}
+    pairs.update(label.pair for label in labels)
+    return pairs, "candidate_and_labeled_pairs"
+
+
+def _threshold_candidates(candidates: Sequence[Candidate]) -> tuple[float, ...]:
+    """Return all deterministic score cutoffs plus a no-match cutoff."""
+    return tuple(sorted({0.0, 1.0, *(candidate.score for candidate in candidates)}))
+
+
+def _predictions(
+    candidates: Sequence[Candidate],
+    threshold: float,
+    records: Mapping[str, EntityRecord],
+    *,
+    constraints: ConstraintSet,
+    ontology_context: OntologyContext,
+    method_id: str,
+    constraint_aware: bool,
+) -> tuple[Prediction, ...]:
+    """Convert candidates into explicit decisions with hard safeguards."""
+    result = []
+    for candidate in candidates:
+        left = records[candidate.pair[0]]
+        right = records[candidate.pair[1]]
+        if constraint_aware and constraints.pair_incompatible(left, right):
+            decision = Decision.CONFLICT
+            reason = "explicit hard type or cannot-link constraint"
+        elif constraint_aware and is_hard_incompatibility(left, right, ontology_context):
+            decision = Decision.CONFLICT
+            reason = "explicit disjoint entity types"
+        elif candidate.score >= threshold:
+            decision = Decision.MATCH
+            reason = "score meets validation-locked threshold"
+        else:
+            decision = Decision.REVIEW
+            reason = "score below validation-locked threshold"
+        result.append(
+            Prediction(
+                candidate.left_record_id,
+                candidate.right_record_id,
+                candidate.score,
+                decision,
+                method_id,
+                features=candidate.features,
+                evidence=candidate.evidence,
+                reason=reason,
+            )
+        )
+    return tuple(result)
+
+
+def _tune_threshold(
+    candidates: Sequence[Candidate],
+    labels: Sequence[object],
+    records: Mapping[str, EntityRecord],
+    *,
+    config: EvaluationConfig,
+    constraints: ConstraintSet,
+    ontology_context: OntologyContext,
+    method_id: str,
+    ontology_level: AblationLevel | None,
+) -> tuple[float, dict[str, Any], bool]:
+    """Tune a threshold on validation only under a precision constraint."""
+    truth = {label.pair for label in labels if label.label == MatchLabel.MATCH}
+    universe, _ = _universe(tuple(records), labels, candidates, config.max_exact_universe_pairs)
+    eligible: list[tuple[float, dict[str, Any]]] = []
+    all_options: list[tuple[float, dict[str, Any]]] = []
+    for threshold in _threshold_candidates(candidates):
+        predictions = _predictions(
+            candidates,
+            threshold,
+            records,
+            constraints=constraints,
+            ontology_context=ontology_context,
+            method_id=method_id,
+            constraint_aware=ontology_level in {AblationLevel.O6, AblationLevel.O7},
+        )
+        metrics = pairwise_metrics(
+            predictions, truth, universe=universe, precision_targets=config.precision_targets
+        )
+        all_options.append((threshold, metrics))
+        precision = metrics["precision"]
+        if precision is not None and precision >= config.precision_target:
+            eligible.append((threshold, metrics))
+    if eligible:
+        threshold, metrics = max(
+            eligible,
+            key=lambda item: (
+                item[1]["recall"] if item[1]["recall"] is not None else -1.0,
+                item[1]["precision"] if item[1]["precision"] is not None else -1.0,
+                item[0],
+            ),
+        )
+        return threshold, metrics, True
+    threshold, metrics = max(
+        all_options,
+        key=lambda item: (
+            item[1]["precision"] if item[1]["precision"] is not None else -1.0,
+            item[1]["recall"] if item[1]["recall"] is not None else -1.0,
+            item[0],
+        ),
+    )
+    return threshold, metrics, False
+
+
+def _score_ontology_candidate(
+    candidate: Candidate,
+    records: Mapping[str, EntityRecord],
+    context: OntologyContext,
+    level: AblationLevel,
+    *,
+    constraints: ConstraintSet,
+) -> Candidate:
+    """Add ontology features to a candidate without changing its record inputs."""
+    left = records[candidate.pair[0]]
+    right = records[candidate.pair[1]]
+    features = compute_ontology_features(left, right, context, base_features=candidate.features)
+    if candidate.pair in constraints.cannot_links:
+        features["constraint_compatibility"] = 0.0
+    score = weighted_score(features, level)
+    evidence = (*candidate.evidence, *active_features(level))
+    return Candidate(
+        candidate.left_record_id,
+        candidate.right_record_id,
+        score,
+        f"{level.value}+{candidate.method}",
+        features=features,
+        evidence=evidence,
+    )
+
+
+def _run_method(
+    dataset: EvaluationDataset,
+    *,
+    method_id: str,
+    seed: int,
+    config: EvaluationConfig,
+    ontology_context: OntologyContext,
+    level: AblationLevel | None = None,
+) -> dict[str, Any]:
+    """Run one method over frozen validation/test splits."""
+    del seed  # deterministic methods still record the fixed seed in the caller.
+    validation_labels = dataset.labels_for_split("validation")
+    test_labels = dataset.labels_for_split("test")
+    validation_records = dataset.records_for_split("validation")
+    test_records = dataset.records_for_split("test")
+    constraints = constraints_from_labels(dataset.labels)
+    constraints.disjoint_types.update(ontology_context.disjoint_types)
+    candidate_method = config.baseline_method if level is not None else method_id
+
+    validation_start = time.perf_counter()
+    validation_candidates = generate_candidates(
+        dataset,
+        method_id=candidate_method,
+        record_ids=[record.record_id for record in validation_records],
+        max_pairs=config.max_candidate_pairs,
+        type_filter=level is not None
+        and level
+        in {
+            AblationLevel.O1,
+            AblationLevel.O2,
+            AblationLevel.O3,
+            AblationLevel.O4,
+            AblationLevel.O5,
+            AblationLevel.O6,
+            AblationLevel.O7,
+        },
+        ontology_context=ontology_context,
+    )
+    if level is not None:
+        validation_candidates = tuple(
+            _score_ontology_candidate(
+                candidate,
+                dataset.record_index,
+                ontology_context,
+                level,
+                constraints=constraints,
+            )
+            for candidate in validation_candidates
+        )
+    validation_elapsed = time.perf_counter() - validation_start
+    method_name = level.value if level is not None else method_id
+    threshold, validation_pairwise, precision_feasible = _tune_threshold(
+        validation_candidates,
+        validation_labels,
+        {record.record_id: record for record in validation_records},
+        config=config,
+        constraints=constraints,
+        ontology_context=ontology_context,
+        method_id=method_name,
+        ontology_level=level,
+    )
+    test_start = time.perf_counter()
+    test_candidates = generate_candidates(
+        dataset,
+        method_id=candidate_method,
+        record_ids=[record.record_id for record in test_records],
+        max_pairs=config.max_candidate_pairs,
+        type_filter=level is not None
+        and level
+        in {
+            AblationLevel.O1,
+            AblationLevel.O2,
+            AblationLevel.O3,
+            AblationLevel.O4,
+            AblationLevel.O5,
+            AblationLevel.O6,
+            AblationLevel.O7,
+        },
+        ontology_context=ontology_context,
+    )
+    if level is not None:
+        test_candidates = tuple(
+            _score_ontology_candidate(
+                candidate,
+                dataset.record_index,
+                ontology_context,
+                level,
+                constraints=constraints,
+            )
+            for candidate in test_candidates
+        )
+    test_elapsed = time.perf_counter() - test_start
+    test_records_by_id = {record.record_id: record for record in test_records}
+    test_constraints = ConstraintSet(
+        disjoint_types=set(constraints.disjoint_types),
+        cannot_links={
+            pair: evidence
+            for pair, evidence in constraints.cannot_links.items()
+            if set(pair) <= set(test_records_by_id)
+        },
+    )
+    predictions = _predictions(
+        test_candidates,
+        threshold,
+        test_records_by_id,
+        constraints=constraints,
+        ontology_context=ontology_context,
+        method_id=method_name,
+        constraint_aware=level in {AblationLevel.O6, AblationLevel.O7},
+    )
+    truth = {label.pair for label in test_labels if label.label == MatchLabel.MATCH}
+    universe, universe_policy = _universe(
+        tuple(test_records_by_id), test_labels, test_candidates, config.max_exact_universe_pairs
+    )
+    cluster_map = build_clusters(
+        test_records,
+        predictions,
+        constraints=test_constraints,
+        constraint_aware=level in {AblationLevel.O6, AblationLevel.O7},
+    )
+    test_metrics = pairwise_metrics(
+        predictions,
+        truth,
+        universe=universe,
+        precision_targets=config.precision_targets,
+    )
+    return {
+        "method": method_name,
+        "baseline_method": candidate_method,
+        "ontology_level": level.value if level is not None else None,
+        "active_ontology_features": list(active_features(level)) if level is not None else [],
+        "threshold": threshold,
+        "precision_constraint_satisfied_on_validation": precision_feasible,
+        "validation": {
+            "pairwise": validation_pairwise,
+            "candidate": candidate_metrics(
+                validation_candidates,
+                {label.pair for label in validation_labels if label.label == MatchLabel.MATCH},
+                left_record_ids=[record.record_id for record in validation_records],
+                right_record_ids=[record.record_id for record in validation_records],
+                elapsed_seconds=validation_elapsed,
+            ),
+        },
+        "test": {
+            "pairwise": test_metrics,
+            "candidate": candidate_metrics(
+                test_candidates,
+                truth,
+                left_record_ids=[record.record_id for record in test_records],
+                right_record_ids=[record.record_id for record in test_records],
+                elapsed_seconds=test_elapsed,
+            ),
+            "clustering": clustering_metrics(
+                cluster_map,
+                {
+                    record.record_id: dataset.gold_clusters[record.record_id]
+                    for record in test_records
+                },
+                predictions=predictions,
+                cannot_link_pairs=test_constraints.cannot_links,
+            ),
+            "precision_coverage": precision_coverage_curve(predictions, truth, universe=universe),
+        },
+        "universe_policy": universe_policy,
+        "predictions": [
+            {
+                "pair": list(prediction.pair),
+                "score": prediction.score,
+                "decision": prediction.decision.value,
+                "reason": prediction.reason,
+                "evidence": list(prediction.evidence),
+            }
+            for prediction in predictions
+        ],
+    }
+
+
+def _aggregate_seed_results(
+    seed_results: Sequence[dict[str, Any]], config: EvaluationConfig
+) -> dict[str, Any]:
+    """Summarize primary test metrics over the fixed seed set."""
+    metric_paths = {
+        "precision": ("test", "pairwise", "precision"),
+        "recall": ("test", "pairwise", "recall"),
+        "f1": ("test", "pairwise", "f1"),
+        "candidate_recall": ("test", "candidate", "candidate_recall"),
+        "over_merge_rate": ("test", "clustering", "over_merge_rate"),
+        "cannot_link_violations": ("test", "clustering", "cannot_link_violations"),
+    }
+    result: dict[str, Any] = {}
+    for name, path in metric_paths.items():
+        values = []
+        for seed_result in seed_results:
+            value: Any = seed_result
+            for part in path:
+                value = value[part]
+            if value is not None:
+                values.append(float(value))
+        result[name] = bootstrap_estimate(
+            values, seed=42, resamples=config.bootstrap_resamples
+        ).to_dict()
+    return result
+
+
+def run_experiment(
+    dataset: EvaluationDataset,
+    *,
+    config: EvaluationConfig | None = None,
+    seeds: Sequence[int] = DEFAULT_SEEDS,
+    ontology_context: OntologyContext | None = None,
+) -> dict[str, Any]:
+    """Run conventional and cumulative ontology ablations on one dataset."""
+    resolved_config = config or EvaluationConfig()
+    if not seeds:
+        raise ValueError("at least one random seed is required")
+    leakage = validate_no_leakage(dataset)
+    context = ontology_context or default_ontology_context(dataset)
+    methods = [spec.method_id for spec in BASELINE_SPECS if spec.status == "implemented"]
+    methods.append("O0")
+    methods.extend(
+        level.value for level in resolved_config.ontology_levels if level != AblationLevel.O0
+    )
+    results: dict[str, Any] = {}
+    for method in methods:
+        level = AblationLevel(method) if method.startswith("O") else None
+        method_seed_results = [
+            _run_method(
+                dataset,
+                method_id=method,
+                seed=seed,
+                config=resolved_config,
+                ontology_context=context,
+                level=level,
+            )
+            for seed in seeds
+        ]
+        results[method] = {
+            "seeds": list(seeds),
+            "runs": method_seed_results,
+            "aggregate": _aggregate_seed_results(method_seed_results, resolved_config),
+        }
+    return {
+        "report_version": 1,
+        "metadata": {
+            "git_commit_sha": _git_sha(),
+            "ontology_contract_sha256": _ontology_fingerprint(),
+            "dataset_manifest": dict(dataset.manifest),
+            "environment": _environment(),
+        },
+        "protocol": {
+            "precision_first": True,
+            "precision_target_for_threshold_tuning": resolved_config.precision_target,
+            "precision_targets_reported": list(resolved_config.precision_targets),
+            "threshold_tuning": "validation only; maximize recall subject to target precision",
+            "seeds": list(seeds),
+            "ontology_levels": [level.value for level in resolved_config.ontology_levels],
+            "ground_truth_not_in_features": True,
+            "missing_ontology_information": "neutral under open-world assumption",
+            "hard_constraints": "explicit disjointness or independently evidenced cannot-link only",
+            "identical_candidate_set_matching_comparison": (
+                "available through fixed candidate inputs; default end-to-end run "
+                "measures generation too"
+            ),
+        },
+        "dataset": {
+            "name": dataset.name,
+            "version": dataset.version,
+            "record_count": len(dataset.records),
+            "label_count": len(dataset.labels),
+            "gold_cluster_count": len(set(dataset.gold_clusters.values())),
+            "label_sources": sorted({label.source.value for label in dataset.labels}),
+        },
+        "leakage_check": leakage.to_dict(),
+        "results": results,
+    }
+
+
+def run_named_experiment(
+    name: str,
+    *,
+    manifest_directory: Path = DEFAULT_MANIFEST_DIRECTORY,
+    febrl4_directory: Path = DEFAULT_FEBRL4_DIRECTORY,
+    config: EvaluationConfig | None = None,
+    seeds: Sequence[int] = DEFAULT_SEEDS,
+) -> dict[str, Any]:
+    """Load one named benchmark and execute the common protocol."""
+    dataset = load_named_dataset(
+        name,
+        manifest_directory=manifest_directory,
+        febrl4_directory=febrl4_directory,
+    )
+    return run_experiment(dataset, config=config, seeds=seeds)
+
+
+def write_json_report(report: Mapping[str, Any], output_path: Path) -> None:
+    """Write a stable machine-readable JSON report."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

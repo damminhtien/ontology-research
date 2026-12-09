@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Run the unified, offline-first ontology-aware ER evaluation protocol."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if REPO_ROOT.as_posix() not in sys.path:
+    sys.path.insert(0, REPO_ROOT.as_posix())
+
+from foundry.evaluation.entity_resolution.baselines import adapter_status  # noqa: E402
+from foundry.evaluation.entity_resolution.datasets import (  # noqa: E402
+    DatasetUnavailable,
+    list_manifests,
+)
+from foundry.evaluation.entity_resolution.ontology_features import AblationLevel  # noqa: E402
+from foundry.evaluation.entity_resolution.plots import (  # noqa: E402
+    write_pareto_svg,
+    write_pr_svg,
+)
+from foundry.evaluation.entity_resolution.runner import (  # noqa: E402
+    DEFAULT_FEBRL4_DIRECTORY,
+    DEFAULT_MANIFEST_DIRECTORY,
+    EvaluationConfig,
+    run_named_experiment,
+)
+
+
+def _parse_seeds(value: str) -> tuple[int, ...]:
+    """Parse a comma-separated non-empty seed list."""
+    seeds = tuple(int(item.strip()) for item in value.split(",") if item.strip())
+    if not seeds:
+        raise argparse.ArgumentTypeError("at least one seed is required")
+    return seeds
+
+
+def _write_csv(report: dict, output_path: Path) -> None:
+    """Write one row per method and aggregate metric."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for method, payload in sorted(report["results"].items()):
+        for metric, estimate in sorted(payload["aggregate"].items()):
+            interval = estimate["confidence_interval_95"] or (None, None)
+            rows.append(
+                {
+                    "dataset": report["dataset"]["name"],
+                    "dataset_version": report["dataset"]["version"],
+                    "method": method,
+                    "metric": metric,
+                    "mean": estimate["mean"],
+                    "standard_deviation": estimate["standard_deviation"],
+                    "ci95_lower": interval[0],
+                    "ci95_upper": interval[1],
+                    "sample_size": estimate["sample_size"],
+                    "git_commit_sha": report["metadata"]["git_commit_sha"],
+                    "ontology_contract_sha256": report["metadata"]["ontology_contract_sha256"],
+                }
+            )
+    with output_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]) if rows else ["dataset"])
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _list_datasets(directory: Path) -> int:
+    """Print manifest inventory without touching raw data."""
+    for manifest in list_manifests(directory):
+        print(f"{manifest.name}\t{manifest.version}\t{manifest.status}")
+    for method, status in sorted(adapter_status().items()):
+        print(f"adapter:{method}\t{status['dependency']}\t{status['status']}")
+    return 0
+
+
+def _main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", default="vehicle_reference_er_bench")
+    parser.add_argument("--manifest-directory", type=Path, default=DEFAULT_MANIFEST_DIRECTORY)
+    parser.add_argument("--febrl4-directory", type=Path, default=DEFAULT_FEBRL4_DIRECTORY)
+    parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--csv-output", type=Path, default=None)
+    parser.add_argument("--pareto-svg", type=Path, default=None)
+    parser.add_argument("--pr-svg", type=Path, default=None)
+    parser.add_argument("--seeds", type=_parse_seeds, default=(42, 43, 44, 45, 46))
+    parser.add_argument("--precision-target", type=float, default=0.95)
+    parser.add_argument("--bootstrap-resamples", type=int, default=2_000)
+    parser.add_argument("--baseline-method", choices=("B2", "B5"), default="B2")
+    parser.add_argument("--list-datasets", action="store_true")
+    args = parser.parse_args()
+    if args.list_datasets:
+        return _list_datasets(args.manifest_directory)
+    default_root = REPO_ROOT / "build" / "entity-resolution" / args.dataset
+    output = args.output or default_root / "report.json"
+    csv_output = args.csv_output or default_root / "report.csv"
+    pareto_svg = args.pareto_svg or default_root / "pareto.svg"
+    pr_svg = args.pr_svg or default_root / "precision-recall.svg"
+    config = EvaluationConfig(
+        baseline_method=args.baseline_method,
+        ontology_levels=tuple(AblationLevel),
+        precision_target=args.precision_target,
+        bootstrap_resamples=args.bootstrap_resamples,
+    )
+    try:
+        report = run_named_experiment(
+            args.dataset,
+            manifest_directory=args.manifest_directory,
+            febrl4_directory=args.febrl4_directory,
+            config=config,
+            seeds=args.seeds,
+        )
+    except (DatasetUnavailable, ValueError) as exc:
+        parser.error(str(exc))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _write_csv(report, csv_output)
+    write_pareto_svg(report, pareto_svg)
+    write_pr_svg(report, pr_svg)
+    print(f"wrote {output}")
+    for method, payload in sorted(report["results"].items()):
+        run = payload["runs"][-1]
+        pairwise = run["test"]["pairwise"]
+        clustering = run["test"]["clustering"]
+        print(
+            f"{method}: precision={pairwise['precision']!s} recall={pairwise['recall']!s} "
+            f"candidate_recall={run['test']['candidate']['candidate_recall']!s} "
+            f"over_merge_rate={clustering['over_merge_rate']!s} "
+            f"cannot_link_violations={clustering['cannot_link_violations']}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

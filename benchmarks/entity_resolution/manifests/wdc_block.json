@@ -1,0 +1,12 @@
+{
+  "dataset": "wdc_block",
+  "version": "SC-Block benchmark release, version to be pinned",
+  "status": "manifest_only",
+  "source": {"url": "https://arxiv.org/abs/2303.03132", "publisher": "SC-Block / WDC-Block authors", "retrieved_at": "2026-12-09"},
+  "license": {"id": "verify_at_download", "text": "The paper links the benchmark; exact corpus and redistribution terms must be retained from the official download."},
+  "schema": {"records": "large product-offer blocking inputs", "ground_truth": "blocking-recall target pairs and candidate-generation evaluation splits"},
+  "statistics": {"scale": "large-scale; exact archive to be pinned", "task": "candidate generation and blocking"},
+  "official_splits": {"source": "official WDC-Block release; exact split file required"},
+  "preprocessing": ["Measure recall and reduction ratio at equal candidate budgets.", "Record index construction time and peak memory separately from matching time."],
+  "known_limitations": ["The paper and data release must be matched exactly before a scalability claim.", "Results are not comparable to pairwise F1 without candidate-set controls."]
+}

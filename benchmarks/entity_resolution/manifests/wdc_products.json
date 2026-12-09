@@ -1,0 +1,27 @@
+{
+  "dataset": "wdc_products",
+  "version": "WDC Products 2022 benchmark, 27 variants",
+  "status": "manifest_only",
+  "source": {
+    "url": "https://webdatacommons.org/largescaleproductcorpus/wdc-products/",
+    "publisher": "Web Data Commons, University of Mannheim",
+    "retrieved_at": "2026-12-09"
+  },
+  "license": {
+    "id": "review_required",
+    "text": "Benchmark code and derived web offers require separate license and redistribution review; no permissive data license is assumed."
+  },
+  "schema": {
+    "records": "product offers with heterogeneous schema.org attributes",
+    "ground_truth": "official pairwise and multi-class train/validation/test variants"
+  },
+  "statistics": {
+    "offers": 11715,
+    "entities": 2162,
+    "source_shops": 3259,
+    "variants": 27
+  },
+  "official_splits": {"source": "nine train, nine validation, and nine test sets; offer-disjoint"},
+  "preprocessing": ["Use the publisher's split and pair-generation files unchanged.", "Do not use product identifiers as labels and features without a feature-matched control."],
+  "known_limitations": ["Derived from 2020 web data and may contain source-specific schema artifacts.", "Original offer redistribution and license terms must be confirmed before download."]
+}

@@ -1,0 +1,12 @@
+{
+  "dataset": "openea_d_w_15k_v2",
+  "version": "OpenEA D-W-15K-V2.0",
+  "status": "manifest_only",
+  "source": {"url": "https://github.com/nju-websoft/OpenEA", "publisher": "OpenEA project", "retrieved_at": "2026-12-09"},
+  "license": {"id": "GPL-3.0 for D-W-15K-V2", "text": "The OpenEA repository states that D-W-15K-V2 is GPL-3.0; preserve the dataset license and citation."},
+  "schema": {"records": "English DBpedia and Wikidata graph entities, relations, and attributes", "ground_truth": "official alignment links and graph splits"},
+  "statistics": {"scale": "15K", "languages": ["English"], "alignment_task": "knowledge graph entity alignment"},
+  "official_splits": {"source": "OpenEA v2.0 split files; download and checksum exact archive"},
+  "preprocessing": ["Keep alignment links out of graph neighborhoods used as features.", "Report Hits@K and MRR separately from open-world rejection."],
+  "known_limitations": ["Closed-world alignment assumptions differ from ordinary ER.", "Graph construction and v2 degree filtering can affect comparability."]
+}

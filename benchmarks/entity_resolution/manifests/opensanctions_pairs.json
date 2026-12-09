@@ -1,0 +1,12 @@
+{
+  "dataset": "opensanctions_pairs",
+  "version": "monthly grouped pairs snapshot; exact YYYYMM to be pinned at download",
+  "status": "access_requires_token",
+  "source": {"url": "https://www.opensanctions.org/docs/opensource/pairs/", "publisher": "OpenSanctions", "retrieved_at": "2026-12-09"},
+  "license": {"id": "non-commercial review required", "text": "The OpenSanctions documentation distinguishes current licensed grouped data and earlier non-commercial pairs; access token and attribution terms must be retained."},
+  "schema": {"records": "heterogeneous multilingual FollowTheMoney entities", "ground_truth": "positive, negative, and unsure analyst judgments with replay-time cluster identifiers"},
+  "statistics": {"judgments": "approximately one million current grouped rows", "reported_december_2025_judgments": 760000, "sources": 293},
+  "official_splits": {"source": "split by replay-time cluster partition, never by row; exact snapshot defines files"},
+  "preprocessing": ["Use chronological grouped-pair semantics and cluster-disjoint splits.", "Treat unsure judgments as review/uncertain, not negative.", "Never commit the licensed raw archive."],
+  "known_limitations": ["Download requires a data-delivery token.", "Monthly regeneration changes counts and checksums.", "Non-commercial terms may restrict publication artifacts."]
+}
