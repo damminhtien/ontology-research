@@ -382,3 +382,84 @@ def semantic_fusion_metrics(
         "provenance_preserved": provenance_preserved,
         "deterministic_replay_consistent": replay_consistent,
     }
+
+
+def alignment_metrics(
+    ranked_targets: Mapping[str, Sequence[str]],
+    gold_targets: Mapping[str, str | None],
+    *,
+    hits_at: Sequence[int] = (1, 5, 10),
+) -> dict[str, Any]:
+    """Measure closed- and open-world knowledge-graph alignment quality."""
+    if set(ranked_targets) - set(gold_targets):
+        raise ValueError("ranked alignment sources must have gold outcomes")
+    matched_sources = [source for source, target in gold_targets.items() if target is not None]
+    unmatched_sources = [source for source, target in gold_targets.items() if target is None]
+    reciprocal_ranks = []
+    hits: dict[str, float | None] = {}
+    for k in hits_at:
+        if k < 1:
+            raise ValueError("alignment hit cutoffs must be positive")
+        hits[str(k)] = (
+            sum(
+                gold_targets[source] in tuple(ranked_targets.get(source, ()))[:k]
+                for source in matched_sources
+            )
+            / len(matched_sources)
+            if matched_sources
+            else None
+        )
+    for source in matched_sources:
+        gold = gold_targets[source]
+        ranked = tuple(ranked_targets.get(source, ()))
+        try:
+            reciprocal_ranks.append(1.0 / (ranked.index(gold) + 1))
+        except ValueError:
+            reciprocal_ranks.append(0.0)
+    predicted_matches = sum(bool(ranked_targets.get(source, ())) for source in gold_targets)
+    true_positive = sum(
+        bool(ranked_targets.get(source, ())) and ranked_targets[source][0] == gold_targets[source]
+        for source in matched_sources
+    )
+    false_positive = sum(bool(ranked_targets.get(source, ())) for source in unmatched_sources)
+    false_negative = len(matched_sources) - true_positive
+    correct_rejections = sum(not ranked_targets.get(source, ()) for source in unmatched_sources)
+    return {
+        "hits_at": hits,
+        "mean_reciprocal_rank": (
+            sum(reciprocal_ranks) / len(reciprocal_ranks) if reciprocal_ranks else None
+        ),
+        "open_world_true_positives": true_positive,
+        "open_world_false_positives": false_positive,
+        "open_world_false_negatives": false_negative,
+        "open_world_precision": (true_positive / predicted_matches if predicted_matches else None),
+        "open_world_recall": true_positive / len(matched_sources) if matched_sources else None,
+        "unmatched_entities": len(unmatched_sources),
+        "correct_unmatched_rejections": correct_rejections,
+        "unmatched_rejection_rate": (
+            correct_rejections / len(unmatched_sources) if unmatched_sources else None
+        ),
+    }
+
+
+def latency_metrics(samples_seconds: Sequence[float]) -> dict[str, float | int | None]:
+    """Return p50/p95/p99 latency in milliseconds for measured operations."""
+    if any(sample < 0.0 for sample in samples_seconds):
+        raise ValueError("latency samples cannot be negative")
+    if not samples_seconds:
+        return {"sample_count": 0, "p50_ms": None, "p95_ms": None, "p99_ms": None}
+    ordered = sorted(float(sample) for sample in samples_seconds)
+
+    def percentile(fraction: float) -> float:
+        position = (len(ordered) - 1) * fraction
+        lower = int(position)
+        upper = min(lower + 1, len(ordered) - 1)
+        weight = position - lower
+        return (ordered[lower] + weight * (ordered[upper] - ordered[lower])) * 1000.0
+
+    return {
+        "sample_count": len(ordered),
+        "p50_ms": percentile(0.50),
+        "p95_ms": percentile(0.95),
+        "p99_ms": percentile(0.99),
+    }

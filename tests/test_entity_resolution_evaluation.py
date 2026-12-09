@@ -14,8 +14,10 @@ from foundry.evaluation.entity_resolution.datasets import (
     load_named_dataset,
 )
 from foundry.evaluation.entity_resolution.metrics import (
+    alignment_metrics,
     candidate_metrics,
     clustering_metrics,
+    latency_metrics,
     pairwise_metrics,
 )
 from foundry.evaluation.entity_resolution.ontology_features import (
@@ -84,6 +86,29 @@ def test_pairwise_pr_curve_preserves_each_distinct_score_cutoff() -> None:
     metrics = pairwise_metrics(predictions, truth)
     assert len(metrics["pr_curve"]) == 999
     assert metrics["pr_curve"][-1]["predicted_positives"] == 999
+
+
+def test_alignment_metrics_cover_hits_mrr_and_open_world_rejection() -> None:
+    """Alignment metrics distinguish matched and intentionally unmatched nodes."""
+    metrics = alignment_metrics(
+        {"a": ("x", "y"), "b": (), "c": ("z",)},
+        {"a": "y", "b": None, "c": "z"},
+        hits_at=(1, 2),
+    )
+    assert metrics["hits_at"] == {"1": pytest.approx(0.5), "2": pytest.approx(1.0)}
+    assert metrics["mean_reciprocal_rank"] == pytest.approx(0.75)
+    assert metrics["open_world_precision"] == pytest.approx(0.5)
+    assert metrics["open_world_recall"] == pytest.approx(0.5)
+    assert metrics["unmatched_rejection_rate"] == pytest.approx(1.0)
+
+
+def test_latency_metrics_interpolate_percentiles_in_milliseconds() -> None:
+    """Latency summaries use deterministic interpolated p50/p95/p99 values."""
+    metrics = latency_metrics((0.001, 0.002, 0.003, 0.004))
+    assert metrics["sample_count"] == 4
+    assert metrics["p50_ms"] == pytest.approx(2.5)
+    assert metrics["p95_ms"] == pytest.approx(3.85)
+    assert metrics["p99_ms"] == pytest.approx(3.97)
 
 
 def test_candidate_recall_at_k_and_reduction_ratio() -> None:
