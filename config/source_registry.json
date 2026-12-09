@@ -233,6 +233,70 @@
         "Preserve alert level, event dates, modified time, source and affected-country labels as provider metadata.",
         "The API returns events selected by spatial intersection; exclude returned centroids outside the local AOI."
       ]
+    },
+    {
+      "id": "faa-aircraft-reference",
+      "identifier": "https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm",
+      "record_schema": "FAA Aircraft Reference ACFTREF make/model/series CSV; schema 1",
+      "license": "NOASSERTION; preserve current FAA source terms until redistribution is reviewed",
+      "storage_policy": "Store the exact bounded ACFTREF table as a content-addressed snapshot outside the repository.",
+      "redistribution_policy": "Do not redistribute raw FAA records until the applicable source terms are confirmed; retain source URL and retrieval metadata.",
+      "freshness_policy": "The official archive is refreshed daily; pin the archive-derived source version and create a new snapshot for each refresh.",
+      "identifier_rules": "FAA make/model/series CODE is source identity; names are source labels and are not canonical identity by themselves.",
+      "mapping_rules": "Map make/model/series rows to source reference entities and assertions; route cross-source matches through review.",
+      "data_quality_checks": [
+        "Require the official ACFTREF table columns and non-empty CODE, MFR and MODEL values.",
+        "Retain FAA classifications as source-scoped concepts and preserve source row evidence.",
+        "Treat zero-valued FAA numeric fields as unavailable where the source parser defines them as unavailable."
+      ]
+    },
+    {
+      "id": "opendronelist",
+      "identifier": "https://github.com/dronetag/opendronelist",
+      "record_schema": "OpenDroneList list.csv manufacturer/model/class/specification rows; schema 1",
+      "license": "MIT; repository license file is the governing license",
+      "storage_policy": "Store the exact CSV bytes as a content-addressed snapshot outside the repository and pin the repository commit.",
+      "redistribution_policy": "MIT reuse is permitted with the license notice; retain the upstream commit, source URL and attribution.",
+      "freshness_policy": "Fetch on a scheduled cadence; pin the Git commit in source_version and publish a new normalized snapshot for changes.",
+      "identifier_rules": "Normalized manufacturer/name is a source-local model key; it is not a cross-source canonical identifier.",
+      "mapping_rules": "Map manufacturers, equipment models, classifications and typed specifications; do not infer military use or safety certification from the list.",
+      "data_quality_checks": [
+        "Require manufacturer and name fields and reject conflicting duplicate model keys.",
+        "Validate numeric values as finite non-negative decimals and boolean fields against the declared vocabulary.",
+        "Retain the source row locator on every generated assertion."
+      ]
+    },
+    {
+      "id": "nhtsa-vpic",
+      "identifier": "https://vpic.nhtsa.dot.gov/api/",
+      "record_schema": "NHTSA vPIC JSON API make/model response; schema 1",
+      "license": "NOASSERTION; public API terms and source notices apply",
+      "storage_policy": "Store bounded API responses as content-addressed snapshots outside the repository.",
+      "redistribution_policy": "Do not assume bulk redistribution rights; retain the endpoint, response version and source terms with each snapshot.",
+      "freshness_policy": "Fetch on demand or on a scheduled cadence; pin endpoint kind, make identifier and retrieval timestamp.",
+      "identifier_rules": "vPIC Make_ID and Model_ID are source-scoped identifiers; names do not establish equivalence across registries.",
+      "mapping_rules": "Map makes, vehicle models and model-year assertions from the selected endpoint; keep US registry scope explicit.",
+      "data_quality_checks": [
+        "Require a JSON object with a Results list and validate make identity in every returned row.",
+        "Validate model-year literals as four-digit years when present.",
+        "Bound the requested result count and preserve the endpoint fragment as assertion evidence."
+      ]
+    },
+    {
+      "id": "smithsonian-open-access",
+      "identifier": "https://www.si.edu/openaccess",
+      "record_schema": "Smithsonian EDAN Open Access search JSON rows; schema 1",
+      "license": "CC0-1.0 for eligible open-access records/media; per-item rights retained",
+      "storage_policy": "Store bounded EDAN responses as content-addressed snapshots outside the repository; archive only eligible metadata unless item rights are separately confirmed.",
+      "redistribution_policy": "Redistribute only records explicitly marked CC0/public domain or otherwise cleared; retain per-item rights evidence and Smithsonian attribution.",
+      "freshness_policy": "Fetch on demand or on a scheduled cadence; pin the query, response version and retrieval timestamp.",
+      "identifier_rules": "Smithsonian EDAN record ID identifies a source record; title matching never establishes canonical identity.",
+      "mapping_rules": "Map eligible historical equipment records as physical-asset references; do not infer current ownership, condition or operational status.",
+      "data_quality_checks": [
+        "Require a response.rows envelope or documented equivalent and non-empty record ID and title.",
+        "Skip records without explicit CC0 or public-domain evidence when open-access filtering is enabled.",
+        "Retain the source record locator and per-item rights fragment for review."
+      ]
     }
   ]
 }
