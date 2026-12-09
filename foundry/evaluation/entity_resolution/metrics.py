@@ -43,18 +43,28 @@ def _confusion(
 def _pr_curve(
     scores: Sequence[tuple[float, bool]],
 ) -> tuple[list[dict[str, float | int]], float | None]:
-    """Build a descending-threshold PR curve and trapezoid-like step AUPRC."""
+    """Build a descending-threshold PR curve in one sorted sweep."""
     if not scores:
         return [], None
+    ordered = sorted(scores, key=lambda item: -item[0])
+    actual_positive = sum(label for _, label in ordered)
     points: list[dict[str, float | int]] = []
     previous_recall = 0.0
     area = 0.0
-    for threshold in sorted({score for score, _ in scores}, reverse=True):
-        predicted = {index for index, (score, _) in enumerate(scores) if score >= threshold}
-        truth = {index for index, (_, label) in enumerate(scores) if label}
-        true_positive = len(predicted & truth)
-        precision = true_positive / len(predicted) if predicted else 1.0
-        recall = true_positive / len(truth) if truth else None
+    true_positive = 0
+    false_positive = 0
+    index = 0
+    while index < len(ordered):
+        threshold = ordered[index][0]
+        while index < len(ordered) and ordered[index][0] == threshold:
+            if ordered[index][1]:
+                true_positive += 1
+            else:
+                false_positive += 1
+            index += 1
+        predicted = true_positive + false_positive
+        precision = true_positive / predicted if predicted else 1.0
+        recall = true_positive / actual_positive if actual_positive else None
         if recall is None:
             continue
         area += max(0.0, recall - previous_recall) * precision
@@ -64,7 +74,7 @@ def _pr_curve(
                 "threshold": threshold,
                 "precision": precision,
                 "recall": recall,
-                "predicted_positives": len(predicted),
+                "predicted_positives": predicted,
             }
         )
     return points, area if points else None

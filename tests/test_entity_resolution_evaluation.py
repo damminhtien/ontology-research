@@ -67,6 +67,18 @@ def test_pairwise_metrics_are_analytically_verifiable() -> None:
     assert metrics["f1"] == pytest.approx(0.5)
 
 
+def test_pairwise_pr_curve_preserves_each_distinct_score_cutoff() -> None:
+    """PR metrics remain exact while handling many distinct scores linearly."""
+    predictions = tuple(
+        _prediction(f"left-{index}", f"right-{index}", index / 1000, Decision.REVIEW)
+        for index in range(1, 1000)
+    )
+    truth = {("left-999", "right-999")}
+    metrics = pairwise_metrics(predictions, truth)
+    assert len(metrics["pr_curve"]) == 999
+    assert metrics["pr_curve"][-1]["predicted_positives"] == 999
+
+
 def test_candidate_recall_at_k_and_reduction_ratio() -> None:
     """Candidate metrics use deterministic score ordering and exact pair counts."""
     candidates = (

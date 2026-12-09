@@ -6,6 +6,7 @@ import hashlib
 import importlib.metadata
 import itertools
 import json
+import math
 import os
 import platform
 import subprocess
@@ -177,11 +178,6 @@ def _universe(
     return pairs, "candidate_and_labeled_pairs"
 
 
-def _threshold_candidates(candidates: Sequence[Candidate]) -> tuple[float, ...]:
-    """Return all deterministic score cutoffs plus a no-match cutoff."""
-    return tuple(sorted({0.0, 1.0, *(candidate.score for candidate in candidates)}))
-
-
 def _predictions(
     candidates: Sequence[Candidate],
     threshold: float,
@@ -224,6 +220,57 @@ def _predictions(
     return tuple(result)
 
 
+def _validation_threshold_curve(
+    candidates: Sequence[Candidate],
+    truth: set[tuple[str, str]],
+    records: Mapping[str, EntityRecord],
+    *,
+    constraints: ConstraintSet,
+    ontology_context: OntologyContext,
+    constraint_aware: bool,
+) -> tuple[tuple[float, float | None, float | None], ...]:
+    """Build validation operating points in one sorted pass.
+
+    Threshold tuning must not rescan every candidate for every distinct score.
+    This keeps dense blocking bounded at O(n log n) while retaining every
+    score-derived operating point and an explicit abstain-all point.
+    """
+    ordered = sorted(candidates, key=lambda item: (-item.score, item.pair))
+    points: list[tuple[float, float | None, float | None]] = []
+    true_positive = 0
+    false_positive = 0
+    index = 0
+    while index < len(ordered):
+        threshold = ordered[index].score
+        while index < len(ordered) and ordered[index].score == threshold:
+            candidate = ordered[index]
+            left = records[candidate.pair[0]]
+            right = records[candidate.pair[1]]
+            blocked = constraint_aware and (
+                constraints.pair_incompatible(left, right)
+                or is_hard_incompatibility(left, right, ontology_context)
+            )
+            if not blocked:
+                if candidate.pair in truth:
+                    true_positive += 1
+                else:
+                    false_positive += 1
+            index += 1
+        predicted = true_positive + false_positive
+        points.append(
+            (
+                threshold,
+                true_positive / predicted if predicted else None,
+                true_positive / len(truth) if truth else None,
+            )
+        )
+    no_match_threshold = math.nextafter(
+        max((item.score for item in ordered), default=0.0), math.inf
+    )
+    points.append((no_match_threshold, None, 0.0 if truth else None))
+    return tuple(points)
+
+
 def _tune_threshold(
     candidates: Sequence[Candidate],
     labels: Sequence[object],
@@ -238,44 +285,53 @@ def _tune_threshold(
     """Tune a threshold on validation only under a precision constraint."""
     truth = {label.pair for label in labels if label.label == MatchLabel.MATCH}
     universe, _ = _universe(tuple(records), labels, candidates, config.max_exact_universe_pairs)
-    eligible: list[tuple[float, dict[str, Any]]] = []
-    all_options: list[tuple[float, dict[str, Any]]] = []
-    for threshold in _threshold_candidates(candidates):
-        predictions = _predictions(
-            candidates,
-            threshold,
-            records,
-            constraints=constraints,
-            ontology_context=ontology_context,
-            method_id=method_id,
-            constraint_aware=ontology_level in {AblationLevel.O6, AblationLevel.O7},
-        )
-        metrics = pairwise_metrics(
-            predictions, truth, universe=universe, precision_targets=config.precision_targets
-        )
-        all_options.append((threshold, metrics))
-        precision = metrics["precision"]
-        if precision is not None and precision >= config.precision_target:
-            eligible.append((threshold, metrics))
+    constraint_aware = ontology_level in {AblationLevel.O6, AblationLevel.O7}
+    operating_points = _validation_threshold_curve(
+        candidates,
+        truth,
+        records,
+        constraints=constraints,
+        ontology_context=ontology_context,
+        constraint_aware=constraint_aware,
+    )
+    eligible = [
+        (threshold, precision, recall)
+        for threshold, precision, recall in operating_points
+        if precision is not None and precision >= config.precision_target
+    ]
     if eligible:
-        threshold, metrics = max(
+        threshold, _, _ = max(
             eligible,
             key=lambda item: (
-                item[1]["recall"] if item[1]["recall"] is not None else -1.0,
-                item[1]["precision"] if item[1]["precision"] is not None else -1.0,
+                item[2] if item[2] is not None else -1.0,
+                item[1] if item[1] is not None else -1.0,
                 item[0],
             ),
         )
-        return threshold, metrics, True
-    threshold, metrics = max(
-        all_options,
-        key=lambda item: (
-            item[1]["precision"] if item[1]["precision"] is not None else -1.0,
-            item[1]["recall"] if item[1]["recall"] is not None else -1.0,
-            item[0],
-        ),
+        precision_feasible = True
+    else:
+        threshold, _, _ = max(
+            operating_points,
+            key=lambda item: (
+                item[1] if item[1] is not None else -1.0,
+                item[2] if item[2] is not None else -1.0,
+                item[0],
+            ),
+        )
+        precision_feasible = False
+    predictions = _predictions(
+        candidates,
+        threshold,
+        records,
+        constraints=constraints,
+        ontology_context=ontology_context,
+        method_id=method_id,
+        constraint_aware=constraint_aware,
     )
-    return threshold, metrics, False
+    metrics = pairwise_metrics(
+        predictions, truth, universe=universe, precision_targets=config.precision_targets
+    )
+    return threshold, metrics, precision_feasible
 
 
 def _score_ontology_candidate(
@@ -319,6 +375,7 @@ def _run_method(
     test_labels = dataset.labels_for_split("test")
     validation_records = dataset.records_for_split("validation")
     test_records = dataset.records_for_split("test")
+    record_index = dataset.record_index
     constraints = constraints_from_labels(dataset.labels)
     constraints.disjoint_types.update(ontology_context.disjoint_types)
     candidate_method = config.baseline_method if level is not None else method_id
@@ -346,7 +403,7 @@ def _run_method(
         validation_candidates = tuple(
             _score_ontology_candidate(
                 candidate,
-                dataset.record_index,
+                record_index,
                 ontology_context,
                 level,
                 constraints=constraints,
@@ -388,7 +445,7 @@ def _run_method(
         test_candidates = tuple(
             _score_ontology_candidate(
                 candidate,
-                dataset.record_index,
+                record_index,
                 ontology_context,
                 level,
                 constraints=constraints,
