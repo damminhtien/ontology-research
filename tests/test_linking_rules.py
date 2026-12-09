@@ -1,12 +1,21 @@
 """Tests for conservative ontology-scoped candidate mining."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from foundry.events import SemanticEvent
-from foundry.linking_rules import RULES, candidate_fingerprint, event_records, mine_candidates
+from foundry.linking_rules import (
+    RULES,
+    candidate_fingerprint,
+    event_records,
+    mine_candidates,
+    reference_records,
+)
 from foundry.namespaces import CORE_LOCATED_AT
+from foundry.provenance import stable_source_record_key
+from foundry.reference import ReferenceEntity, ReferenceLabel
 
 
 def record(identifier, **fields):
@@ -77,6 +86,36 @@ def test_type_source_scheme_and_concept_boundaries():
     assert ("a", "c") not in pairs
     assert pairs[("d", "e")] == ["LR22"]
     assert ("f", "g") not in pairs
+
+
+def test_equipment_reference_kinds_enter_review_lane_without_auto_merge():
+    def entity(source_id: str) -> ReferenceEntity:
+        return ReferenceEntity(
+            source_record_key=stable_source_record_key(source_id, "model:scout"),
+            source_id=source_id,
+            source_version="test-v1",
+            license_id="NOASSERTION",
+            license_url=None,
+            retrieved_at="2026-12-09T00:00:00Z",
+            entity_kind="equipment_model",
+            names=(ReferenceLabel("en", "Scout"),),
+        )
+
+    snapshots = [
+        SimpleNamespace(
+            info=SimpleNamespace(id=f"snapshot-{source_id}"),
+            concepts=(),
+            entities=(entity(source_id),),
+        )
+        for source_id in ("urn:source:one", "urn:source:two")
+    ]
+
+    records = reference_records(snapshots)
+    result = mine_candidates(records)
+
+    assert {record["kind"] for record in records} == {"ProductModel"}
+    assert result["unique_candidate_pairs"] == 1
+    assert result["candidates"][0]["decision"] == "REVIEW"
 
 
 def test_block_limits_and_deterministic_cooccurrences():

@@ -405,6 +405,9 @@ def reference_records(snapshots) -> list[dict]:
         "vehicle_family": "VehicleFamily",
         "design_class": "DesignClass",
         "manufacturer": "Organization",
+        "equipment_model": "ProductModel",
+        "physical_asset": "PhysicalAsset",
+        "system": "Equipment",
     }
     for snapshot in snapshots:
         for item in (*snapshot.concepts, *snapshot.entities):
