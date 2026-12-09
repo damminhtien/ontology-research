@@ -11,6 +11,7 @@ from foundry.osm_dedup import (
     normalize_name,
     score_pair,
 )
+from tools import dedup_osm_entities
 
 
 def _feature(osm_type: str, osm_id: int, **tags: str) -> OSMFeature:
@@ -106,3 +107,16 @@ def test_auto_components_and_canonical_id_are_deterministic() -> None:
 
     assert components == ((left, right),)
     assert canonical_location_id(components[0]) == canonical_location_id((right, left))
+
+
+def test_authoritative_components_merge_without_pair_decisions() -> None:
+    left = _feature("N", 1, name="Example", wikidata="Q123")
+    right = _feature("W", 2, name="Example", wikidata="Q123")
+
+    components = dedup_osm_entities._merge_components(((left, right), (right, left)))
+    entity_rows, link_rows = dedup_osm_entities._component_rows(components, [], "sample")
+
+    assert components == ((left, right),)
+    assert len(entity_rows) == 1
+    assert entity_rows[0][3:5] == ("wikidata", "q123")
+    assert len(link_rows) == 2

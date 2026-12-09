@@ -14,6 +14,7 @@ import sys
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +260,35 @@ def _iter_candidate_rows(
                 yield _feature_from_row(row), _feature_from_row(row, 6)
 
 
+def _iter_identity_components(
+    connection: psycopg.Connection[Any],
+) -> Iterator[tuple[OSMFeature, ...]]:
+    """Stream authoritative Wikidata groups, including oversized blocks."""
+    query = f"""
+        SELECT feature_iri, osm_type, osm_id, tags, longitude, latitude, wikidata_key
+          FROM {_STAGING_TABLE}
+         WHERE wikidata_key <> ''
+         ORDER BY wikidata_key, feature_iri
+    """
+    with connection.cursor(name="osm_geo_dedup_identity") as cursor:
+        cursor.itersize = 1_000
+        cursor.execute(query)
+        current_key: str | None = None
+        members: list[OSMFeature] = []
+        while rows := cursor.fetchmany(1_000):
+            for row in rows:
+                feature = _feature_from_row(row)
+                identity_key = row[6]
+                if current_key is not None and identity_key != current_key:
+                    if len(members) > 1:
+                        yield tuple(members)
+                    members = []
+                current_key = identity_key
+                members.append(feature)
+        if len(members) > 1:
+            yield tuple(members)
+
+
 def _blocking_stats(connection: psycopg.Connection[Any], max_block_size: int) -> dict[str, int]:
     """Return feature and oversized-block counts for the current staging table."""
     feature_count = connection.execute(f"SELECT count(*) FROM {_STAGING_TABLE}").fetchone()[0]
@@ -308,6 +338,47 @@ def _blocking_stats(connection: psycopg.Connection[Any], max_block_size: int) ->
     }
 
 
+def _merge_components(
+    component_groups: Iterator[tuple[OSMFeature, ...]] | tuple[tuple[OSMFeature, ...], ...],
+) -> tuple[tuple[OSMFeature, ...], ...]:
+    """Merge overlapping auto-link and authoritative-identity components."""
+    parent: dict[str, str] = {}
+    features: dict[str, OSMFeature] = {}
+
+    def find(key: str) -> str:
+        root = key
+        while parent[root] != root:
+            root = parent[root]
+        while parent[key] != key:
+            next_key = parent[key]
+            parent[key] = root
+            key = next_key
+        return root
+
+    def union(left: str, right: str) -> None:
+        left_root = find(left)
+        right_root = find(right)
+        if left_root != right_root:
+            parent[right_root] = left_root
+
+    for members in component_groups:
+        if len(members) < 2:
+            continue
+        first_key = members[0].source_key
+        for feature in members:
+            features[feature.source_key] = feature
+            parent.setdefault(feature.source_key, feature.source_key)
+            union(first_key, feature.source_key)
+
+    grouped: dict[str, list[OSMFeature]] = {}
+    for feature in features.values():
+        grouped.setdefault(find(feature.source_key), []).append(feature)
+    return tuple(
+        tuple(sorted(members, key=lambda feature: feature.source_key))
+        for members in sorted(grouped.values(), key=lambda values: values[0].source_key)
+    )
+
+
 def _component_rows(
     components: tuple[tuple[OSMFeature, ...], ...],
     auto_decisions: list[tuple[OSMFeature, OSMFeature, PairDecision]],
@@ -341,7 +412,15 @@ def _component_rows(
         )
         member_iris = [feature.feature_iri for feature in members]
         for feature in members:
-            decision = best_decisions[feature.source_key]
+            decision = best_decisions.get(
+                feature.source_key,
+                PairDecision(
+                    score=1.0,
+                    method="authoritative_identifier",
+                    auto_link=True,
+                    signals={"wikidata": 1.0},
+                ),
+            )
             evidence = decision.evidence()
             evidence["component_size"] = len(members)
             evidence["component_features"] = member_iris
@@ -503,7 +582,9 @@ def run_dedup(
         if apply:
             _insert_candidate_rows(connection, candidate_batch)
 
-        components = cluster_auto_links(feature_map, auto_decisions)
+        auto_components = cluster_auto_links(feature_map, auto_decisions)
+        identity_components = tuple(_iter_identity_components(connection))
+        components = _merge_components(chain(auto_components, identity_components))
         entity_rows, link_rows = _component_rows(components, auto_decisions, dataset_id)
         if apply:
             _replace_projection(connection, dataset_id, entity_rows, link_rows)
