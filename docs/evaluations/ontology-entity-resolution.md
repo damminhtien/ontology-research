@@ -142,6 +142,9 @@ candidate throughput, pairwise precision/recall/F1/F0.5/AUPRC, fixed-precision
 recall, precision-coverage curves, review/conflict counts, B³ and pairwise
 cluster metrics, exact partition recovery, over/under-merge rates, largest
 contaminated cluster, cannot-link violations, and transitive false merges.
+The contract also includes Hits@1/5/10, mean reciprocal rank, open-world
+alignment precision/recall, unmatched-entity rejection, and interpolated
+p50/p95/p99 latency summaries for future graph-alignment and scalability runs.
 
 Semantic fusion metrics are available as a separate contract and report gold
 assertion correctness, relationship propagation errors, contradiction

@@ -10,6 +10,12 @@ DBP2.0, OpenSanctions, and WDC Block datasets are represented by versioned
 manifests but were not claimed as executed results because their archives,
 licenses, access requirements, or exact checksums were not all locally pinned.
 
+The reusable metric contract already exposes Hits@1/5/10, mean reciprocal rank,
+open-world alignment precision/recall, correct unmatched rejection, and
+interpolated p50/p95/p99 latency. These metrics are available for future
+OpenEA/DBP2.0 and scalability adapters but are not presented as executed
+external results in this report.
+
 On the 27-record fixture, O1 is the first ontology configuration that changes
 the operating point: test precision rises from 0.200 for O0 to 0.333 while
 recall remains 0.667, over-merge rate falls from 0.25 to 0.20, and the
