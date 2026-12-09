@@ -1,0 +1,214 @@
+# Global Platform and Equipment Knowledge Graph
+
+This module is the reusable reference-data lane for civilian and military
+platforms, equipment, and engineered systems. It is designed for entity
+resolution, OSINT, data fusion, and GeoAnalytics. It is not a flat catalogue
+of specifications and it does not promote a source label directly into a
+canonical entity.
+
+## Architecture
+
+Every source follows the same boundary:
+
+```text
+source adapter
+    -> immutable raw snapshot
+    -> typed normalized records
+    -> schema and source-quality validation
+    -> candidate crosswalk / entity-resolution review
+    -> canonical assertions and downstream projections
+```
+
+The adapter only parses a supplied payload. The CLI archives the exact bytes
+before publishing the normalized snapshot. This keeps a run replayable when a
+mapping rule changes, a source corrects a row, or an entity-resolution policy
+is reevaluated. A source record key is stable for the source-local record; a
+new source version keeps the old assertion available instead of overwriting
+it.
+
+Normalized snapshots use the existing reference lane:
+
+```text
+<reference-root>/raw/sources/<source-hash>/manifest.json
+<reference-root>/raw/sources/<source-hash>/<raw-snapshot>.<ext>
+<reference-root>/sources/<source-hash>/manifest.json
+<reference-root>/sources/<source-hash>/<snapshot>/concepts.parquet
+<reference-root>/sources/<source-hash>/<snapshot>/entities.parquet
+<reference-root>/sources/<source-hash>/<snapshot>/assertions.parquet
+```
+
+The raw and normalized manifests retain source version, license fields,
+retrieval time, source URL and SHA-256 content identity. Repeating the same
+payload with the same metadata is idempotent.
+
+## Entity model
+
+The core distinguishes catalogue levels from physical instances:
+
+| Level | Reference representation | Example |
+|---|---|---|
+| Product family | `ReferenceEntity` or canonical `equipment:ProductFamily` | Boeing 737 |
+| Product model | `ReferenceEntity(entity_kind="equipment_model")` or `vehicle_model` where the source is vehicle-specific | Boeing 737-800 |
+| Product variant | `equipment:ProductVariant` linked with `equipment:variantOf` | Boeing 737-800BCF |
+| Physical asset | `ReferenceEntity(entity_kind="physical_asset")` | A museum aircraft record |
+| Manufacturer | `ReferenceEntity(entity_kind="manufacturer")` | Boeing |
+| Classification | `ReferenceConcept` plus an assertion | Multirotor, FAA aircraft type |
+| Source record | Source-qualified row/response identity | One EDAN row or vPIC response row |
+| Assertion | `ReferenceAssertion` | “Model has camera”, with locator and license |
+
+The unmanned dimension is orthogonal to the air, ground, and maritime
+dimensions. The platform module therefore provides `UAV`, `UGV`, `USV`,
+`UnmannedSystem`, `GroundVehicle`, and `MaritimeVehicle` without duplicating a
+separate model hierarchy for every operating domain.
+
+Numeric source fields are represented as a `equipment:Specification` assertion
+bundle with a kind, decimal value, and unit. This preserves the difference
+between a reported value and a canonical normalized measurement. Boolean source
+fields and model year are typed assertions. Conflicting values from different
+source versions remain separate assertions and can be arbitrated downstream.
+
+## Implemented initial source set
+
+| Source | Adapter / command | Records retained | License policy |
+|---|---|---|---|
+| Wikidata | Existing aviation/maritime reference builders and lane | QID entities, labels, taxonomy, manufacturer relations, source assertions | CC0 metadata; retain revision/source provenance |
+| FAA Aircraft Reference | `tools/build_faa_reference.py` and `--source faa` | Bounded make/model/series entities and source code concepts | `NOASSERTION`; preserve FAA terms and do not assume redistribution |
+| OpenDroneList | `parse_opendronelist_csv`, `--source opendronelist` | Manufacturers, equipment models, class concepts, numeric specs, camera/toy flags | MIT as declared by the repository; pin the upstream commit |
+| NHTSA vPIC | `parse_nhtsa_vpic_json`, `--source nhtsa-vpic` | US make/model entities and model-year assertions | `NOASSERTION`; public API access does not imply bulk redistribution |
+| Smithsonian Open Access | `parse_smithsonian_search_json`, `--source smithsonian` | Eligible historical equipment records as physical-asset references | CC0/public-domain evidence required by default; retain per-item rights |
+
+The exact source registry entries are in
+[`config/source_registry.json`](../../config/source_registry.json). Source
+IDs in the normalized lane are source-scoped IRIs such as
+`urn:source:opendronelist`; they are not canonical IDs.
+
+The source contracts are deliberately conservative:
+
+- [Wikidata data formats](https://www.wikidata.org/wiki/Wikidata:Data_formats)
+  and [licensing policy](https://www.wikidata.org/wiki/Wikidata:Licensing)
+  define the structured API/data access and CC0 metadata policy.
+- The [FAA releasable aircraft download](https://www.faa.gov/licenses_certificates/aircraft_certification/aircraft_registry/releasable_aircraft_download/index.cfm)
+  publishes the make/model/series reference table and its refresh cadence.
+- The [NHTSA vPIC API](https://vpic.nhtsa.dot.gov/api/) is an API for the
+  bounded make/model lane; the resulting scope is primarily US registry data.
+- [Smithsonian Open Access](https://www.si.edu/openaccess/faq) permits CC0
+  use for eligible records/media, but item-level restrictions still govern
+  individual records and images.
+- [OpenDroneList](https://github.com/dronetag/opendronelist) is community data;
+  the adapter records the pinned Git commit and treats its fields as
+  source-reported reference data, not certification or safety evidence.
+
+## Commands
+
+All commands write outside the repository by default. Use a temporary root for
+tests or an explicit persistent reference root for an ingestion run.
+
+Replay a local OpenDroneList payload:
+
+```bash
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source opendronelist \
+  --path /path/to/list.csv \
+  --root /path/to/reference'
+```
+
+Fetch the pinned OpenDroneList CSV:
+
+```bash
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source opendronelist \
+  --root "$HOME/Data/ontology-research/data/reference"'
+```
+
+Fetch the vPIC makes endpoint, or replay a saved response:
+
+```bash
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source nhtsa-vpic --endpoint-kind makes'
+
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source nhtsa-vpic --endpoint-kind models --make-id 4482 \
+  --path /path/to/vpic-models.json'
+```
+
+Fetch Smithsonian EDAN search results with a credential supplied at runtime:
+
+```bash
+export SMITHSONIAN_API_KEY='...'
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source smithsonian --query aircraft --rows 100'
+```
+
+The Smithsonian raw manifest stores the public API base URL, not the query
+string or API key. Keys must never be placed in source files, manifests,
+fixtures, or shell-history-bearing documentation. For FAA, use the existing
+bounded importer:
+
+```bash
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source faa --path /path/to/ReleasableAircraft.zip --max-models 500'
+```
+
+## Validation and entity resolution
+
+The normalized records are checked at several boundaries:
+
+1. Payload size, encoding, JSON/CSV shape, required identifiers, bounded row
+   counts, numeric finiteness, boolean vocabulary, and source-local duplicate
+   conflicts are checked by the adapter.
+2. `ReferenceEntity` and `ReferenceAssertion` validate entity kinds, IRIs,
+   typed literal forms, source metadata, and timezone-aware retrieval times.
+3. `write_reference_snapshot` deduplicates by stable source-record key and
+   publishes concepts, entities, and assertions atomically through a manifest.
+4. The ontology and SHACL checks validate the equipment vocabulary and the
+   source-record/specification shapes.
+5. Cross-source links remain candidates until the existing identity policy has
+   accepted them. A matching manufacturer name or model label is not sufficient
+   evidence for a canonical merge.
+
+The initial source adapters intentionally do not write the event log or a
+canonical entity table. A future promotion job can consume the normalized
+snapshot, create candidate matches, attach evidence, and require review before
+emitting canonical assertions. This allows the same source payload to be
+replayed with improved matching rules without re-fetching or losing the prior
+assertions.
+
+## Scope and deferred sources
+
+The first five sources validate the architecture across a structured global
+graph, aircraft, UAV, ground vehicles, and historical equipment. They do not
+establish global completeness:
+
+- NHTSA vPIC is not a worldwide vehicle register.
+- FAA data is a US aircraft reference table, not a global aircraft taxonomy.
+- OpenDroneList is community-maintained and has uneven coverage.
+- Smithsonian rights are item-specific; CC0 metadata does not automatically
+  clear every image or derivative.
+- Wikidata is a broad starting graph, not a sole source of truth.
+
+The next source adapters should be added through the same contract: Europeana
+and additional Smithsonian datasets for historical enrichment, EMSA CISE and
+ICST-COM for maritime vocabulary reuse, SIPRI/UNROCA for research context, and
+DBpedia for enrichment and reconciliation. Commercial Janes/IISS material is
+kept as a benchmark or authorized-input integration until redistribution terms
+are explicit. Wikipedia dumps, reports, and documents should enter as
+`SourceRecord`/document evidence rather than being treated as authoritative
+model identity.
+
+## KPI status
+
+The user-proposed thresholds remain acceptance criteria, not measured results:
+
+| Metric | Target | Current status |
+|---|---:|---|
+| Canonical entities | ≥ 10,000 | Not measured by this adapter slice |
+| Taxonomy coverage | ≥ 95% | Requires a labelled scope and coverage denominator |
+| Assertion provenance | 100% | Enforced for generated normalized assertions |
+| Schema validation | ≥ 99% | Fixture and repository checks pass; production sample not measured |
+| ER precision / recall | ≥ 98% / ≥ 90% | Requires an independent labelled gold set |
+| Duplicate / orphan rate | < 1% / < 1% | Requires a promoted canonical graph |
+| License tracking | 100% | Source metadata is mandatory; item-level rights remain source-specific |
+| Idempotent ingestion | 100% | Covered by raw and normalized snapshot idempotency tests |
+
+No claim of global count, ER precision/recall, or production completeness is
+made until a labelled evaluation set and a real source refresh have been run.

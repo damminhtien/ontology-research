@@ -85,6 +85,10 @@ RDF canonicalization.
 .venv/bin/python tools/ingest_tracking_feed.py \
     --feed "$HOME/Data/ontology-research/data/crawl-runs/tracking-feed.jsonl"
 
+# Global platform/equipment reference payload (raw + normalized snapshots)
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+    --source opendronelist --path /path/to/list.csv'
+
 # Corrections: merge/split/backfill/import — xem guides/workflows.md
 ```
 
