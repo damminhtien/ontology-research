@@ -116,10 +116,17 @@ _WEIGHTS = {
 }
 
 
-def active_features(level: AblationLevel | str) -> tuple[str, ...]:
-    """Return semantic components active at one cumulative ablation level."""
+def active_features(
+    level: AblationLevel | str,
+    excluded_features: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """Return active semantic components after optional leave-one-out removal."""
     resolved = AblationLevel(level)
-    return _ACTIVE_BY_LEVEL[resolved]
+    excluded = set(excluded_features)
+    unknown = excluded - set(_WEIGHTS)
+    if unknown:
+        raise ValueError(f"unknown ontology features: {sorted(unknown)}")
+    return tuple(name for name in _ACTIVE_BY_LEVEL[resolved] if name not in excluded)
 
 
 def _normalised_tokens(value: Any) -> set[str]:
@@ -291,13 +298,17 @@ def compute_ontology_features(
     return features
 
 
-def weighted_score(features: Mapping[str, float], level: AblationLevel | str) -> float:
+def weighted_score(
+    features: Mapping[str, float],
+    level: AblationLevel | str,
+    excluded_features: Iterable[str] = (),
+) -> float:
     """Combine active components and renormalize, keeping O0 comparable."""
     active = {
         "lexical_similarity",
         "attribute_similarity",
         "embedding_similarity",
-        *active_features(level),
+        *active_features(level, excluded_features),
     }
     weights = {name: _WEIGHTS[name] for name in active}
     denominator = sum(weights.values())

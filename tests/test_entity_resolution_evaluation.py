@@ -19,7 +19,9 @@ from foundry.evaluation.entity_resolution.metrics import (
     pairwise_metrics,
 )
 from foundry.evaluation.entity_resolution.ontology_features import (
+    AblationLevel,
     OntologyContext,
+    active_features,
     compute_ontology_features,
 )
 from foundry.evaluation.entity_resolution.protocols import (
@@ -31,6 +33,11 @@ from foundry.evaluation.entity_resolution.protocols import (
     MatchLabel,
     PairLabel,
     Prediction,
+)
+from foundry.evaluation.entity_resolution.robustness import (
+    ROBUSTNESS_SPECS,
+    perturb_context,
+    perturb_dataset,
 )
 from foundry.evaluation.entity_resolution.runner import EvaluationConfig, run_experiment
 from foundry.evaluation.entity_resolution.validation import LeakageError, validate_no_leakage
@@ -229,3 +236,34 @@ def test_runner_is_deterministic_for_decisions_and_metrics() -> None:
         assert first_run["threshold"] == second_run["threshold"]
         assert first_run["test"]["pairwise"] == second_run["test"]["pairwise"]
         assert first_run["test"]["clustering"] == second_run["test"]["clustering"]
+
+
+def test_leave_one_out_reports_each_complete_configuration_component() -> None:
+    """The complete O7 configuration exposes an explicit leave-one-out track."""
+    dataset = load_jsonl_dataset(FIXTURE_MANIFEST)
+    report = run_experiment(
+        dataset,
+        config=EvaluationConfig(include_leave_one_out=True, bootstrap_resamples=10),
+        seeds=(42,),
+    )
+    expected = {f"O7-LOO-{feature}" for feature in active_features(AblationLevel.O7)}
+    observed = {method for method in report["results"] if method.startswith("O7-LOO-")}
+    assert observed == expected
+    for method in sorted(observed):
+        assert report["results"][method]["runs"][0]["excluded_ontology_features"] == [
+            method.removeprefix("O7-LOO-")
+        ]
+
+
+def test_robustness_perturbations_preserve_independent_gold() -> None:
+    """Robustness scenarios alter features or mappings, never benchmark truth."""
+    dataset = load_jsonl_dataset(FIXTURE_MANIFEST)
+    context = OntologyContext(record_index=dataset.record_index)
+    for spec in ROBUSTNESS_SPECS:
+        perturbed = perturb_dataset(dataset, spec.scenario_id, seed=42)
+        assert perturbed.labels == dataset.labels
+        assert perturbed.gold_clusters == dataset.gold_clusters
+        assert validate_no_leakage(perturbed).forbidden_fields == ()
+        assert perturb_context(context, spec.scenario_id, perturbed).record_index == (
+            perturbed.record_index
+        )

@@ -28,6 +28,7 @@ from foundry.evaluation.entity_resolution.runner import (  # noqa: E402
     DEFAULT_MANIFEST_DIRECTORY,
     EvaluationConfig,
     run_named_experiment,
+    run_named_robustness_experiments,
 )
 
 
@@ -89,6 +90,16 @@ def _main() -> int:
     parser.add_argument("--precision-target", type=float, default=0.95)
     parser.add_argument("--bootstrap-resamples", type=int, default=2_000)
     parser.add_argument("--baseline-method", choices=("B2", "B5"), default="B2")
+    parser.add_argument(
+        "--leave-one-out",
+        action="store_true",
+        help="run O7 leave-one-component-out ablations in addition to O0-O7",
+    )
+    parser.add_argument(
+        "--robustness",
+        action="store_true",
+        help="run deterministic feature and ontology perturbation scenarios",
+    )
     parser.add_argument("--list-datasets", action="store_true")
     args = parser.parse_args()
     if args.list_datasets:
@@ -103,6 +114,7 @@ def _main() -> int:
         ontology_levels=tuple(AblationLevel),
         precision_target=args.precision_target,
         bootstrap_resamples=args.bootstrap_resamples,
+        include_leave_one_out=args.leave_one_out,
     )
     try:
         report = run_named_experiment(
@@ -112,6 +124,14 @@ def _main() -> int:
             config=config,
             seeds=args.seeds,
         )
+        if args.robustness:
+            report["robustness"] = run_named_robustness_experiments(
+                args.dataset,
+                manifest_directory=args.manifest_directory,
+                febrl4_directory=args.febrl4_directory,
+                config=config,
+                seeds=args.seeds,
+            )
     except (DatasetUnavailable, ValueError) as exc:
         parser.error(str(exc))
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -71,6 +71,7 @@ class EvaluationConfig:
     max_candidate_pairs: int = 100_000
     max_exact_universe_pairs: int = 1_000_000
     bootstrap_resamples: int = 2_000
+    include_leave_one_out: bool = False
 
     def __post_init__(self) -> None:
         """Validate precision-first operating constraints."""
@@ -341,6 +342,7 @@ def _score_ontology_candidate(
     level: AblationLevel,
     *,
     constraints: ConstraintSet,
+    excluded_features: Sequence[str] = (),
 ) -> Candidate:
     """Add ontology features to a candidate without changing its record inputs."""
     left = records[candidate.pair[0]]
@@ -348,8 +350,8 @@ def _score_ontology_candidate(
     features = compute_ontology_features(left, right, context, base_features=candidate.features)
     if candidate.pair in constraints.cannot_links:
         features["constraint_compatibility"] = 0.0
-    score = weighted_score(features, level)
-    evidence = (*candidate.evidence, *active_features(level))
+    score = weighted_score(features, level, excluded_features)
+    evidence = (*candidate.evidence, *active_features(level, excluded_features))
     return Candidate(
         candidate.left_record_id,
         candidate.right_record_id,
@@ -368,6 +370,7 @@ def _run_method(
     config: EvaluationConfig,
     ontology_context: OntologyContext,
     level: AblationLevel | None = None,
+    excluded_features: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Run one method over frozen validation/test splits."""
     del seed  # deterministic methods still record the fixed seed in the caller.
@@ -407,11 +410,14 @@ def _run_method(
                 ontology_context,
                 level,
                 constraints=constraints,
+                excluded_features=excluded_features,
             )
             for candidate in validation_candidates
         )
     validation_elapsed = time.perf_counter() - validation_start
-    method_name = level.value if level is not None else method_id
+    method_name = method_id if level is None else level.value
+    if excluded_features:
+        method_name = f"{method_name}-LOO-{'-'.join(excluded_features)}"
     threshold, validation_pairwise, precision_feasible = _tune_threshold(
         validation_candidates,
         validation_labels,
@@ -449,6 +455,7 @@ def _run_method(
                 ontology_context,
                 level,
                 constraints=constraints,
+                excluded_features=excluded_features,
             )
             for candidate in test_candidates
         )
@@ -491,7 +498,10 @@ def _run_method(
         "method": method_name,
         "baseline_method": candidate_method,
         "ontology_level": level.value if level is not None else None,
-        "active_ontology_features": list(active_features(level)) if level is not None else [],
+        "excluded_ontology_features": list(excluded_features),
+        "active_ontology_features": (
+            list(active_features(level, excluded_features)) if level is not None else []
+        ),
         "threshold": threshold,
         "precision_constraint_satisfied_on_validation": precision_feasible,
         "validation": {
@@ -584,8 +594,12 @@ def run_experiment(
         level.value for level in resolved_config.ontology_levels if level != AblationLevel.O0
     )
     results: dict[str, Any] = {}
-    for method in methods:
-        level = AblationLevel(method) if method.startswith("O") else None
+
+    def run_configuration(
+        method: str,
+        level: AblationLevel | None,
+        excluded_features: Sequence[str] = (),
+    ) -> None:
         method_seed_results = [
             _run_method(
                 dataset,
@@ -594,6 +608,7 @@ def run_experiment(
                 config=resolved_config,
                 ontology_context=context,
                 level=level,
+                excluded_features=excluded_features,
             )
             for seed in seeds
         ]
@@ -602,6 +617,19 @@ def run_experiment(
             "runs": method_seed_results,
             "aggregate": _aggregate_seed_results(method_seed_results, resolved_config),
         }
+
+    for method in methods:
+        run_configuration(method, AblationLevel(method) if method.startswith("O") else None)
+    if (
+        resolved_config.include_leave_one_out
+        and AblationLevel.O7 in resolved_config.ontology_levels
+    ):
+        for excluded in active_features(AblationLevel.O7):
+            run_configuration(
+                f"O7-LOO-{excluded}",
+                AblationLevel.O7,
+                (excluded,),
+            )
     return {
         "report_version": 1,
         "metadata": {
@@ -614,6 +642,11 @@ def run_experiment(
             "precision_first": True,
             "precision_target_for_threshold_tuning": resolved_config.precision_target,
             "precision_targets_reported": list(resolved_config.precision_targets),
+            "baseline_method": resolved_config.baseline_method,
+            "max_candidate_pairs": resolved_config.max_candidate_pairs,
+            "max_exact_universe_pairs": resolved_config.max_exact_universe_pairs,
+            "bootstrap_resamples": resolved_config.bootstrap_resamples,
+            "include_leave_one_out": resolved_config.include_leave_one_out,
             "threshold_tuning": "validation only; maximize recall subject to target precision",
             "seeds": list(seeds),
             "ontology_levels": [level.value for level in resolved_config.ontology_levels],
@@ -653,6 +686,31 @@ def run_named_experiment(
         febrl4_directory=febrl4_directory,
     )
     return run_experiment(dataset, config=config, seeds=seeds)
+
+
+def run_named_robustness_experiments(
+    name: str,
+    *,
+    manifest_directory: Path = DEFAULT_MANIFEST_DIRECTORY,
+    febrl4_directory: Path = DEFAULT_FEBRL4_DIRECTORY,
+    config: EvaluationConfig | None = None,
+    seeds: Sequence[int] = DEFAULT_SEEDS,
+) -> dict[str, Any]:
+    """Load one benchmark and run the controlled robustness scenarios."""
+    from foundry.evaluation.entity_resolution.robustness import run_robustness_experiments
+
+    dataset = load_named_dataset(
+        name,
+        manifest_directory=manifest_directory,
+        febrl4_directory=febrl4_directory,
+    )
+    context = default_ontology_context(dataset)
+    return run_robustness_experiments(
+        dataset,
+        config=config or EvaluationConfig(),
+        seeds=seeds,
+        ontology_context=context,
+    )
 
 
 def write_json_report(report: Mapping[str, Any], output_path: Path) -> None:
