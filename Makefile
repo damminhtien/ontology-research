@@ -31,6 +31,10 @@ validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/vehicle_reference_shapes.ttl \
 		--data benchmarks/datasets/vehicle_reference/reference.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/equipment_shapes.ttl \
+		--data benchmarks/datasets/sample_data.ttl \
+		--data benchmarks/datasets/domain_tracking.ttl
 
 dag:
 	$(PY) tools/check_dependency_dag.py
