@@ -18,6 +18,10 @@ The default command runs five fixed seeds (`42,43,44,45,46`), writes a JSON
 report, a flat CSV table, and two dependency-free SVG plots under
 `build/entity-resolution/<dataset>/`. Use `--list-datasets` to inspect the
 manifest inventory and optional adapter availability without downloading data.
+Add `--leave-one-out` for the seven O7 leave-one-component-out runs and
+`--robustness` for the nine deterministic perturbation scenarios. The committed
+fixture execution is summarized in
+[`ontology-entity-resolution-report.md`](ontology-entity-resolution-report.md).
 
 ## Existing implementation audited
 
@@ -97,6 +101,11 @@ disjointness and independently evidenced cannot-links are hard constraints.
 The API accepts a fixed candidate set so matching-only comparisons can be
 performed separately from end-to-end candidate-generation comparisons.
 
+Leave-one-out removes one O7 scoring component at a time while retaining common
+hard integrity safeguards. Robustness scenarios perturb only feature inputs or
+ontology mappings and preserve independent labels, clusters, and split
+assignments.
+
 ## Dataset manifests
 
 Every requested benchmark has a versioned manifest under
@@ -144,6 +153,11 @@ locked before test. Five fixed seeds are run where the method is stochastic or
 seed-parameterized. The report stores mean, standard deviation, and a
 deterministic bootstrap 95% interval. Small fixtures are still reported with
 their sample size; their intervals are not publication-scale evidence.
+
+The robustness suite covers missing attributes, typographical errors,
+multilingual aliases, ambiguous names, identifier corruption, conflicting
+source records, incomplete ontology coverage, incorrect mappings, and increasing
+candidate density.
 
 ## Reproduction and provenance
 
