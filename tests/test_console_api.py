@@ -328,6 +328,24 @@ class TestMonitorEndpoints:
         assert data["conforms"] is True
         assert data["violation_count"] == 0
 
+    def test_validation_reports_canonical_and_production_scopes(self, client, monkeypatch):
+        from foundry.console.api import monitor
+
+        monkeypatch.setattr(
+            monitor,
+            "load_canonical_validation_status",
+            lambda _log, _report: {"status": "passed", "last_sequence": 7},
+        )
+
+        data = client.get("/api/monitor/validation").json()
+
+        assert data["canonical_projection_conformance"] == {
+            "status": "passed",
+            "report": {"status": "passed", "last_sequence": 7},
+        }
+        assert data["production_conformance"]["status"] == "incomplete"
+        assert "OSM" in data["production_conformance"]["reason"]
+
     def test_cq_all_pass(self, client):
         data = client.get("/api/monitor/cq").json()
         assert data["total"] == 51  # 41 legacy plus 10 Vehicle Reference CQs
