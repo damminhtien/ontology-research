@@ -82,7 +82,7 @@ source versions remain separate assertions and can be arbitrated downstream.
 | DBpedia | `parse_dbpedia_sparql_json`, `--source dbpedia` | Source resources, multilingual labels, abstracts and `owl:sameAs` evidence | Preserve DBpedia/Wikimedia attribution and share-alike obligations; enrichment only |
 
 The exact source registry entries are in
-[`config/source_registry.json`](../../config/source_registry.json). Source
+[`config/source_registry.json`](https://github.com/damminhtien/ontology-research/blob/main/config/source_registry.json). Source
 IDs in the normalized lane are source-scoped IRIs such as
 `urn:source:opendronelist`; they are not canonical IDs.
 

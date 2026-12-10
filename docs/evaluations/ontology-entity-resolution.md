@@ -267,15 +267,18 @@ Example runs:
 .venv/bin/python tools/evaluate_entity_resolution.py \
   --dataset openea_d_w_15k_v2 \
   --data-directory /private/tmp/ontology-research-openea-v2/OpenEA_dataset_v2.0/D_W_15K_V2 \
-  --bootstrap-resamples 200 \
-  --output /private/tmp/openea-d-w-15k-v2-official.json \
-  --csv-output /private/tmp/openea-d-w-15k-v2-official.csv \
-  --alignment-svg /private/tmp/openea-d-w-15k-v2-official.svg
+  --alignment-max-posting-size 1000 \
+  --alignment-max-candidates 1000 \
+  --alignment-top-k 10 \
+  --bootstrap-resamples 2000 \
+  --output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.json \
+  --csv-output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.csv \
+  --alignment-svg docs/evaluations/figures/openea-d-w-15k-v2-alignment.svg
 ```
 
 The first executed hard-dataset results are recorded in
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
 The OpenEA run uses the verified external archive, all five official folds,
-the default bounded candidate-generation caps, and 200 bootstrap resamples;
-its raw archive and generated report remain outside Git unless a separate
-artifact publication decision is made.
+bounded candidate-generation caps, and 2,000 bootstrap resamples. Its raw
+archive remains outside Git; the generated JSON, CSV, and SVG artifacts are
+versioned in the repository.

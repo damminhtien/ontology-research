@@ -45,16 +45,16 @@ available inputs, not a general rejection of ontology-aware ER.
 ## Provenance and execution boundary
 
 The committed fixture report is
-[`vehicle-reference-er-v1.json`](../../benchmarks/entity_resolution/reports/vehicle-reference-er-v1.json).
+[`vehicle-reference-er-v1.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/vehicle-reference-er-v1.json).
 The flat table and plots are
-[`vehicle-reference-er-v1.csv`](../../benchmarks/entity_resolution/reports/vehicle-reference-er-v1.csv),
+[`vehicle-reference-er-v1.csv`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/vehicle-reference-er-v1.csv),
 [`pareto.svg`](figures/vehicle-reference-er-v1-pareto.svg), and
 [`precision-recall.svg`](figures/vehicle-reference-er-v1-precision-recall.svg).
 
 The hard-dataset machine-readable reports are
-[`wdc-products-80cc-100un-v1.json`](../../benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.json)
+[`wdc-products-80cc-100un-v1.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.json)
 and
-[`geographic-settlements-v1.json`](../../benchmarks/entity_resolution/reports/geographic-settlements-v1.json).
+[`geographic-settlements-v1.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/geographic-settlements-v1.json).
 Their complete interpretation, source checksums, limitations, and result
 tables are in
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
@@ -85,7 +85,7 @@ committed evaluator revision is `927edf4d962c07890a18488f8758ca27b48f5f6b`;
 its environment is Splink 5.0.0, DuckDB 2.0.0, psutil 7.2.2, Python 3.13,
 macOS arm64, 12 logical CPUs, and 64 GiB reported physical memory.
 The committed copy is
-[`febrl4-splink-v1.json`](../../benchmarks/entity_resolution/reports/febrl4-splink-v1.json).
+[`febrl4-splink-v1.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/febrl4-splink-v1.json).
 
 ## Dataset characteristics and limitations
 
@@ -100,7 +100,7 @@ the scorer.
 FEBRL4 is locally available through the pinned Splink dataset revision
 `75876d806d9eff72072d21878150ee50a96d5f41`. The two files were verified with
 SHA-256 values recorded in
-[`febrl4.json`](../../benchmarks/entity_resolution/manifests/febrl4.json).
+[`febrl4.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/manifests/febrl4.json).
 The existing Splink protocol uses entity-disjoint 60/20/20 splits and keeps
 trusted identifiers out of the controlled name-only comparison.
 
@@ -282,16 +282,19 @@ five official `721_5fold` train/validation/test partitions. Alignment links
 are kept outside graph features, and the report records the source archive,
 observed file checksums, code commit, ontology fingerprint, and environment.
 
-The reproducible default run used `--alignment-max-posting-size 1000`,
-`--alignment-max-candidates 2000`, `--alignment-top-k 10`, and 200 bootstrap
-resamples. It completed in 235.73 seconds on the recorded macOS arm64 host
-and produced these five-fold means:
+The reproducible run used `--alignment-max-posting-size 1000`,
+`--alignment-max-candidates 1000`, `--alignment-top-k 10`, and 2,000 bootstrap
+resamples. The runner measured 175.895 seconds wall time and 272.95 MiB peak
+RSS on the recorded macOS arm64 host. The report was generated at commit
+`e22dc361a5cc919525a21798ddc13908fd56cc27` with ontology fingerprint
+`fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda` and
+produced these five-fold means:
 
 | Method | Hits@1 | MRR | Candidate recall | Status |
 | --- | ---: | ---: | ---: | --- |
-| B2 | 0.129 | 0.164 | 0.459 | executed |
-| B5 | 0.132 | 0.164 | 0.459 | executed |
-| O0 | 0.132 | 0.164 | 0.459 | executed; equivalent to B5 control |
+| B2 | 0.130 | 0.165 | 0.431 | executed |
+| B5 | 0.133 | 0.166 | 0.431 | executed |
+| O0 | 0.133 | 0.166 | 0.431 | executed; equivalent to B5 control |
 | O1--O7 | — | — | — | not identifiable; no validated cross-vocabulary mapping |
 
 This is a graph-alignment measurement, not an open-world ER result. OpenEA
@@ -299,8 +302,10 @@ does not provide unmatched gold outcomes for this release, so unmatched
 rejection, open-world precision/recall, and an ontology improvement claim are
 not reported. The O1--O7 rows are intentionally not executed: copying B5
 metrics into semantic ablation rows would overstate what the data identifies.
-The external archive and generated JSON/CSV/SVG artifacts remain outside Git;
-the exact command is recorded in the evaluation guide.
+The machine-readable JSON/CSV and SVG are versioned at
+`benchmarks/entity_resolution/reports/openea-d-w-15k-v2.*` and
+`docs/evaluations/figures/openea-d-w-15k-v2-alignment.svg`; the raw archive
+remains outside Git.
 
 ## Quality versus computational cost
 
@@ -314,9 +319,12 @@ the new runner is explicitly unavailable rather than fabricated. The isolated
 Splink evaluator provides runtime and peak RSS for the P0 baseline.
 
 The hard-dataset runs took 78.51 seconds for WDC Products and 78.28 seconds
-for Geographic Settlements on the recorded macOS arm64 host. Because O0 and O7
-were identical, these runs provide no quality gain against which to justify
-ontology overhead. WDC's official pair universe is not a blocking experiment;
+for Geographic Settlements on the recorded macOS arm64 host. The OpenEA
+alignment runner measured 175.895 seconds and 272.95 MiB peak RSS, with
+mean candidate generation recall 0.431 and a 1,000-candidate source cap.
+Because O0 is only the B5 control and O1--O7 are not identifiable on this
+release, there is no measured ontology quality gain against which to justify
+semantic overhead. WDC's official pair universe is not a blocking experiment;
 GeoSet's cross-source blocking achieved candidate recall 0.988 with a 0.986
 reduction ratio.
 
@@ -366,6 +374,19 @@ UV_CACHE_DIR=/private/tmp/ontology-research-uv-cache make splink-eval
   --csv-output benchmarks/entity_resolution/reports/vehicle-reference-er-v1.csv \
   --pareto-svg docs/evaluations/figures/vehicle-reference-er-v1-pareto.svg \
   --pr-svg docs/evaluations/figures/vehicle-reference-er-v1-precision-recall.svg
+
+# OpenEA D-W-15K-V2: five official folds
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset openea_d_w_15k_v2 \
+  --data-directory /private/tmp/ontology-research-openea-v2/OpenEA_dataset_v2.0/D_W_15K_V2 \
+  --alignment-max-posting-size 1000 \
+  --alignment-max-candidates 1000 \
+  --alignment-top-k 10 \
+  --bootstrap-resamples 2000 \
+  --output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.json \
+  --csv-output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.csv \
+  --alignment-svg docs/evaluations/figures/openea-d-w-15k-v2-alignment.svg
+```
 ```
 
 The hard-dataset download, checksum, and execution commands are in

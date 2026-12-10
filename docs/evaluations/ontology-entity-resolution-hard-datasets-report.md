@@ -48,10 +48,10 @@ No experimental mechanism was integrated into the production identity service.
 
 Machine-readable reports:
 
-* [`wdc-products-80cc-100un-v1.json`](../../benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.json)
-* [`wdc-products-80cc-100un-v1.csv`](../../benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.csv)
-* [`geographic-settlements-v1.json`](../../benchmarks/entity_resolution/reports/geographic-settlements-v1.json)
-* [`geographic-settlements-v1.csv`](../../benchmarks/entity_resolution/reports/geographic-settlements-v1.csv)
+* [`wdc-products-80cc-100un-v1.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.json)
+* [`wdc-products-80cc-100un-v1.csv`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.csv)
+* [`geographic-settlements-v1.json`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/geographic-settlements-v1.json)
+* [`geographic-settlements-v1.csv`](https://github.com/damminhtien/ontology-research/blob/main/benchmarks/entity_resolution/reports/geographic-settlements-v1.csv)
 
 The committed JSON files use the framework's compact serialization: scalar
 metrics, per-seed summaries, decision counts, and at most 101 deterministic
