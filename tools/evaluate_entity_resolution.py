@@ -38,6 +38,11 @@ from foundry.evaluation.entity_resolution.runner import (  # noqa: E402
     run_named_experiment,
     run_named_robustness_experiments,
 )
+from foundry.evaluation.entity_resolution.wdc_block import (  # noqa: E402
+    run_wdc_block_experiment,
+    write_wdc_block_csv,
+    write_wdc_block_svg,
+)
 
 
 def _parse_seeds(value: str) -> tuple[int, ...]:
@@ -101,9 +106,12 @@ def _main() -> int:
     parser.add_argument("--pareto-svg", type=Path, default=None)
     parser.add_argument("--pr-svg", type=Path, default=None)
     parser.add_argument("--alignment-svg", type=Path, default=None)
+    parser.add_argument("--wdc-block-svg", type=Path, default=None)
     parser.add_argument("--alignment-top-k", type=int, default=10)
     parser.add_argument("--alignment-max-posting-size", type=int, default=1_000)
     parser.add_argument("--alignment-max-candidates", type=int, default=1_000)
+    parser.add_argument("--wdc-block-max-posting-size", type=int, default=200)
+    parser.add_argument("--wdc-block-k", type=int, default=50)
     parser.add_argument("--seeds", type=_parse_seeds, default=(42, 43, 44, 45, 46))
     parser.add_argument("--precision-target", type=float, default=0.95)
     parser.add_argument("--bootstrap-resamples", type=int, default=2_000)
@@ -134,6 +142,7 @@ def _main() -> int:
     try:
         loader = read_manifest(manifest_path).raw.get("loader")
         is_alignment_dataset = isinstance(loader, dict) and loader.get("kind") == "openea_alignment"
+        is_wdc_block_dataset = isinstance(loader, dict) and loader.get("kind") == "wdc_block"
     except DatasetUnavailable as exc:
         parser.error(str(exc))
     if is_alignment_dataset:
@@ -169,6 +178,40 @@ def _main() -> int:
                 f"{method}: hits@1={aggregate['hits_at_1']['mean']!s} "
                 f"mrr={aggregate['mean_reciprocal_rank']['mean']!s} "
                 f"candidate_recall={aggregate['candidate_recall']['mean']!s}"
+            )
+        return 0
+    if is_wdc_block_dataset:
+        try:
+            dataset = load_named_dataset(
+                args.dataset,
+                manifest_directory=args.manifest_directory,
+                data_directory=args.data_directory,
+            )
+            if not hasattr(dataset, "labels_for_split"):
+                raise ValueError(f"{args.dataset} did not load as an ER dataset")
+            report = run_wdc_block_experiment(
+                dataset,
+                max_posting_size=args.wdc_block_max_posting_size,
+                max_candidates_per_source=args.wdc_block_k,
+                bootstrap_resamples=args.bootstrap_resamples,
+            )
+        except (DatasetUnavailable, ValueError) as exc:
+            parser.error(str(exc))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_wdc_block_csv(report, csv_output)
+        wdc_block_svg = args.wdc_block_svg or default_root / "blocking.svg"
+        write_wdc_block_svg(report, wdc_block_svg)
+        print(f"wrote {output}")
+        for method, payload in sorted(report["results"].items()):
+            metrics = payload.get("candidate_generation")
+            if not metrics:
+                print(f"{method}: status={payload['status']}")
+                continue
+            print(
+                f"{method}: candidate_recall={metrics['candidate_recall']!s} "
+                f"reduction_ratio={metrics['reduction_ratio']!s} "
+                f"candidate_pairs={metrics['candidate_pairs']!s}"
             )
         return 0
     pareto_svg = args.pareto_svg or default_root / "pareto.svg"

@@ -25,6 +25,7 @@ from foundry.evaluation.entity_resolution.protocols import (
     EvaluationDataset,
     LabelSource,
     MatchLabel,
+    PairKey,
     PairLabel,
     canonical_pair,
 )
@@ -476,6 +477,150 @@ def load_wdc_products_dataset(
     )
 
 
+def _wdc_block_record(row: Mapping[str, Any], side: str) -> tuple[EntityRecord, str]:
+    """Convert one WDC Block table row without exposing its cluster as a feature."""
+    raw_id = str(row.get("id", "")).strip()
+    raw_cluster = str(row.get("cluster_id", "")).strip()
+    if not raw_id or not raw_cluster:
+        raise DatasetUnavailable(f"WDC Block row is missing id or cluster_id for table {side}")
+    record_id = f"wdc-block-{side}-{raw_id}"
+    attributes = {
+        "name": row.get("title") or "",
+        "description": row.get("description") or "",
+        "brand": row.get("brand") or "",
+        "price": row.get("price") or "",
+        "priceCurrency": row.get("pricecurrency") or "",
+        "page_url": row.get("page_url") or "",
+    }
+    return (
+        EntityRecord(
+            record_id=record_id,
+            source_id=f"wdc-block-{side}",
+            entity_type="Product",
+            attributes=attributes,
+            evidence_quality=0.5,
+        ),
+        f"wdc-block-{side}-cluster-{raw_cluster}",
+    )
+
+
+def load_wdc_block_dataset(
+    manifest_path: Path,
+    data_directory: Path,
+) -> EvaluationDataset:
+    """Load one official WDC Block configuration and its split labels."""
+    manifest = read_manifest(manifest_path)
+    loader = manifest.raw.get("loader")
+    if not isinstance(loader, dict) or loader.get("kind") != "wdc_block":
+        raise DatasetUnavailable(f"manifest {manifest_path} does not define a WDC Block loader")
+    observed_files = verify_data_files(manifest, data_directory)
+    tables = loader.get("tables")
+    split_files = loader.get("split_files")
+    if not isinstance(tables, dict) or set(tables) != {"a", "b"}:
+        raise DatasetUnavailable("WDC Block loader.tables must define table a and b")
+    if not isinstance(split_files, dict) or set(split_files) != {"train", "validation", "test"}:
+        raise DatasetUnavailable(
+            "WDC Block loader.split_files must define train, validation, and test"
+        )
+
+    records: dict[str, EntityRecord] = {}
+    clusters: dict[str, str] = {}
+    for side in ("a", "b"):
+        path = _resolve_data_file(data_directory, str(tables[side]))
+        with path.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            required = {"id", "brand", "title", "description", "price", "cluster_id"}
+            if not required <= set(reader.fieldnames or ()):
+                raise DatasetUnavailable(f"WDC Block table {path} is missing required columns")
+            for row in reader:
+                record, cluster = _wdc_block_record(row, side)
+                if record.record_id in records:
+                    raise DatasetUnavailable(f"duplicate WDC Block record: {record.record_id}")
+                records[record.record_id] = record
+                clusters[record.record_id] = cluster
+
+    labels: list[PairLabel] = []
+    label_rows: dict[PairKey, list[tuple[str, int, str]]] = {}
+    pair_universe: dict[str, set[PairKey]] = {split: set() for split in split_files}
+    split_statistics: dict[str, dict[str, int]] = {}
+    for split, filename in split_files.items():
+        path = _resolve_data_file(data_directory, str(filename))
+        row_count = 0
+        positive_count = 0
+        negative_count = 0
+        with path.open(encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            required = {"ltable_id", "rtable_id", "label", "pair_id"}
+            if not required <= set(reader.fieldnames or ()):
+                raise DatasetUnavailable(f"WDC Block split {path} is missing required columns")
+            for row in reader:
+                left_id = f"wdc-block-a-{str(row['ltable_id']).strip()}"
+                right_id = f"wdc-block-b-{str(row['rtable_id']).strip()}"
+                if left_id not in records or right_id not in records:
+                    raise DatasetUnavailable(f"WDC Block split references unknown records: {row}")
+                try:
+                    label_value = int(str(row["label"]).strip())
+                except ValueError as exc:
+                    raise DatasetUnavailable(f"invalid WDC Block label in {path}: {row}") from exc
+                if label_value not in (0, 1):
+                    raise DatasetUnavailable(f"WDC Block labels must be 0 or 1: {row}")
+                pair = canonical_pair(left_id, right_id)
+                pair_universe[split].add(pair)
+                label_rows.setdefault(pair, []).append((split, label_value, str(row["pair_id"])))
+                row_count += 1
+                if label_value:
+                    positive_count += 1
+                else:
+                    negative_count += 1
+        split_statistics[split] = {
+            "labels": row_count,
+            "positive": positive_count,
+            "negative": negative_count,
+        }
+    split_priority = {"test": 0, "validation": 1, "train": 2}
+    for pair, rows in sorted(label_rows.items()):
+        if len({label_value for _, label_value, _ in rows}) != 1:
+            raise DatasetUnavailable(f"WDC Block duplicate labels disagree for pair {pair}")
+        split, label_value, pair_id = min(rows, key=lambda row: split_priority[row[0]])
+        labels.append(
+            PairLabel(
+                left_record_id=pair[0],
+                right_record_id=pair[1],
+                label=MatchLabel.MATCH if label_value == 1 else MatchLabel.NON_MATCH,
+                source=LabelSource.SILVER,
+                split=split,
+                evidence_ref=f"wdc-block:{pair_id}",
+                rationale=(
+                    "official WDC Block split label; duplicate pairs are assigned to the "
+                    "highest-priority evaluation split without using cluster IDs as features"
+                ),
+            )
+        )
+    observed_manifest = {
+        **manifest.to_dict(),
+        "observed_files": observed_files,
+        "observed_statistics": {
+            "table_a_records": sum(record.source_id.endswith("-a") for record in records.values()),
+            "table_b_records": sum(record.source_id.endswith("-b") for record in records.values()),
+            "clusters": len(set(clusters.values())),
+            "splits": split_statistics,
+            "unique_labeled_pairs": len(labels),
+            "overlapping_labeled_pairs": sum(len(rows) > 1 for rows in label_rows.values()),
+        },
+    }
+    all_record_ids = frozenset(records)
+    return EvaluationDataset(
+        name=manifest.name,
+        version=manifest.version,
+        records=tuple(records[record_id] for record_id in sorted(records)),
+        labels=tuple(labels),
+        gold_clusters=clusters,
+        manifest=observed_manifest,
+        pair_universe=pair_universe,
+        split_record_ids=dict.fromkeys(split_files, all_record_ids),
+    )
+
+
 _GEOGRAPHIC_SOURCE_NAMES = {
     "http://dbpedia.org/": "dbpedia",
     "http://rdf.freebase.com/": "freebase",
@@ -783,6 +928,11 @@ def load_named_dataset(
     loader = manifest.raw.get("loader")
     if isinstance(loader, dict) and loader.get("kind") == "wdc_products_pairwise":
         return load_wdc_products_dataset(
+            manifest_path,
+            data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
+        )
+    if isinstance(loader, dict) and loader.get("kind") == "wdc_block":
+        return load_wdc_block_dataset(
             manifest_path,
             data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
         )
