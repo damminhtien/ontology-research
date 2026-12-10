@@ -1,12 +1,74 @@
 {
   "dataset": "dbp2.0",
-  "version": "DBP2.0 alignment benchmark, source release to be pinned",
+  "version": "DBP2.0 Figshare release (2021-06-29)",
   "status": "manifest_only",
-  "source": {"url": "https://github.com/nju-websoft/OpenEA", "publisher": "OpenEA / DBP2.0 authors", "retrieved_at": "2026-12-09"},
-  "license": {"id": "verify_at_download", "text": "DBP2.0 is derived from public knowledge graphs; retain the exact source and dataset license when integrating."},
-  "schema": {"records": "knowledge graph entities with candidate alignments", "ground_truth": "open-world alignment links and unmatched entities where provided"},
-  "statistics": {"scale": "not yet pinned", "alignment_task": "open-world knowledge graph alignment"},
-  "official_splits": {"source": "must be recorded from the official release; no split is assumed by this manifest"},
-  "preprocessing": ["Do not infer unmatched labels from absence of a link.", "Freeze graph and alignment versions before test evaluation."],
-  "known_limitations": ["The requested DBP2.0 name needs exact archive/version confirmation before execution.", "No result is reported until the official files are pinned."]
+  "source": {
+    "url": "https://github.com/nju-websoft/OpenEA/tree/master/dbp2.0",
+    "download_url": "https://doi.org/10.6084/m9.figshare.14872080",
+    "archive_url": "https://ndownloader.figshare.com/files/28630191",
+    "publisher": "OpenEA / DBP2.0 authors",
+    "released": "2021-06-29",
+    "retrieved_at": "2026-12-10",
+    "archive_name": "DBP2.0.zip",
+    "archive_size_bytes": 48713736,
+    "archive_sha256": "293854472c472920f2a5056cf8a4bfbe26664f547b2008d97a57b14d1fbebd0d"
+  },
+  "license": {
+    "id": "review_required",
+    "text": "The official Figshare metadata exposes no SPDX license in the API response. Retain the OpenEA/DBP2.0 citation and verify the underlying DBpedia source terms before redistribution."
+  },
+  "schema": {
+    "records": "three multilingual DBpedia-to-English knowledge-graph settings with relation triples",
+    "ground_truth": "reference alignment links plus explicit linked/unlinked train, validation, and test files",
+    "format": "tab-separated entity/relation triples and split entity/link files"
+  },
+  "statistics": {
+    "task": "open-world entity alignment with dangling entities",
+    "settings": {
+      "zh_en": {
+        "left_entities": 84996,
+        "right_entities": 118996,
+        "left_relations": 3706,
+        "right_relations": 3402,
+        "left_triples": 286067,
+        "right_triples": 586868,
+        "alignment_links": 33183
+      },
+      "ja_en": {
+        "left_entities": 100860,
+        "right_entities": 139304,
+        "left_relations": 3243,
+        "right_relations": 3396,
+        "left_triples": 347204,
+        "right_triples": 668314,
+        "alignment_links": 39770
+      },
+      "fr_en": {
+        "left_entities": 221327,
+        "right_entities": 278411,
+        "left_relations": 2841,
+        "right_relations": 4598,
+        "left_triples": 802678,
+        "right_triples": 1287231,
+        "alignment_links": 123952
+      }
+    }
+  },
+  "official_splits": {
+    "alignment": {"train": 0.3, "validation": 0.2, "test": 0.5},
+    "dangling_entities": {"train": 0.3, "validation": 0.2, "test": 0.5},
+    "source": "DBP2.0 splits/* files in the official Figshare archive"
+  },
+  "preprocessing": [
+    "Keep explicit unlinked entity files as open-world negative truth; never infer non-match from absence of an alignment link.",
+    "Keep relation triples and reference links separate so links cannot leak into graph features.",
+    "Freeze the archive and setting before validation/test threshold selection.",
+    "Report linked alignment and dangling-entity rejection separately rather than pooling them into closed-world Hits@K."
+  ],
+  "known_limitations": [
+    "The source archive is checksum-pinned and externally verified, but a DBP2.0 loader and open-world runner are not yet implemented.",
+    "The release contains relation triples but no validated cross-vocabulary ontology mapping for the requested O1-O7 semantic ablation.",
+    "Underlying DBpedia licensing and the Figshare metadata must be reviewed before redistribution of raw or derived data.",
+    "No result is reported until the dangling-aware loader preserves official linked and unlinked split semantics."
+  ]
 }
