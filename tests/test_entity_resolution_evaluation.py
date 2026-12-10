@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from foundry.evaluation.entity_resolution.alignment import AlignmentDataset
+from foundry.evaluation.entity_resolution.alignment_runner import run_alignment_experiment
 from foundry.evaluation.entity_resolution.baselines import generate_candidates
 from foundry.evaluation.entity_resolution.clustering import build_clusters
 from foundry.evaluation.entity_resolution.constraints import ConstraintEvidence, ConstraintSet
@@ -96,6 +98,47 @@ def _write_manifest(path: Path, payload: dict) -> None:
     )
 
 
+def _write_openea_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a tiny OpenEA-shaped fixture with independent fold links."""
+    data_directory = tmp_path / "openea"
+    contents = {
+        "attr_triples_1": ('a1\tp\t"Alpha"\na2\tp\t"Beta"\na3\tp\t"Gamma"\n'),
+        "attr_triples_2": ('b1\tq\t"Alpha"\nb2\tq\t"Beta"\nb3\tq\t"Gamma"\n'),
+        "rel_triples_1": "a1\trel\taux-a\n",
+        "rel_triples_2": "b1\trel\taux-b\n",
+        "ent_links": "a1\tb1\na2\tb2\na3\tb3\n",
+        "721_5fold/1/train_links": "a1\tb1\n",
+        "721_5fold/1/valid_links": "a2\tb2\n",
+        "721_5fold/1/test_links": "a3\tb3\n",
+    }
+    file_hashes = {}
+    for relative, content in contents.items():
+        path = data_directory / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        file_hashes[relative] = _sha256(path)
+    manifest_directory = tmp_path / "manifests"
+    _write_manifest(
+        manifest_directory / "openea_d_w_15k_v2.json",
+        {
+            "loader": {
+                "kind": "openea_alignment",
+                "paths": {
+                    "attr_triples_1": "attr_triples_1",
+                    "attr_triples_2": "attr_triples_2",
+                    "rel_triples_1": "rel_triples_1",
+                    "rel_triples_2": "rel_triples_2",
+                    "ent_links": "ent_links",
+                },
+                "fold_directory": "721_5fold",
+                "folds": [1],
+                "files": file_hashes,
+            }
+        },
+    )
+    return manifest_directory, data_directory
+
+
 def _prediction(left: str, right: str, score: float, decision: Decision) -> Prediction:
     """Create a compact prediction for analytical metric tests."""
     return Prediction(left, right, score, decision, "test")
@@ -146,6 +189,71 @@ def test_alignment_metrics_cover_hits_mrr_and_open_world_rejection() -> None:
     assert metrics["open_world_precision"] == pytest.approx(0.5)
     assert metrics["open_world_recall"] == pytest.approx(0.5)
     assert metrics["unmatched_rejection_rate"] == pytest.approx(1.0)
+
+
+def test_openea_loader_keeps_links_out_of_features_and_validates_folds(tmp_path: Path) -> None:
+    """OpenEA graph features exclude official alignment links."""
+    manifest_directory, data_directory = _write_openea_fixture(tmp_path)
+    dataset = load_named_dataset(
+        "openea_d_w_15k_v2",
+        manifest_directory=manifest_directory,
+        data_directory=data_directory,
+    )
+    assert isinstance(dataset, AlignmentDataset)
+    assert len(dataset.left_records) == 4
+    assert len(dataset.right_records) == 4
+    assert len(dataset.links) == 3
+    assert dataset.manifest["observed_statistics"]["folds"]["1"]["test"] == 1
+    assert "alignment_links" not in dataset.left_records[0].attributes
+    assert "b1" not in dataset.left_records[0].relationships.get("alignment", ())
+    assert dataset.split_links(1, "test") == (("a3", "b3"),)
+
+
+def test_openea_loader_fails_closed_on_checksum_change(tmp_path: Path) -> None:
+    """The OpenEA manifest detects a changed extracted file."""
+    manifest_directory, data_directory = _write_openea_fixture(tmp_path)
+    (data_directory / "attr_triples_1").write_text('a1\tp\t"changed"\n', encoding="utf-8")
+    with pytest.raises(DatasetUnavailable, match="checksum mismatch"):
+        load_named_dataset(
+            "openea_d_w_15k_v2",
+            manifest_directory=manifest_directory,
+            data_directory=data_directory,
+        )
+
+
+def test_openea_alignment_runner_is_deterministic_and_reports_ontology_status(
+    tmp_path: Path,
+) -> None:
+    """The alignment track reuses a bounded candidate set deterministically."""
+    manifest_directory, data_directory = _write_openea_fixture(tmp_path)
+    dataset = load_named_dataset(
+        "openea_d_w_15k_v2",
+        manifest_directory=manifest_directory,
+        data_directory=data_directory,
+    )
+    assert isinstance(dataset, AlignmentDataset)
+    first = run_alignment_experiment(
+        dataset,
+        methods=("B2", "B5", "O0", "O7"),
+        top_k=2,
+        max_posting_size=10,
+        max_candidates_per_source=3,
+        bootstrap_resamples=20,
+    )
+    second = run_alignment_experiment(
+        dataset,
+        methods=("B2", "B5", "O0", "O7"),
+        top_k=2,
+        max_posting_size=10,
+        max_candidates_per_source=3,
+        bootstrap_resamples=20,
+    )
+    assert first["protocol"]["alignment_links_in_features"] is False
+    assert "not_identifiable" in first["protocol"]["ontology_ablation_status"]
+    assert first["results"]["B2"]["aggregate"] == second["results"]["B2"]["aggregate"]
+    assert first["results"]["O7"]["status"] == "not_identifiable"
+    assert first["results"]["O7"]["aggregate"] == {}
+    assert first["results"]["O7"]["folds"][0]["reason"]
 
 
 def test_latency_metrics_interpolate_percentiles_in_milliseconds() -> None:

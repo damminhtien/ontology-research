@@ -14,6 +14,12 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from foundry.evaluation.entity_resolution.alignment import (
+    AlignmentDataset,
+    AlignmentFold,
+    parse_alignment_links,
+    parse_openea_graph,
+)
 from foundry.evaluation.entity_resolution.protocols import (
     EntityRecord,
     EvaluationDataset,
@@ -637,13 +643,110 @@ def load_geographic_settlements_dataset(
     )
 
 
+def load_openea_alignment_dataset(
+    manifest_path: Path,
+    data_directory: Path,
+) -> AlignmentDataset:
+    """Load a checksum-pinned OpenEA two-graph alignment release."""
+    manifest = read_manifest(manifest_path)
+    loader = manifest.raw.get("loader")
+    if not isinstance(loader, dict) or loader.get("kind") != "openea_alignment":
+        raise DatasetUnavailable(
+            f"manifest {manifest_path} does not define an OpenEA alignment loader"
+        )
+    observed_files = verify_data_files(manifest, data_directory)
+    paths = loader.get("paths")
+    if not isinstance(paths, dict):
+        raise DatasetUnavailable(f"manifest {manifest_path} loader.paths must be an object")
+    required_paths = {
+        "attr_triples_1",
+        "attr_triples_2",
+        "rel_triples_1",
+        "rel_triples_2",
+        "ent_links",
+    }
+    if set(paths) != required_paths:
+        raise DatasetUnavailable(
+            f"manifest {manifest_path} loader.paths must define {sorted(required_paths)}"
+        )
+    graph_left = parse_openea_graph(
+        _resolve_data_file(data_directory, str(paths["attr_triples_1"])),
+        _resolve_data_file(data_directory, str(paths["rel_triples_1"])),
+        source_id="dbpedia",
+    )
+    graph_right = parse_openea_graph(
+        _resolve_data_file(data_directory, str(paths["attr_triples_2"])),
+        _resolve_data_file(data_directory, str(paths["rel_triples_2"])),
+        source_id="wikidata",
+    )
+    links = parse_alignment_links(_resolve_data_file(data_directory, str(paths["ent_links"])))
+    fold_numbers = loader.get("folds", (1, 2, 3, 4, 5))
+    if not isinstance(fold_numbers, list) or not fold_numbers:
+        raise DatasetUnavailable(f"manifest {manifest_path} loader.folds must be a non-empty list")
+    fold_directory = str(loader.get("fold_directory", "721_5fold"))
+    folds: dict[int, AlignmentFold] = {}
+    for raw_number in fold_numbers:
+        number = int(raw_number)
+        split_paths = {
+            split: _resolve_data_file(
+                data_directory,
+                f"{fold_directory}/{number}/{filename}",
+            )
+            for split, filename in (
+                ("train", "train_links"),
+                ("validation", "valid_links"),
+                ("test", "test_links"),
+            )
+        }
+        folds[number] = AlignmentFold(
+            fold=number,
+            train_links=parse_alignment_links(split_paths["train"]),
+            validation_links=parse_alignment_links(split_paths["validation"]),
+            test_links=parse_alignment_links(split_paths["test"]),
+        )
+    observed_manifest = {
+        **manifest.to_dict(),
+        "observed_files": observed_files,
+        "observed_statistics": {
+            "left_records": len(graph_left.records),
+            "right_records": len(graph_right.records),
+            "alignment_links": len(links),
+            "attribute_triples": {
+                "dbpedia": graph_left.attribute_triples,
+                "wikidata": graph_right.attribute_triples,
+            },
+            "relation_triples": {
+                "dbpedia": graph_left.relation_triples,
+                "wikidata": graph_right.relation_triples,
+            },
+            "folds": {
+                str(number): {
+                    "train": len(fold.train_links),
+                    "validation": len(fold.validation_links),
+                    "test": len(fold.test_links),
+                }
+                for number, fold in sorted(folds.items())
+            },
+        },
+    }
+    return AlignmentDataset(
+        name=manifest.name,
+        version=manifest.version,
+        left_records=graph_left.records,
+        right_records=graph_right.records,
+        links=links,
+        folds=folds,
+        manifest=observed_manifest,
+    )
+
+
 def load_named_dataset(
     name: str,
     *,
     manifest_directory: Path,
     febrl4_directory: Path | None = None,
     data_directory: Path | None = None,
-) -> EvaluationDataset:
+) -> EvaluationDataset | AlignmentDataset:
     """Load an offline dataset or fail closed with its manifest status."""
     if name == "febrl4":
         manifest = read_manifest(manifest_directory / "febrl4.json")
@@ -688,5 +791,10 @@ def load_named_dataset(
             manifest_path,
             data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
             split_seed=int(loader.get("split_seed", 42)),
+        )
+    if isinstance(loader, dict) and loader.get("kind") == "openea_alignment":
+        return load_openea_alignment_dataset(
+            manifest_path,
+            data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
         )
     return load_jsonl_dataset(manifest_path)

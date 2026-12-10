@@ -1,12 +1,96 @@
 {
   "dataset": "openea_d_w_15k_v2",
   "version": "OpenEA D-W-15K-V2.0",
-  "status": "manifest_only",
-  "source": {"url": "https://github.com/nju-websoft/OpenEA", "publisher": "OpenEA project", "retrieved_at": "2026-12-09"},
-  "license": {"id": "GPL-3.0 for D-W-15K-V2", "text": "The OpenEA repository states that D-W-15K-V2 is GPL-3.0; preserve the dataset license and citation."},
-  "schema": {"records": "English DBpedia and Wikidata graph entities, relations, and attributes", "ground_truth": "official alignment links and graph splits"},
-  "statistics": {"scale": "15K", "languages": ["English"], "alignment_task": "knowledge graph entity alignment"},
-  "official_splits": {"source": "OpenEA v2.0 split files; download and checksum exact archive"},
-  "preprocessing": ["Keep alignment links out of graph neighborhoods used as features.", "Report Hits@K and MRR separately from open-world rejection."],
-  "known_limitations": ["Closed-world alignment assumptions differ from ordinary ER.", "Graph construction and v2 degree filtering can affect comparability."]
+  "status": "integrated",
+  "source": {
+    "url": "https://github.com/nju-websoft/OpenEA",
+    "archive_url": "https://www.dropbox.com/s/xfehqm4pcd9yw0v/OpenEA_dataset_v2.0.zip?dl=0",
+    "publisher": "OpenEA project",
+    "released": "2020-11-30",
+    "retrieved_at": "2026-12-10",
+    "archive_sha256": "37adcaf4a7ed33530a39b637da7329e891456bfc89557d8b1ac307c67eb8f5bc",
+    "archive_size_bytes": 248800649
+  },
+  "license": {
+    "id": "GPL-3.0 project terms; dataset reuse review required",
+    "text": "The official OpenEA repository identifies the project as GPL-licensed. Retain the archive citation and verify the exact terms for the selected DBpedia and Wikidata release before redistribution."
+  },
+  "schema": {
+    "records": "English DBpedia and Wikidata graph entities, relations, and attributes",
+    "ground_truth": "one-to-one official alignment links and five 721_5fold train/valid/test partitions",
+    "format": "tab-separated triples and two-column alignment links"
+  },
+  "statistics": {
+    "scale": "15K",
+    "languages": ["English"],
+    "alignment_task": "knowledge graph entity alignment",
+    "left_graph": "DBpedia",
+    "right_graph": "Wikidata",
+    "left_records": 15000,
+    "right_records": 15000,
+    "alignment_links": 15000,
+    "attribute_triples": {"dbpedia": 51378, "wikidata": 175686},
+    "relation_triples": {"dbpedia": 73983, "wikidata": 83365}
+  },
+  "official_splits": {
+    "source": "OpenEA v2.0 721_5fold files",
+    "folds": 5,
+    "per_fold": {"train": 3000, "validation": 1500, "test": 10500},
+    "percentages": {"train": 0.2, "validation": 0.1, "test": 0.7},
+    "entity_disjoint": false,
+    "link_disjoint": true
+  },
+  "preprocessing": [
+    "Parse graph triples into predicate-agnostic lexical attributes and relation-degree features.",
+    "Keep ent_links and official split links outside record features and graph neighborhoods.",
+    "Use bounded token postings with a maximum posting size and per-source candidate cap.",
+    "Report Hits@K and MRR separately from open-world rejection.",
+    "Do not infer cross-vocabulary ontology mappings from predicate spelling or missing values."
+  ],
+  "evaluation": {
+    "track": "knowledge_graph_alignment",
+    "candidate_generation": "predicate-agnostic attribute-token index",
+    "ontology_ablation": "O0-O7 remain neutral unless a validated cross-vocabulary mapping is supplied"
+  },
+  "loader": {
+    "kind": "openea_alignment",
+    "paths": {
+      "attr_triples_1": "attr_triples_1",
+      "attr_triples_2": "attr_triples_2",
+      "rel_triples_1": "rel_triples_1",
+      "rel_triples_2": "rel_triples_2",
+      "ent_links": "ent_links"
+    },
+    "fold_directory": "721_5fold",
+    "folds": [1, 2, 3, 4, 5],
+    "files": {
+      "721_5fold/1/test_links": "596bfba524efb6416546a47b01c8434a623d54134289551497e8be04e85d4301",
+      "721_5fold/1/train_links": "f704721dc162e4c252b9970c3c8911b73a6b594e2b16fcf1fe0caa5060639333",
+      "721_5fold/1/valid_links": "8f74fa11c6f1129d9cfa43375e415ad8f867fb1960748643873c659db40ccb70",
+      "721_5fold/2/test_links": "5acafd68f6096b7da1289b3b7977922bb25c6c4cbeca17d4e1ee8b396a7c0305",
+      "721_5fold/2/train_links": "16a9d588454c429fc90145d7acf55d9fb804ea0987a59ec743f33e7a99fcc12a",
+      "721_5fold/2/valid_links": "6f83ee8c387995512bc7502809d6f39478e5f85baeedc5fff60602333549a1c4",
+      "721_5fold/3/test_links": "4009a0c58942255a00d855e78e876ee7e65d116cce6929916dfb80160e62c039",
+      "721_5fold/3/train_links": "9ef33481362a565412637a351091883862c6c683251b2c8a7fa75e0bbbe14fd8",
+      "721_5fold/3/valid_links": "306f659449ca337784bf6ee4d7e4b479661a0c07bc8898bf02f7522a49f14227",
+      "721_5fold/4/test_links": "4ac7473a844fcdefced2cb7d2517ac6be95c1e969f5391f7f0c6ebdfa6f74161",
+      "721_5fold/4/train_links": "49e97f41a1813582a75010494ed1d70c3523b46844c87e3c158071ed36d5a62e",
+      "721_5fold/4/valid_links": "1fc19a226d3311834505127d39566b3b2ffd496a02c80993cda2ce9b9618c14e",
+      "721_5fold/5/test_links": "9bc98d25c738ba519d63135fe8560791b95efc941bda655ef1bac32b6220ee47",
+      "721_5fold/5/train_links": "6fcc685b71cb9e684c865e5f325e8231819bf95bbe3105dc215b1168bbf3d598",
+      "721_5fold/5/valid_links": "eb2313b8768a62782eb630e5dc2926b9314360d2c978cffc77f9fcfa0d7aa49c",
+      "attr_triples_1": "1d03b1d03ec044853dabbf8257012649becb7ee276e0f294e67e783b28241d2b",
+      "attr_triples_2": "a8e8df48550e4f34f246b7fb86df52911d26f25a9048cc97e0a985b9285ee187",
+      "ent_links": "fad6e0ea863972f99cb1cdc4099b2c38d35244f2903285cfb7d62790d9c49d3f",
+      "rel_triples_1": "54925be703f4a10f493e98de2b997ad821c4cc6ccd771caabc78ebbc93196f6d",
+      "rel_triples_2": "84cbb10a832c1d58f457a0b2f2ccc93cf099088cab8087af59699c203a69cd39"
+    }
+  },
+  "known_limitations": [
+    "Closed-world alignment assumptions differ from ordinary ER and do not support an unmatched-entity claim.",
+    "Official folds are link-disjoint but not entity-disjoint, so source entities can occur in development and test links.",
+    "The v2.0 URI encoding reduces name bias; B0/B1 are therefore unavailable without adding non-official information.",
+    "Graph construction and v2 degree filtering can affect comparability with other OpenEA releases.",
+    "No validated DBpedia-Wikidata ontology/concept mapping is supplied; ontology ablation results are explicitly non-identifiable on this release."
+  ]
 }
