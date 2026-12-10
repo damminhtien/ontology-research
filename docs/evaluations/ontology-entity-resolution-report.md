@@ -2,19 +2,20 @@
 
 ## Executive summary
 
-This report records the first reproducible execution of the ontology-aware
-entity-resolution evaluation framework. It answers the requested questions only
-for the local VehicleReference-ER-Bench v1 fixture and the separately audited
-FEBRL4/Splink protocol. The external WDC, Geographic Settlements, OpenEA,
-DBP2.0, OpenSanctions, and WDC Block datasets are represented by versioned
-manifests but were not claimed as executed results because their archives,
-licenses, access requirements, or exact checksums were not all locally pinned.
+This report records the reproducible execution of the ontology-aware
+entity-resolution evaluation framework on the local VehicleReference-ER-Bench
+v1 fixture, the separately audited FEBRL4/Splink protocol, and the first two
+hard external datasets: WDC Products and Geographic Settlements. The detailed
+hard-dataset report is
+[`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
+OpenEA, DBP2.0, OpenSanctions, and WDC Block remain represented by versioned
+manifests but are not claimed as executed results because their exact archive,
+license, access, or split requirements are not yet pinned locally.
 
 The reusable metric contract already exposes Hits@1/5/10, mean reciprocal rank,
 open-world alignment precision/recall, correct unmatched rejection, and
-interpolated p50/p95/p99 latency. These metrics are available for future
-OpenEA/DBP2.0 and scalability adapters but are not presented as executed
-external results in this report.
+interpolated p50/p95/p99 latency. These metrics remain available for the future
+OpenEA/DBP2.0 and scalability adapters.
 
 On the 27-record fixture, O1 is the first ontology configuration that changes
 the operating point: test precision rises from 0.200 for O0 to 0.333 while
@@ -35,6 +36,12 @@ No ontology-aware mechanism was integrated into the production identity
 service. The implementation is an evaluation boundary around the existing
 resolver, assertions, provenance, merge/split, SHACL, and event contracts.
 
+The hard-dataset execution produced a negative ontology result. O0 and O1--O7
+are identical on both WDC Products and Geographic Settlements because those
+released records do not contain independent record-level semantic assertions
+that can be used without leaking cluster truth. This is evidence about the
+available inputs, not a general rejection of ontology-aware ER.
+
 ## Provenance and execution boundary
 
 The committed fixture report is
@@ -44,11 +51,24 @@ The flat table and plots are
 [`pareto.svg`](figures/vehicle-reference-er-v1-pareto.svg), and
 [`precision-recall.svg`](figures/vehicle-reference-er-v1-precision-recall.svg).
 
+The hard-dataset machine-readable reports are
+[`wdc-products-80cc-100un-v1.json`](../../benchmarks/entity_resolution/reports/wdc-products-80cc-100un-v1.json)
+and
+[`geographic-settlements-v1.json`](../../benchmarks/entity_resolution/reports/geographic-settlements-v1.json).
+Their complete interpretation, source checksums, limitations, and result
+tables are in
+[`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
+
+The table below describes the committed local fixture execution. The two hard
+external-dataset executions have separate provenance in the linked report so a
+fixture result cannot be mistaken for an external result.
+
 The report records:
 
 | Field | Value |
 | --- | --- |
-| Framework result commit | `591295ae4b562c27d883d43ee45a802693e03762` |
+| Fixture result commit | `591295ae4b562c27d883d43ee45a802693e03762` |
+| Hard-dataset result commit | `f20d3766887b2e7dc0f4d26fb02abe694257274c` |
 | Ontology/SHACL fingerprint | `fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda` |
 | Dataset | `vehicle-reference-er-bench-v1` |
 | Dataset records / labels / gold clusters | 27 / 17 / 19 |
@@ -84,14 +104,20 @@ SHA-256 values recorded in
 The existing Splink protocol uses entity-disjoint 60/20/20 splits and keeps
 trusted identifiers out of the controlled name-only comparison.
 
-The external manifests preserve the intended release/version and known
-limitations. The source references were checked against the official benchmark
-pages for [WDC Products](https://webdatacommons.org/largescaleproductcorpus/wdc-products/),
-[Geographic Settlements](https://pubs.dbs.uni-leipzig.de/index.php/research/projects/benchmark-datasets-for-entity-resolution),
-[OpenEA](https://github.com/nju-websoft/OpenEA), and
+The WDC Products and Geographic Settlements manifests now include the exact
+official archive checksums, extracted-file checksums, preprocessing policy, and
+loader status. WDC uses the publisher's official sampled pair universe. GeoSet
+has no official split, so the framework records its stable-hash entity-disjoint
+split and the one normalized singleton overlap. Both label sources remain
+silver because this run did not independently adjudicate the publisher truth.
+The complete hard-dataset results are reported separately rather than pooled
+with the fixture or FEBRL4.
+
+The remaining source references were checked against the official benchmark
+pages for [OpenEA](https://github.com/nju-websoft/OpenEA), and
 [OpenSanctions labeled pairs](https://www.opensanctions.org/docs/opensource/pairs/).
-Those references do not substitute for a local archive checksum or a license
-review, so no external effect size is reported here.
+Their archives, access semantics, and exact evaluation splits still require
+separate integration.
 
 ## Methodology
 
@@ -222,6 +248,29 @@ made bounded. A five-seed full ontology run on FEBRL4 was not claimed because
 the current common runner has no calibrated ontology context for that dataset
 and the one-seed cost is already materially higher than the fixture run.
 
+## Hard external dataset results
+
+The first difficult external integrations are WDC Products and Geographic
+Settlements. The table reports test-set means over five fixed seeds; `B³ F1`
+is the final-partition metric. WDC uses the publisher's official sampled pair
+universe, while GeoSet uses the framework's entity-disjoint split and
+cross-source candidate scope.
+
+| Dataset | Method | Precision | Recall | B³ F1 | Candidate recall | Over-merge rate |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| WDC Products | B2 | 0.210 | 0.502 | 0.561 | 1.000 | 0.331 |
+| WDC Products | O0/O7 | 0.220 | 0.284 | 0.660 | 1.000 | 0.204 |
+| Geographic Settlements | B2 | 0.929 | 0.770 | 0.915 | 0.988 | 0.050 |
+| Geographic Settlements | O0/O7 | 0.933 | 0.746 | 0.918 | 0.988 | 0.049 |
+
+O0 through O7 are identical on both datasets. The available records contain
+publisher labels and source/provenance fields, but no independent record-level
+type, taxonomy, relation, or temporal assertions that can be used without
+leaking cluster truth. This is a negative result for these inputs, not evidence
+that ontology-aware resolution is ineffective in general. See the
+[hard-dataset report](ontology-entity-resolution-hard-datasets-report.md) for
+full tables, checksums, plots, runtime, and hypothesis-level failure criteria.
+
 ## Quality versus computational cost
 
 The fixture run is small and completes quickly. The common FEBRL4 runner’s
@@ -232,6 +281,13 @@ constraints incrementally. It still reports candidate-stage wall time and
 throughput; `psutil` is unavailable in the project environment, so peak RSS for
 the new runner is explicitly unavailable rather than fabricated. The isolated
 Splink evaluator provides runtime and peak RSS for the P0 baseline.
+
+The hard-dataset runs took 78.51 seconds for WDC Products and 78.28 seconds
+for Geographic Settlements on the recorded macOS arm64 host. Because O0 and O7
+were identical, these runs provide no quality gain against which to justify
+ontology overhead. WDC's official pair universe is not a blocking experiment;
+GeoSet's cross-source blocking achieved candidate recall 0.988 with a 0.986
+reduction ratio.
 
 The current Pareto plot is descriptive for the fixture only. Production
 adoption must compare configurations at equal precision, recall, latency, and
@@ -256,9 +312,10 @@ The defensible recommendations at this stage are:
    as candidate evaluation mechanisms, not as proof of identity.
 3. Do not integrate taxonomy, relation, temporal, or evidence scoring based on
    this fixture; their leave-one-out effects are null here.
-4. Complete the manifest-only external integrations and add independent
-   reviewer adjudication for the domain benchmark before estimating effect
-   sizes.
+4. Treat WDC Products and GeoSet as useful negative controls, then complete
+   OpenEA, DBP2.0, OpenSanctions, and WDC Block integrations with independent
+   reviewer adjudication for the domain benchmark before estimating pooled
+   effect sizes.
 5. Require an equivalent-recall, precision-constrained Pareto comparison and a
    zero cannot-link violation result before a semantic mechanism can be
    considered for production.
@@ -280,6 +337,9 @@ UV_CACHE_DIR=/private/tmp/ontology-research-uv-cache make splink-eval
   --pr-svg docs/evaluations/figures/vehicle-reference-er-v1-precision-recall.svg
 ```
 
-The external benchmark commands fail closed with a manifest status until their
-official archives and checksums are locally available. No raw external dataset
+The hard-dataset download, checksum, and execution commands are in
+[`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
+They read the verified archives from `/private/tmp` and fail closed if a file
+is missing or its checksum does not match. OpenEA, DBP2.0, OpenSanctions, and
+WDC Block remain manifest-only follow-up integrations. No raw external dataset
 is committed by this evaluation.

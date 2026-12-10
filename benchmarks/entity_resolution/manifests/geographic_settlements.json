@@ -3,7 +3,7 @@
   "version": "Leipzig Geographic Settlements release 2019-05-29",
   "status": "integrated",
   "source": {
-    "url": "https://pubs.dbs.uni-leipzig.de/index.php/research/projects/benchmark-datasets-for-entity-resolution",
+    "url": "https://dbs.uni-leipzig.de/research/projects/benchmark-datasets-for-entity-resolution",
     "archive_url": "https://dbs.uni-leipzig.de/files/datasets/geographicalSettelments.zip",
     "publisher": "Database group, University of Leipzig",
     "released": "2019-05-29",
