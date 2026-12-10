@@ -12,6 +12,7 @@ import platform
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -771,6 +772,82 @@ def run_named_robustness_experiments(
         seeds=seeds,
         ontology_context=context,
     )
+
+
+def _sample_curve(
+    points: Sequence[Mapping[str, Any]], max_points: int
+) -> tuple[dict[str, Any], ...]:
+    """Keep deterministic evenly spaced curve points for compact reports."""
+    if max_points < 2:
+        raise ValueError("max_points must be at least 2")
+    if len(points) <= max_points:
+        return tuple(dict(point) for point in points)
+    last_index = len(points) - 1
+    denominator = max_points - 1
+    indexes = [(index * last_index) // denominator for index in range(max_points)]
+    return tuple(dict(points[index]) for index in indexes)
+
+
+def _compact_curve(points: Sequence[Mapping[str, Any]], max_points: int) -> dict[str, Any]:
+    """Summarize a dense curve without discarding its endpoints."""
+    return {
+        "point_count": len(points),
+        "sampled_points": list(_sample_curve(points, max_points)),
+    }
+
+
+def _compact_run(run: Mapping[str, Any], max_curve_points: int) -> dict[str, Any]:
+    """Remove per-pair payloads while retaining metrics and decision counts."""
+    compact = {key: value for key, value in run.items() if key != "predictions"}
+    for split in ("validation", "test"):
+        section = dict(run[split])
+        pairwise = dict(section["pairwise"])
+        curve = pairwise.pop("pr_curve", None)
+        if curve is not None:
+            pairwise["pr_curve_summary"] = _compact_curve(curve, max_curve_points)
+        section["pairwise"] = pairwise
+        coverage = section.pop("precision_coverage", None)
+        if coverage is not None:
+            section["precision_coverage_summary"] = _compact_curve(coverage, max_curve_points)
+        compact[split] = section
+
+    predictions = tuple(run.get("predictions", ()))
+    scores = [float(item["score"]) for item in predictions]
+    compact["prediction_summary"] = {
+        "prediction_count": len(predictions),
+        "decision_counts": dict(
+            sorted(Counter(str(item["decision"]) for item in predictions).items())
+        ),
+        "score_range": [min(scores), max(scores)] if scores else None,
+    }
+    return compact
+
+
+def compact_report(report: Mapping[str, Any], *, max_curve_points: int = 101) -> dict[str, Any]:
+    """Return a publication-sized report with bounded per-run serialization.
+
+    The full in-memory report remains available to callers for plots and error
+    analysis. Compact JSON omits repeated pair-level predictions and dense
+    curves, retaining scalar metrics, deterministic curve samples, and decision
+    counts for auditability.
+    """
+    compact = {key: value for key, value in report.items() if key != "results"}
+    compact["serialization"] = {
+        "kind": "compact",
+        "max_curve_points": max_curve_points,
+        "omitted": [
+            "results.*.runs.*.predictions",
+            "results.*.runs.*.(validation|test).pairwise.pr_curve",
+            "results.*.runs.*.test.precision_coverage",
+        ],
+    }
+    compact["results"] = {}
+    for method, payload in report["results"].items():
+        compact["results"][method] = {key: value for key, value in payload.items() if key != "runs"}
+        compact["results"][method]["runs"] = [
+            _compact_run(run, max_curve_points) for run in payload.get("runs", ())
+        ]
+    return compact
 
 
 def write_json_report(report: Mapping[str, Any], output_path: Path) -> None:

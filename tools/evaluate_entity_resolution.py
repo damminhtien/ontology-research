@@ -27,6 +27,7 @@ from foundry.evaluation.entity_resolution.runner import (  # noqa: E402
     DEFAULT_FEBRL4_DIRECTORY,
     DEFAULT_MANIFEST_DIRECTORY,
     EvaluationConfig,
+    compact_report,
     run_named_experiment,
     run_named_robustness_experiments,
 )
@@ -95,6 +96,11 @@ def _main() -> int:
     parser.add_argument("--seeds", type=_parse_seeds, default=(42, 43, 44, 45, 46))
     parser.add_argument("--precision-target", type=float, default=0.95)
     parser.add_argument("--bootstrap-resamples", type=int, default=2_000)
+    parser.add_argument(
+        "--compact-report",
+        action="store_true",
+        help="omit repeated per-pair payloads and sample dense curves in JSON",
+    )
     parser.add_argument("--baseline-method", choices=("B2", "B5"), default="B2")
     parser.add_argument(
         "--leave-one-out",
@@ -143,7 +149,8 @@ def _main() -> int:
     except (DatasetUnavailable, ValueError) as exc:
         parser.error(str(exc))
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    serialized = compact_report(report) if args.compact_report else report
+    output.write_text(json.dumps(serialized, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     _write_csv(report, csv_output)
     write_pareto_svg(report, pareto_svg)
     write_pr_svg(report, pr_svg)

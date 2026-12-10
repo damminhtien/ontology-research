@@ -46,7 +46,11 @@ from foundry.evaluation.entity_resolution.robustness import (
     perturb_context,
     perturb_dataset,
 )
-from foundry.evaluation.entity_resolution.runner import EvaluationConfig, run_experiment
+from foundry.evaluation.entity_resolution.runner import (
+    EvaluationConfig,
+    compact_report,
+    run_experiment,
+)
 from foundry.evaluation.entity_resolution.validation import LeakageError, validate_no_leakage
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -492,6 +496,22 @@ def test_runner_is_deterministic_for_decisions_and_metrics() -> None:
         assert first_run["threshold"] == second_run["threshold"]
         assert first_run["test"]["pairwise"] == second_run["test"]["pairwise"]
         assert first_run["test"]["clustering"] == second_run["test"]["clustering"]
+
+
+def test_compact_report_bounds_pair_payloads_and_preserves_metrics() -> None:
+    """Publication reports omit dense payloads without changing aggregates."""
+    dataset = load_jsonl_dataset(FIXTURE_MANIFEST)
+    report = run_experiment(dataset, config=EvaluationConfig(bootstrap_resamples=10), seeds=(42,))
+    compact = compact_report(report, max_curve_points=5)
+    run = compact["results"]["O0"]["runs"][0]
+    assert compact["serialization"]["kind"] == "compact"
+    assert compact["results"]["O0"]["aggregate"] == report["results"]["O0"]["aggregate"]
+    assert "predictions" not in run
+    assert run["prediction_summary"]["prediction_count"] > 0
+    assert run["test"]["pairwise"]["pr_curve_summary"]["point_count"] > 5
+    assert len(run["test"]["pairwise"]["pr_curve_summary"]["sampled_points"]) == 5
+    assert "precision_coverage" not in run["test"]
+    assert len(run["test"]["precision_coverage_summary"]["sampled_points"]) == 5
 
 
 def test_leave_one_out_reports_each_complete_configuration_component() -> None:
