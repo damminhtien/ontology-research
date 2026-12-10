@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import html
 import math
+import resource
+import sys
 import time
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -31,6 +33,12 @@ DEFAULT_ALIGNMENT_METHODS = (
     "O6",
     "O7",
 )
+
+
+def _peak_rss_mb() -> float:
+    """Return process peak RSS in MiB on macOS and Linux."""
+    value = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return value / (1024 * 1024) if sys.platform == "darwin" else value / 1024
 
 
 def _percentile(values: Sequence[float], fraction: float) -> float | None:
@@ -278,6 +286,7 @@ def run_alignment_experiment(
     unknown = set(methods) - set(DEFAULT_ALIGNMENT_METHODS)
     if unknown:
         raise ValueError(f"unsupported alignment methods: {sorted(unknown)}")
+    started = time.perf_counter()
     left_records = dataset.left_records
     right_records = dataset.right_records
     left_index = dataset.left_index
@@ -389,6 +398,8 @@ def run_alignment_experiment(
             "dataset_manifest": dict(dataset.manifest),
             "environment": _environment(),
             "random_seed": 0,
+            "wall_time_seconds": time.perf_counter() - started,
+            "peak_rss_mb": _peak_rss_mb(),
         },
         "protocol": {
             "track": "knowledge_graph_alignment",
