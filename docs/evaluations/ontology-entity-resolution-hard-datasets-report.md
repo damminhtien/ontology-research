@@ -241,6 +241,8 @@ unzip -q -o /private/tmp/ontology-research-hard-datasets/geographic_settlements/
   --csv-output benchmarks/entity_resolution/reports/geographic-settlements-v1.csv
 ```
 
-OpenEA, DBP2.0, OpenSanctions, and WDC Block remain separate follow-up
-integrations. They should not be pooled with these numbers because their task
-semantics, licensing, or access model differs.
+OpenEA D-W-15K-V2 and D-W-100K-V2 are now integrated and reported separately
+as closed-world graph-alignment experiments. DBP2.0, OpenSanctions, and WDC
+Block remain follow-up integrations. None of these datasets should be pooled
+with the WDC/GeoSet numbers because their task semantics, licensing, or access
+model differs.

@@ -5,8 +5,9 @@
 This report records the reproducible execution of the ontology-aware
 entity-resolution evaluation framework on the local VehicleReference-ER-Bench
 v1 fixture, the separately audited FEBRL4/Splink protocol, the first two hard
-external datasets (WDC Products and Geographic Settlements), and a bounded
-OpenEA D-W-15K-V2 graph-alignment run. The detailed hard-dataset report is
+external datasets (WDC Products and Geographic Settlements), and bounded
+OpenEA D-W-15K-V2 and D-W-100K-V2 graph-alignment runs. The detailed
+hard-dataset report is
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
 DBP2.0, OpenSanctions, and WDC Block remain represented by versioned manifests
 but are not claimed as executed results because their exact archive, license,
@@ -116,10 +117,10 @@ with the fixture or FEBRL4.
 The remaining source references were checked against the official benchmark
 pages for [OpenEA](https://github.com/nju-websoft/OpenEA), and
 [OpenSanctions labeled pairs](https://www.opensanctions.org/docs/opensource/pairs/).
-OpenEA D-W-15K-V2 is now integrated through a checksum-pinned external-data
-loader. OpenSanctions still requires its access-controlled release and
-adjudication protocol; DBP2.0 and WDC Block still require exact archive and
-split pinning.
+OpenEA D-W-15K-V2 and D-W-100K-V2 are integrated through the same
+checksum-pinned external-data loader. OpenSanctions still requires its
+access-controlled release and adjudication protocol; DBP2.0 and WDC Block
+still require exact archive and split pinning.
 
 ## Methodology
 
@@ -307,6 +308,42 @@ The machine-readable JSON/CSV and SVG are versioned at
 `docs/evaluations/figures/openea-d-w-15k-v2-alignment.svg`; the raw archive
 remains outside Git.
 
+## OpenEA D-W-100K-V2 graph alignment
+
+The same verified OpenEA v2.0 archive was evaluated on the larger D-W-100K-V2
+subset. It contains 100,000 DBpedia records, 100,000 Wikidata records, and
+100,000 official links, with five link-disjoint 20,000/10,000/70,000
+train/validation/test folds. The archive SHA-256 is the same
+`37adcaf4a7ed33530a39b637da7329e891456bfc89557d8b1ac307c67eb8f5bc`; raw
+files remain outside Git and their per-file hashes are recorded in the
+versioned manifest.
+
+The run used the same bounded candidate caps and 2,000 bootstrap resamples as
+the 15K experiment. The bootstrap intervals below are fold-level uncertainty
+summaries (`n=5`), not a claim of independent uncertainty for every aligned
+pair.
+The report was generated at commit
+`ec821d3dba9b459c01dfbcddf4a44fbeac68ed70`, with ontology/SHACL fingerprint
+`fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda`, random
+seed `0`, Python `3.13.16`, and the recorded macOS arm64 host; the JSON
+artifact contains the complete software and hardware metadata.
+
+| Method | Hits@1 (95% CI) | Hits@5 | Hits@10 | MRR (95% CI) | Candidate recall | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| B2 | 0.161 (0.161--0.162) | 0.224 | 0.250 | 0.188 (0.188--0.189) | 0.416 | executed |
+| B5 | 0.163 (0.162--0.163) | 0.225 | 0.251 | 0.190 (0.189--0.190) | 0.416 | executed |
+| O0 | 0.163 (0.162--0.163) | 0.225 | 0.251 | 0.190 (0.189--0.190) | 0.416 | executed; equivalent to B5 control |
+| O1--O7 | — | — | — | — | — | not identifiable; no validated cross-vocabulary mapping |
+
+B5/O0 changes ranking slightly relative to B2 through the graph-degree feature,
+but the candidate set is identical. This is therefore not evidence of an
+ontology contribution. As with D-W-15K-V2, the release has no validated
+DBpedia--Wikidata concept mapping and no unmatched gold outcomes, so O1--O7,
+open-world rejection, and an ontology improvement claim remain unmeasured.
+The JSON/CSV and SVG are versioned at
+`benchmarks/entity_resolution/reports/openea-d-w-100k-v2.*` and
+`docs/evaluations/figures/openea-d-w-100k-v2-alignment.svg`.
+
 ## Quality versus computational cost
 
 The fixture run is small and completes quickly. The common FEBRL4 runner’s
@@ -320,13 +357,17 @@ provides its own runtime and peak RSS for the P0 baseline.
 
 The hard-dataset runs took 78.51 seconds for WDC Products and 78.28 seconds
 for Geographic Settlements on the recorded macOS arm64 host. The OpenEA
-alignment runner measured 173.114 seconds and 272.00 MiB peak RSS, with
-mean candidate generation recall 0.431 and a 1,000-candidate source cap.
-Because O0 is only the B5 control and O1--O7 are not identifiable on this
-release, there is no measured ontology quality gain against which to justify
-semantic overhead. WDC's official pair universe is not a blocking experiment;
-GeoSet's cross-source blocking achieved candidate recall 0.988 with a 0.986
-reduction ratio.
+15K alignment runner measured 173.114 seconds and 272.00 MiB peak RSS, with
+mean candidate-generation recall 0.431 and a 1,000-candidate source cap. The
+100K run measured 961.972 seconds and 1,424.16 MiB peak RSS; its mean
+candidate-generation recall was 0.416, with a mean of about 451 candidates per
+source and the same 1,000-candidate cap. B5 scoring was roughly 20% slower
+than B2 on the 100K run, while candidate generation was shared. Because O0 is
+only the B5 control and O1--O7 are not identifiable on either OpenEA release,
+there is no measured ontology quality gain against which to justify semantic
+overhead. WDC's official pair universe is not a blocking experiment; GeoSet's
+cross-source blocking achieved candidate recall 0.988 with a 0.986 reduction
+ratio.
 
 The current Pareto plot is descriptive for the fixture only. Production
 adoption must compare configurations at equal precision, recall, latency, and
@@ -351,10 +392,10 @@ The defensible recommendations at this stage are:
    as candidate evaluation mechanisms, not as proof of identity.
 3. Do not integrate taxonomy, relation, temporal, or evidence scoring based on
    this fixture; their leave-one-out effects are null here.
-4. Treat WDC Products, GeoSet, and OpenEA as dataset-specific controls, then
-   complete DBP2.0, OpenSanctions, and WDC Block integrations with independent
-   reviewer adjudication for the domain benchmark before estimating pooled
-   effect sizes.
+4. Treat WDC Products, GeoSet, and both OpenEA scales as dataset-specific
+   controls, then complete DBP2.0, OpenSanctions, and WDC Block integrations
+   with independent reviewer adjudication for the domain benchmark before
+   estimating pooled effect sizes.
 5. Require an equivalent-recall, precision-constrained Pareto comparison and a
    zero cannot-link violation result before a semantic mechanism can be
    considered for production.
@@ -386,6 +427,18 @@ UV_CACHE_DIR=/private/tmp/ontology-research-uv-cache make splink-eval
   --output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.json \
   --csv-output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.csv \
   --alignment-svg docs/evaluations/figures/openea-d-w-15k-v2-alignment.svg
+
+# OpenEA D-W-100K-V2: five official folds
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset openea_d_w_100k_v2 \
+  --data-directory /private/tmp/ontology-research-openea-v2-100k/OpenEA_dataset_v2.0/D_W_100K_V2 \
+  --alignment-max-posting-size 1000 \
+  --alignment-max-candidates 1000 \
+  --alignment-top-k 10 \
+  --bootstrap-resamples 2000 \
+  --output benchmarks/entity_resolution/reports/openea-d-w-100k-v2.json \
+  --csv-output benchmarks/entity_resolution/reports/openea-d-w-100k-v2.csv \
+  --alignment-svg docs/evaluations/figures/openea-d-w-100k-v2-alignment.svg
 ```
 
 The hard-dataset download, checksum, and execution commands are in
