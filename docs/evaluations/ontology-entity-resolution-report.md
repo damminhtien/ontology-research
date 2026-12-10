@@ -313,10 +313,10 @@ The fixture run is small and completes quickly. The common FEBRL4 runner’s
 105.95-second single-seed measurement shows why scalability is a first-class
 hypothesis rather than a presumed benefit. The runner now avoids quadratic
 threshold and PR-curve rescans, reuses its record index, and validates cluster
-constraints incrementally. It still reports candidate-stage wall time and
-throughput; `psutil` is unavailable in the project environment, so peak RSS for
-the new runner is explicitly unavailable rather than fabricated. The isolated
-Splink evaluator provides runtime and peak RSS for the P0 baseline.
+constraints incrementally. The OpenEA runner additionally reports candidate
+stage wall time, throughput, p50/p95/p99 per-source latency, and peak RSS with
+the standard-library resource interface. The isolated Splink evaluator
+provides its own runtime and peak RSS for the P0 baseline.
 
 The hard-dataset runs took 78.51 seconds for WDC Products and 78.28 seconds
 for Geographic Settlements on the recorded macOS arm64 host. The OpenEA
@@ -386,7 +386,6 @@ UV_CACHE_DIR=/private/tmp/ontology-research-uv-cache make splink-eval
   --output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.json \
   --csv-output benchmarks/entity_resolution/reports/openea-d-w-15k-v2.csv \
   --alignment-svg docs/evaluations/figures/openea-d-w-15k-v2-alignment.svg
-```
 ```
 
 The hard-dataset download, checksum, and execution commands are in
