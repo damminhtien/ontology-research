@@ -6,18 +6,19 @@ This report records the reproducible execution of the ontology-aware
 entity-resolution evaluation framework on the local VehicleReference-ER-Bench
 v1 fixture, the separately audited FEBRL4/Splink protocol, the hard
 record-linkage datasets (WDC Products and Geographic Settlements), the WDC
-Block blocking benchmark, and bounded OpenEA D-W-15K-V2 and D-W-100K-V2
-graph-alignment runs. The detailed
+Block blocking benchmark, bounded OpenEA D-W-15K-V2 and D-W-100K-V2
+graph-alignment runs, and the DBP2.0 open-world alignment run. The detailed
 hard-dataset report is
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
-DBP2.0 has a checksum-pinned source manifest but its dangling-aware loader is
-not yet executed. OpenSanctions remains access-controlled, so neither is
-claimed as an executed result.
+DBP2.0 is now executed with its explicit linked/unlinked split files.
+OpenSanctions remains access-controlled and is not claimed as an executed
+result.
 
 The reusable metric contract already exposes Hits@1/5/10, mean reciprocal rank,
 open-world alignment precision/recall, correct unmatched rejection, and
 interpolated p50/p95/p99 latency. OpenEA uses the closed-world alignment
-subset of this contract; DBP2.0 and open-world rejection remain future work.
+subset; DBP2.0 uses explicit unmatched outcomes and reports open-world
+rejection separately.
 
 On the 27-record fixture, O1 is the first ontology configuration that changes
 the operating point: test precision rises from 0.200 for O0 to 0.333 while
@@ -120,9 +121,9 @@ pages for [OpenEA](https://github.com/nju-websoft/OpenEA), and
 [OpenSanctions labeled pairs](https://www.opensanctions.org/docs/opensource/pairs/).
 OpenEA D-W-15K-V2 and D-W-100K-V2 are integrated through the same
 checksum-pinned external-data loader. WDC Block small/train_l is integrated
-through a full-table blocking loader. DBP2.0's Figshare archive is pinned in
-the manifest, but its dangling-aware loader remains pending. OpenSanctions
-still requires its access-controlled release and adjudication protocol.
+through a full-table blocking loader. DBP2.0's Figshare archive, three-setting
+loader, and explicit unmatched evaluation are integrated. OpenSanctions still
+requires its access-controlled release and adjudication protocol.
 
 ## Methodology
 
@@ -381,6 +382,44 @@ The JSON/CSV and SVG are versioned at
 `benchmarks/entity_resolution/reports/openea-d-w-100k-v2.*` and
 `docs/evaluations/figures/openea-d-w-100k-v2-alignment.svg`.
 
+## DBP2.0 open-world graph alignment
+
+The DBP2.0 Figshare archive was verified outside Git against archive SHA-256
+`293854472c472920f2a5056cf8a4bfbe26664f547b2008d97a57b14d1fbebd0d`. The
+checksum-pinned loader parses the `fr_en`, `ja_en`, and `zh_en` settings, their
+relation graphs, official alignment links, and separate train/validation/test
+unlinked-entity files for both graph directions. It never infers unmatched
+truth from the absence of a link and never places alignment or unlinked lists
+in record features.
+
+The run used `--dbp2-max-posting-size 1000`, `--dbp2-max-candidates 50`,
+`--alignment-top-k 10`, and 2,000 bootstrap resamples. Each setting has one
+official 30%/20%/50% train/validation/test split, so the macro intervals below
+are over six setting-direction observations, not independent per-entity
+intervals. The report was generated at commit
+`558b518ed95216530bdfa5605c219e13d82381a7`, with ontology/SHACL fingerprint
+`fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda`, random
+seed `0`, 13.115 seconds measured runner wall time, and 1,335.81 MiB peak RSS
+on the recorded macOS arm64 host.
+
+| Method | Hits@1 | MRR | Open-world precision | Open-world recall | Unmatched rejection | Candidate recall | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| B2 | 0.000084 | 0.000152 | 0.001268 | 0.000084 | 0.985504 | 0.000810 | executed |
+| B5 | 0.000076 | 0.000141 | 0.001226 | 0.000076 | 0.985504 | 0.000810 | executed |
+| O0 | 0.000076 | 0.000141 | 0.001226 | 0.000076 | 0.985504 | 0.000810 | executed; equivalent to B5 control |
+| O1--O7 | — | — | — | — | — | — | not identifiable; no validated cross-vocabulary mapping |
+
+The relation-only baseline is intentionally a hard failure case: anonymized
+relation identifiers provide very little cross-graph lexical overlap. Candidate
+recall ranged from `0.000145` to `0.002109` across the six directions. The high
+unmatched-rejection rate therefore coexists with almost no linked recall; it is
+not evidence of a useful resolver. There is no validated DBpedia language-
+vocabulary ontology mapping in the release, so O1--O7 are not measured rather
+than filled with guessed semantics. Machine-readable JSON/CSV and the plot are
+versioned at `benchmarks/entity_resolution/reports/dbp2-v0.*` and
+`docs/evaluations/figures/dbp2-v0-alignment.svg`; the 48.7 MiB archive and
+extracted files remain outside Git.
+
 ## Quality versus computational cost
 
 The fixture run is small and completes quickly. The common FEBRL4 runner’s
@@ -407,8 +446,11 @@ cross-source blocking achieved candidate recall 0.988 with a 0.986 reduction
 ratio. WDC Block's full-table blocker achieved candidate recall 0.840 at a
 0.99007 reduction ratio with k=50, but the small configuration is not evidence
 that the large 200-billion-pair release will fit the same memory or latency
-budget. DBP2.0 and OpenSanctions remain unexecuted, so no pooled scalability
-claim is made across graph, product, and sanctions tasks.
+budget. DBP2.0 adds the explicit open-world control: its relation-only
+baseline measured 0.000810 candidate recall at 1,335.81 MiB peak RSS. This is a
+failure-mode measurement, not a reason to introduce ontology mappings without
+validation. OpenSanctions remains unexecuted, so no pooled scalability claim is
+made across graph, product, and sanctions tasks.
 
 The current Pareto plot is descriptive for the fixture only. Production
 adoption must compare configurations at equal precision, recall, latency, and
@@ -433,10 +475,9 @@ The defensible recommendations at this stage are:
    as candidate evaluation mechanisms, not as proof of identity.
 3. Do not integrate taxonomy, relation, temporal, or evidence scoring based on
    this fixture; their leave-one-out effects are null here.
-4. Treat WDC Products, GeoSet, WDC Block, and both OpenEA scales as
-   dataset-specific controls. Complete the DBP2.0 dangling-aware runner and
-   OpenSanctions access/adjudication protocol before estimating pooled effect
-   sizes.
+4. Treat WDC Products, GeoSet, WDC Block, both OpenEA scales, and DBP2.0 as
+   dataset-specific controls. Complete the OpenSanctions access/adjudication
+   protocol before estimating pooled effect sizes.
 5. Require an equivalent-recall, precision-constrained Pareto comparison and a
    zero cannot-link violation result before a semantic mechanism can be
    considered for production.
@@ -491,12 +532,24 @@ UV_CACHE_DIR=/private/tmp/ontology-research-uv-cache make splink-eval
   --output benchmarks/entity_resolution/reports/openea-d-w-100k-v2.json \
   --csv-output benchmarks/entity_resolution/reports/openea-d-w-100k-v2.csv \
   --alignment-svg docs/evaluations/figures/openea-d-w-100k-v2-alignment.svg
+
+# DBP2.0: all three settings, both directions, explicit unmatched truth
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset dbp2_v0 \
+  --data-directory /private/tmp/ontology-research-dbp2/DBP2.0 \
+  --dbp2-max-posting-size 1000 \
+  --dbp2-max-candidates 50 \
+  --alignment-top-k 10 \
+  --bootstrap-resamples 2000 \
+  --output benchmarks/entity_resolution/reports/dbp2-v0.json \
+  --csv-output benchmarks/entity_resolution/reports/dbp2-v0.csv \
+  --dbp2-svg docs/evaluations/figures/dbp2-v0-alignment.svg
 ```
 
 The hard-dataset download, checksum, and execution commands are in
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
 They read the verified archives from `/private/tmp` and fail closed if a file
-is missing or its checksum does not match. OpenEA and WDC Block are integrated
-through the same offline, checksum-pinned boundary. DBP2.0 has a pinned source
-archive but no dangling-aware runner yet; OpenSanctions remains access-gated.
+is missing or its checksum does not match. OpenEA, WDC Block, and DBP2.0 are
+integrated through the same offline, checksum-pinned boundary. OpenSanctions
+remains access-gated.
 No raw external dataset is committed by this evaluation.

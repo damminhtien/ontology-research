@@ -123,7 +123,7 @@ Current local status:
 | Geographic Settlements | integrated | Leipzig archive, checksum-pinned loader, entity-disjoint 60/20/20 framework split |
 | OpenEA D-W-15K-V2 | integrated | checksum-pinned OpenEA v2 loader and five official folds; raw archive stays outside Git |
 | OpenEA D-W-100K-V2 | integrated | checksum-pinned OpenEA v2 loader, five official folds, and executed scale report |
-| DBP2.0 | source-pinned, loader pending | official Figshare archive SHA-256 is pinned; dangling-aware loader not yet executed |
+| DBP2.0 | integrated | official Figshare archive, three settings, explicit linked/unlinked splits, and open-world report |
 | OpenSanctions pairs | access-requires-token | grouped data is monthly and token-gated; no raw data committed |
 | VehicleReference-ER-Bench | offline fixture | 27 source records, 17 independent labels, 19 gold clusters |
 | WDC Block | integrated | official small/train_l archive, full-table blocker, checksum-pinned report |
@@ -145,9 +145,8 @@ contaminated cluster, cannot-link violations, and transitive false merges.
 The contract also includes Hits@1/5/10, mean reciprocal rank, open-world
 alignment precision/recall, unmatched-entity rejection, and interpolated
 p50/p95/p99 latency summaries. OpenEA D-W-15K-V2 and D-W-100K-V2 use the
-closed-world alignment subset of this contract; open-world rejection is
-explicitly not claimed because the release does not provide unmatched gold
-outcomes.
+closed-world alignment subset; DBP2.0 uses the explicit unlinked lists for
+open-world rejection.
 
 Semantic fusion metrics are available as a separate contract and report gold
 assertion correctness, relationship propagation errors, contradiction
@@ -202,19 +201,21 @@ access-controlled, and include unsure judgments. These datasets must therefore
 be reported separately rather than pooled into one headline F1.
 
 The current result is an executable framework and bounded results on the local
-fixture, FEBRL4, WDC Products, Geographic Settlements, WDC Block, and OpenEA
-D-W-15K-V2 and D-W-100K-V2.
+fixture, FEBRL4, WDC Products, Geographic Settlements, WDC Block, OpenEA
+D-W-15K-V2 and D-W-100K-V2, and DBP2.0.
 These external results are still dataset-specific observations, not evidence
 that ontology improves entity resolution in general. WDC labels are treated
 as silver and use the publisher's sampled pair universe; GeoSet uses a
 framework-defined entity-disjoint split and records one deterministic
 singleton-overlap normalization. WDC Block is a full-table blocking benchmark
-with a separate candidate-recall/reduction protocol. OpenEA is a closed-world graph-alignment
-benchmark: B2/B5/O0 are measurable, while O1-O7 remain not identifiable until
+with a separate candidate-recall/reduction protocol. OpenEA is a closed-world
+graph-alignment benchmark: B2/B5/O0 are measurable, while O1-O7 remain not identifiable until
 a validated DBpedia-Wikidata ontology mapping is supplied. Both 15K and 100K
-results are therefore scale controls, not ontology ablation evidence. DBP2.0's
-archive is pinned but its dangling-aware loader remains pending; OpenSanctions
-remains blocked by its token-gated monthly release.
+results are therefore scale controls, not ontology ablation evidence. DBP2.0
+is an open-world relation-only control: its runner is integrated, but its
+candidate recall is very low because the release provides no validated
+cross-vocabulary semantic mapping. OpenSanctions remains blocked by its
+token-gated monthly release.
 
 ## Hard-dataset execution
 
@@ -300,6 +301,17 @@ Example runs:
   --output benchmarks/entity_resolution/reports/openea-d-w-100k-v2.json \
   --csv-output benchmarks/entity_resolution/reports/openea-d-w-100k-v2.csv \
   --alignment-svg docs/evaluations/figures/openea-d-w-100k-v2-alignment.svg
+
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset dbp2_v0 \
+  --data-directory /private/tmp/ontology-research-dbp2/DBP2.0 \
+  --dbp2-max-posting-size 1000 \
+  --dbp2-max-candidates 50 \
+  --alignment-top-k 10 \
+  --bootstrap-resamples 2000 \
+  --output benchmarks/entity_resolution/reports/dbp2-v0.json \
+  --csv-output benchmarks/entity_resolution/reports/dbp2-v0.csv \
+  --dbp2-svg docs/evaluations/figures/dbp2-v0-alignment.svg
 ```
 
 The first executed hard-dataset results are recorded in
@@ -309,3 +321,6 @@ bounded candidate-generation caps, and 2,000 bootstrap resamples. Their raw
 archive remains outside Git; the generated JSON, CSV, and SVG artifacts are
 versioned in the repository. The 100K run is the scale result: it measured
 961.972 seconds and 1,424.16 MiB peak RSS on the recorded macOS arm64 host.
+The DBP2.0 run evaluates all three settings in both directions with explicit
+unlinked truth; it measured 13.115 seconds in the runner and 1,335.81 MiB peak
+RSS under the recorded relation-signature caps.
