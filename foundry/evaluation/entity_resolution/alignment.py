@@ -61,6 +61,14 @@ class AlignmentFold:
                     raise ValueError(f"{field_name}[{split}] contains an invalid entity identifier")
                 normalized[str(split)] = normalized_entities
             object.__setattr__(self, field_name, MappingProxyType(normalized))
+            seen_entities: set[str] = set()
+            for _split, entities in normalized.items():
+                overlap = seen_entities & set(entities)
+                if overlap:
+                    raise ValueError(
+                        f"{field_name} repeats entities across splits: {sorted(overlap)}"
+                    )
+                seen_entities.update(entities)
         for split, split_link_set in {
             "train": self.train_links,
             "validation": self.validation_links,
@@ -145,6 +153,22 @@ class AlignmentDataset:
                     )
                 if unlinked_left & left_known_for_split or unlinked_right & right_known_for_split:
                     raise ValueError(f"fold {number} {split} mixes linked and unlinked entities")
+        all_linked_left = {left for left, _ in links}
+        all_linked_right = {right for _, right in links}
+        all_unlinked_left = {
+            entity
+            for fold in normalized_folds.values()
+            for entities in fold.unlinked_left_by_split.values()
+            for entity in entities
+        }
+        all_unlinked_right = {
+            entity
+            for fold in normalized_folds.values()
+            for entities in fold.unlinked_right_by_split.values()
+            for entity in entities
+        }
+        if all_linked_left & all_unlinked_left or all_linked_right & all_unlinked_right:
+            raise ValueError("an entity cannot be linked in one split and unlinked in another")
         object.__setattr__(self, "links", links)
         object.__setattr__(self, "folds", MappingProxyType(normalized_folds))
         object.__setattr__(self, "manifest", _freeze_mapping(self.manifest))

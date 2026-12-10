@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 
 from foundry.evaluation.entity_resolution.alignment import (
+    AlignmentDataset,
+    AlignmentFold,
     OpenWorldAlignmentDataset,
     parse_dbp2_graph,
 )
@@ -108,6 +110,47 @@ def test_dbp2_loader_preserves_linked_and_unlinked_split_outcomes(tmp_path: Path
         "right-3": "left-3",
         "right-unlinked-test": None,
     }
+
+
+def test_alignment_contract_rejects_cross_split_unlinked_reuse(tmp_path: Path) -> None:
+    """Unlinked truth must not cross a split boundary or change label later."""
+    manifest_directory, data_directory = _write_fixture(tmp_path)
+    dataset = load_named_dataset(
+        "fixture_dbp2",
+        manifest_directory=manifest_directory,
+        data_directory=data_directory,
+    )
+    assert isinstance(dataset, OpenWorldAlignmentDataset)
+    base = dataset.settings["toy"]
+    with pytest.raises(ValueError, match="repeats entities across splits"):
+        AlignmentFold(
+            fold=1,
+            train_links=base.folds[1].train_links,
+            validation_links=base.folds[1].validation_links,
+            test_links=base.folds[1].test_links,
+            unlinked_left_by_split={
+                "train": ("left-unlinked-train",),
+                "test": ("left-unlinked-train",),
+            },
+        )
+
+    with pytest.raises(ValueError, match="linked in one split and unlinked"):
+        AlignmentDataset(
+            name=base.name,
+            version=base.version,
+            left_records=base.left_records,
+            right_records=base.right_records,
+            links=base.links,
+            folds={
+                1: AlignmentFold(
+                    fold=1,
+                    train_links=base.folds[1].train_links,
+                    validation_links=base.folds[1].validation_links,
+                    test_links=base.folds[1].test_links,
+                    unlinked_left_by_split={"train": ("left-2",)},
+                )
+            },
+        )
 
 
 def test_dbp2_runner_is_deterministic_and_does_not_measure_ontology_without_mapping(
