@@ -313,6 +313,102 @@
         "Bound result rows and reject malformed source identifiers.",
         "Retain edm:rights, record URL and retrieval metadata when supplied; API keys stay outside manifests and logs."
       ]
+    },
+    {
+      "id": "icst-com",
+      "identifier": "http://publications.europa.eu/resource/dataset/icst-com",
+      "record_schema": "EU Vocabularies ICST-COM SKOS/XKOS export; schema 1",
+      "license": "NOASSERTION; retain EU Vocabularies dataset terms until asset reuse is reviewed",
+      "storage_policy": "Store the exact bounded RDF export as a content-addressed snapshot outside the repository.",
+      "redistribution_policy": "Keep the dataset URI, version and Publications Office attribution; do not publish a derived copy until the asset terms are confirmed.",
+      "freshness_policy": "Refresh when the EU Vocabularies dataset version changes; pin the version in source_version.",
+      "identifier_rules": "The ICST-COM concept IRI and notation are source-scoped identifiers; ship labels do not establish canonical identity.",
+      "mapping_rules": "Map SKOS concepts and broader links as maritime vocabulary references; crosswalks to AIS or other taxonomies remain review candidates.",
+      "data_quality_checks": [
+        "Require a bounded RDF payload with at least one SKOS concept.",
+        "Retain concept IRIs, notation, language-tagged labels and broader links.",
+        "Reject malformed or over-limit triple sets before snapshot publication."
+      ]
+    },
+    {
+      "id": "emsa-cise",
+      "identifier": "https://emsa.europa.eu/technical-specifications.html",
+      "record_schema": "EMSA CISE Data Model XML Schema 1.5.3; schema 1",
+      "license": "NOASSERTION; EMSA/JRC technical specification terms apply",
+      "storage_policy": "Store the exact bounded XML Schema bytes as a content-addressed snapshot outside the repository.",
+      "redistribution_policy": "Retain EMSA/JRC attribution and source version; do not imply that a schema vocabulary clears operational data rights.",
+      "freshness_policy": "Refresh when EMSA publishes a new CISE Data Model schema version; pin the schema version in source_version.",
+      "identifier_rules": "XML element/type names are source vocabulary terms, not canonical platform or vessel identities.",
+      "mapping_rules": "Map named schema declarations as reusable maritime vocabulary concepts; use CISE entity semantics for downstream mappings rather than copying an equipment hierarchy.",
+      "data_quality_checks": [
+        "Reject XML payloads with a DOCTYPE and enforce the bounded input limit.",
+        "Require at least one named element, type or enumeration declaration.",
+        "Preserve schema version and source URI on every normalized concept."
+      ]
+    },
+    {
+      "id": "dbpedia",
+      "identifier": "https://dbpedia.org/sparql",
+      "record_schema": "DBpedia SPARQL 1.1 JSON results; schema 1",
+      "license": "CC-BY-SA-3.0/GFDL source-derived content; verify release-specific terms",
+      "storage_policy": "Store bounded query responses as content-addressed snapshots outside the repository and pin the exact query.",
+      "redistribution_policy": "Preserve DBpedia/Wikimedia attribution and share-alike obligations; do not treat the endpoint as an authoritative equipment registry.",
+      "freshness_policy": "Refresh on demand with a bounded query and record endpoint, query hash and retrieval time.",
+      "identifier_rules": "DBpedia resource URI identifies a source resource; labels and abstracts are enrichment evidence only.",
+      "mapping_rules": "Map URI resources, labels, abstracts and owl:sameAs values to source-scoped entities/assertions; route reconciliation to candidate review.",
+      "data_quality_checks": [
+        "Require a SELECT JSON results envelope and a bounded row count.",
+        "Require HTTP(S) entity URIs and preserve language tags on labels and abstracts.",
+        "Never promote DBpedia label equality or owl:sameAs into a canonical merge automatically."
+      ]
+    },
+    {
+      "id": "wikipedia-dump",
+      "identifier": "https://dumps.wikimedia.org",
+      "record_schema": "Wikimedia MediaWiki XML content dump; schema 1",
+      "license": "CC BY-SA 4.0/GFDL for Wikipedia text; media rights are separate",
+      "storage_policy": "Store bounded dump bytes outside the repository; keep page/revision metadata and content hashes for replay.",
+      "redistribution_policy": "Preserve attribution and applicable share-alike terms; do not infer rights for images or embedded media.",
+      "freshness_policy": "Pin the dump date and wiki project; a new dump date creates a new source version.",
+      "identifier_rules": "Page ID plus revision ID identifies a document version; page title never establishes equipment identity.",
+      "mapping_rules": "Register bounded pages as document evidence; do not treat dump prose or infobox text as authoritative model identity.",
+      "data_quality_checks": [
+        "Require page ID, title, revision ID, timestamp and non-empty text for retained pages.",
+        "Bound decompressed bytes and page count during streaming parse.",
+        "Keep exact content hashes and route entity assertions through the document evidence policy."
+      ]
+    },
+    {
+      "id": "sipri-arms-transfers",
+      "identifier": "https://www.sipri.org/databases/armstransfers",
+      "record_schema": "SIPRI Arms Transfers Database export or report manifest; schema 1",
+      "license": "SIPRI terms; commercial use requires authorization and licensing",
+      "storage_policy": "Store authorized exports or report metadata outside the repository with a content hash and retrieval record.",
+      "redistribution_policy": "Do not redistribute SIPRI data without the applicable authorization; keep source reports as document evidence.",
+      "freshness_policy": "Pin the SIPRI release year and query/export parameters; refresh after an official annual update.",
+      "identifier_rules": "A SIPRI transfer/register row is a source record, not a canonical equipment or country identity.",
+      "mapping_rules": "Register reports and authorized rows as research context; do not infer an equipment model from a designation without independent evidence.",
+      "data_quality_checks": [
+        "Require source release/query metadata and a stable row or document identifier.",
+        "Preserve uncertainty markers and source-reported supplier/recipient labels.",
+        "Reject redistribution mode unless the caller supplies an authorized license declaration."
+      ]
+    },
+    {
+      "id": "unroca",
+      "identifier": "https://www.unroca.org",
+      "record_schema": "UN Register of Conventional Arms report or export manifest; schema 1",
+      "license": "UN source terms; verify dataset-specific reuse and national submission notices",
+      "storage_policy": "Store official report/document bytes outside the repository with source URL, report year and content hash.",
+      "redistribution_policy": "Retain UN attribution and national submission context; keep records as reported evidence rather than canonical truth.",
+      "freshness_policy": "Refresh by reporting year and preserve the Secretary-General report or database revision used.",
+      "identifier_rules": "A report, national submission or transfer row is a source record; reported labels do not establish canonical identity.",
+      "mapping_rules": "Register UNROCA reports and bounded row manifests as document/research evidence; preserve the seven-plus-one category context.",
+      "data_quality_checks": [
+        "Require report year, source URL and stable document or row identifier.",
+        "Preserve the reporting state and any nil/unknown values without filling them by inference.",
+        "Route any equipment-name reconciliation to independent review."
+      ]
     }
   ]
 }

@@ -77,6 +77,9 @@ source versions remain separate assertions and can be arbitrated downstream.
 | NHTSA vPIC | `parse_nhtsa_vpic_json`, `--source nhtsa-vpic` | US make/model entities and model-year assertions | `NOASSERTION`; public API access does not imply bulk redistribution |
 | Smithsonian Open Access | `parse_smithsonian_search_json`, `--source smithsonian` | Eligible historical equipment records as physical-asset references | CC0/public-domain evidence required by default; retain per-item rights |
 | Europeana | `parse_europeana_search_json`, `--source europeana` | Metadata-only historical equipment records as physical-asset references | CC0 for Europeana metadata; preserve each item's `edm:rights`; no media download |
+| ICST-COM | `parse_skos_rdf`, `--source icst-com` | EU ship-type concepts, notation, labels and broader links | `NOASSERTION` until dataset asset terms are reviewed; retain EU Vocabularies attribution |
+| EMSA CISE | `parse_xml_schema_vocabulary`, `--source emsa-cise` | CISE XML Schema element/type/enumeration vocabulary | `NOASSERTION`; retain EMSA/JRC source version and schema attribution |
+| DBpedia | `parse_dbpedia_sparql_json`, `--source dbpedia` | Source resources, multilingual labels, abstracts and `owl:sameAs` evidence | Preserve DBpedia/Wikimedia attribution and share-alike obligations; enrichment only |
 
 The exact source registry entries are in
 [`config/source_registry.json`](../../config/source_registry.json). Source
@@ -101,6 +104,16 @@ The source contracts are deliberately conservative:
 - [OpenDroneList](https://github.com/dronetag/opendronelist) is community data;
   the adapter records the pinned Git commit and treats its fields as
   source-reported reference data, not certification or safety evidence.
+- [ICST-COM in EU Vocabularies](http://publications.europa.eu/resource/dataset/icst-com)
+  is consumed as a source-scoped SKOS vocabulary. Its notation and broader
+  links are retained; they do not become canonical vessel identities.
+- [EMSA CISE technical specifications](https://emsa.europa.eu/technical-specifications.html)
+  publish the CISE Data Model XML Schema. The adapter turns named schema
+  declarations into reusable vocabulary concepts without treating schema
+  names as equipment records.
+- [DBpedia SPARQL](https://www.dbpedia.org/resources/sparql/) is a bounded
+  enrichment lane. The public endpoint is subject to fair-use limits, and
+  `owl:sameAs` is retained as evidence for review rather than automatic merge.
 
 ## Commands
 
@@ -167,6 +180,27 @@ make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
   --source faa --path /path/to/ReleasableAircraft.zip --max-models 500'
 ```
 
+Replay linked-data payloads from local files:
+
+```bash
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source icst-com --path /path/to/icst-com.ttl --rdf-format turtle \
+  --source-version eu-vocabularies-2009 --root /path/to/reference'
+
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source emsa-cise --path /path/to/cise-model.xsd \
+  --source-version cise-data-model-1.5.3 --root /path/to/reference'
+
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source dbpedia --path /path/to/select-results.json \
+  --source-version dbpedia-release-or-query-v1 --root /path/to/reference'
+```
+
+For DBpedia network access, pass an explicit bounded `--sparql-query`; the
+adapter appends `LIMIT` when the query does not already contain one. CISE and
+ICST-COM fetches require an explicit `--url` or local payload so the source
+release is always pinned by the caller.
+
 ## Validation and entity resolution
 
 The normalized records are checked at several boundaries:
@@ -178,9 +212,11 @@ The normalized records are checked at several boundaries:
    typed literal forms, source metadata, and timezone-aware retrieval times.
 3. `write_reference_snapshot` deduplicates by stable source-record key and
    publishes concepts, entities, and assertions atomically through a manifest.
-4. The ontology and SHACL checks validate the equipment vocabulary and the
+4. RDF/SKOS, XML Schema and SPARQL JSON records use the same source-scoped
+   contract; triple, row, concept and payload limits fail closed.
+5. The ontology and SHACL checks validate the equipment vocabulary and the
    source-record/specification shapes.
-5. Cross-source links remain candidates until the existing identity policy has
+6. Cross-source links remain candidates until the existing identity policy has
    accepted them. A matching manufacturer name or model label is not sufficient
    evidence for a canonical merge.
 
@@ -228,14 +264,12 @@ establish global completeness:
   clear every image or derivative.
 - Wikidata is a broad starting graph, not a sole source of truth.
 
-The next source adapters should be added through the same contract: additional
-Smithsonian datasets for historical enrichment, EMSA CISE and
-ICST-COM for maritime vocabulary reuse, SIPRI/UNROCA for research context, and
-DBpedia for enrichment and reconciliation. Commercial Janes/IISS material is
-kept as a benchmark or authorized-input integration until redistribution terms
-are explicit. Wikipedia dumps, reports, and documents should enter as
-`SourceRecord`/document evidence rather than being treated as authoritative
-model identity.
+The linked-data adapters now cover EMSA CISE, ICST-COM and DBpedia. Wikipedia
+dumps and SIPRI/UNROCA remain document-evidence inputs: their source contracts
+are registered, but their text/reports must be supplied as an authorized local
+payload and are not converted into canonical model identity. Commercial
+Janes/IISS material remains an authorized-input benchmark until redistribution
+terms are explicit.
 
 ## KPI status
 

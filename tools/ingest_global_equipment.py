@@ -52,6 +52,26 @@ from foundry.reference_sources.global_equipment import (  # noqa: E402
     parse_opendronelist_csv,
     parse_smithsonian_search_json,
 )
+from foundry.reference_sources.linked_data import (  # noqa: E402
+    DBPEDIA_LICENSE_ID,
+    DBPEDIA_LICENSE_URL,
+    DBPEDIA_SOURCE_ID,
+    DBPEDIA_SOURCE_URL,
+    DBPEDIA_SOURCE_VERSION,
+    EMSA_CISE_LICENSE_ID,
+    EMSA_CISE_SOURCE_ID,
+    EMSA_CISE_SOURCE_URL,
+    EMSA_CISE_SOURCE_VERSION,
+    ICST_COM_LICENSE_ID,
+    ICST_COM_SOURCE_ID,
+    ICST_COM_SOURCE_URL,
+    ICST_COM_SOURCE_VERSION,
+    LinkedDataSourceError,
+    build_dbpedia_sparql_url,
+    parse_dbpedia_sparql_json,
+    parse_skos_rdf,
+    parse_xml_schema_vocabulary,
+)
 from foundry.reference_sources.raw import RawSnapshotError, write_raw_snapshot  # noqa: E402
 
 FAA_SOURCE_VERSION = "faa-acftref-local"
@@ -84,7 +104,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--source",
         required=True,
-        choices=("faa", "opendronelist", "nhtsa-vpic", "smithsonian", "europeana"),
+        choices=(
+            "faa",
+            "opendronelist",
+            "nhtsa-vpic",
+            "smithsonian",
+            "europeana",
+            "icst-com",
+            "emsa-cise",
+            "dbpedia",
+        ),
     )
     parser.add_argument("--path", type=Path, help="read a previously downloaded source payload")
     parser.add_argument("--root", type=Path, default=default_reference_root())
@@ -101,6 +130,26 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--make-id", help="vPIC make ID required for --endpoint-kind models")
     parser.add_argument("--query", default="aircraft", help="Smithsonian EDAN search query")
     parser.add_argument(
+        "--sparql-query",
+        help="bounded SELECT query for --source dbpedia; local payloads use --path",
+    )
+    parser.add_argument(
+        "--url",
+        help="explicit URL for an archived linked-data payload; prefer --path for replay",
+    )
+    parser.add_argument(
+        "--rdf-format",
+        choices=("turtle", "xml", "json-ld", "nt", "n3", "trig"),
+        help="RDF serialization for --source icst-com",
+    )
+    parser.add_argument("--scheme-id", help="source vocabulary scheme IRI")
+    parser.add_argument(
+        "--entity-kind",
+        default="equipment_model",
+        choices=("vehicle_model", "vehicle_family", "equipment_model", "physical_asset", "system"),
+        help="reference entity kind for --source dbpedia",
+    )
+    parser.add_argument(
         "--api-key",
         help="Smithsonian or Europeana API key; prefer the matching environment variable",
     )
@@ -111,6 +160,46 @@ def _parser() -> argparse.ArgumentParser:
 
 def _non_faa_input(args: argparse.Namespace) -> tuple[bytes, str, str, str]:
     """Resolve one non-FAA payload and its source metadata."""
+    if args.source in {"icst-com", "emsa-cise", "dbpedia"}:
+        defaults = {
+            "icst-com": (ICST_COM_SOURCE_VERSION, ICST_COM_SOURCE_URL, "application/rdf+xml"),
+            "emsa-cise": (EMSA_CISE_SOURCE_VERSION, EMSA_CISE_SOURCE_URL, "application/xml"),
+            "dbpedia": (
+                DBPEDIA_SOURCE_VERSION,
+                DBPEDIA_SOURCE_URL,
+                "application/sparql-results+json",
+            ),
+        }
+        source_version, default_url, content_type = defaults[args.source]
+        source_url = args.url or default_url
+        if args.path:
+            return (
+                _read_path(args.path),
+                args.source_version or source_version,
+                source_url,
+                content_type,
+            )
+        if args.source == "dbpedia":
+            if not args.sparql_query:
+                raise GlobalEquipmentSourceError(
+                    "DBpedia fetch requires --path, --url or --sparql-query"
+                )
+            request_url = build_dbpedia_sparql_url(
+                endpoint=source_url,
+                query=args.sparql_query,
+                max_rows=args.rows,
+            )
+        elif args.url:
+            request_url = args.url
+        else:
+            raise GlobalEquipmentSourceError(f"{args.source} fetch requires --path or --url")
+        return (
+            fetch_source_bytes(request_url, timeout=args.timeout),
+            args.source_version or source_version,
+            request_url,
+            content_type,
+        )
+
     if args.source == "opendronelist":
         source_version = args.source_version or OPENDRONELIST_SOURCE_VERSION
         source_url = OPENDRONELIST_SOURCE_URL if args.path else OPENDRONELIST_RAW_URL
@@ -193,6 +282,40 @@ def _parse_non_faa(
     retrieved_at: str,
 ) -> tuple[NormalizedRecord, ...]:
     """Map one archived non-FAA payload into typed normalized records."""
+    if args.source == "icst-com":
+        return parse_skos_rdf(
+            payload,
+            source_id=ICST_COM_SOURCE_ID,
+            source_version=source_version,
+            license_id=ICST_COM_LICENSE_ID,
+            retrieved_at=retrieved_at,
+            source_uri=ICST_COM_SOURCE_URL,
+            rdf_format=args.rdf_format,
+            fallback_scheme_id=args.scheme_id or "urn:source:icst-com",
+            max_concepts=args.max_records,
+        )
+    if args.source == "emsa-cise":
+        return parse_xml_schema_vocabulary(
+            payload,
+            source_id=EMSA_CISE_SOURCE_ID,
+            source_version=source_version,
+            license_id=EMSA_CISE_LICENSE_ID,
+            retrieved_at=retrieved_at,
+            source_uri=EMSA_CISE_SOURCE_URL,
+            scheme_id=args.scheme_id or "urn:source:emsa-cise",
+            max_concepts=args.max_records,
+        )
+    if args.source == "dbpedia":
+        return parse_dbpedia_sparql_json(
+            payload,
+            source_version=source_version,
+            license_id=DBPEDIA_LICENSE_ID,
+            license_url=DBPEDIA_LICENSE_URL,
+            retrieved_at=retrieved_at,
+            source_uri=DBPEDIA_SOURCE_URL,
+            entity_kind=args.entity_kind,
+            max_records=args.max_records,
+        )
     if args.source == "opendronelist":
         return parse_opendronelist_csv(
             payload,
@@ -261,18 +384,27 @@ def main() -> int:
                 "nhtsa-vpic": NHTSA_VPIC_SOURCE_ID,
                 "smithsonian": SMITHSONIAN_SOURCE_ID,
                 "europeana": EUROPEANA_SOURCE_ID,
+                "icst-com": ICST_COM_SOURCE_ID,
+                "emsa-cise": EMSA_CISE_SOURCE_ID,
+                "dbpedia": DBPEDIA_SOURCE_ID,
             }[args.source]
             license_id = {
                 "opendronelist": OPENDRONELIST_LICENSE_ID,
                 "nhtsa-vpic": NHTSA_VPIC_LICENSE_ID,
                 "smithsonian": SMITHSONIAN_LICENSE_ID,
                 "europeana": EUROPEANA_LICENSE_ID,
+                "icst-com": ICST_COM_LICENSE_ID,
+                "emsa-cise": EMSA_CISE_LICENSE_ID,
+                "dbpedia": DBPEDIA_LICENSE_ID,
             }[args.source]
             license_url = {
                 "opendronelist": OPENDRONELIST_LICENSE_URL,
                 "nhtsa-vpic": None,
                 "smithsonian": SMITHSONIAN_LICENSE_URL,
                 "europeana": EUROPEANA_LICENSE_URL,
+                "icst-com": None,
+                "emsa-cise": None,
+                "dbpedia": DBPEDIA_LICENSE_URL,
             }[args.source]
             raw_info = write_raw_snapshot(
                 payload,
@@ -290,6 +422,7 @@ def main() -> int:
     except (
         FaaAircraftReferenceError,
         GlobalEquipmentSourceError,
+        LinkedDataSourceError,
         OSError,
         ReferenceLaneError,
         RawSnapshotError,
