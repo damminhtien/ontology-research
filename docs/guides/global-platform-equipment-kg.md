@@ -184,12 +184,36 @@ The normalized records are checked at several boundaries:
    accepted them. A matching manufacturer name or model label is not sufficient
    evidence for a canonical merge.
 
+Build a candidate-only entity review between two normalized sources:
+
+```bash
+make global-equipment-entity-review GLOBAL_EQUIPMENT_REVIEW_ARGS='\
+  --root /path/to/reference \
+  --source-id opendronelist --source-kind equipment_model \
+  --target-id wikidata --target-kind vehicle_model \
+  --output /path/to/review/opendronelist-wikidata.json'
+```
+
+The report keeps both snapshot IDs and content hashes, source versions, source
+record keys, labels, matching method, ranking score, and an evidence locator.
+Exact normalized labels and bounded token-Jaccard matches are emitted as
+`candidate` with `review_required=true`; the score is not a probability. The
+command does not append identity events, accept a crosswalk, or merge entities.
+It can therefore compare equipment models, vehicle models, physical assets, or
+manufacturers by selecting the corresponding `--source-kind` and
+`--target-kind` values. Existing source-scoped record diffs use the same
+normalized snapshot contract:
+
+```bash
+make global-equipment-diff GLOBAL_EQUIPMENT_DIFF_ARGS='\
+  --root /path/to/reference --source-id europeana'
+```
+
 The initial source adapters intentionally do not write the event log or a
-canonical entity table. A future promotion job can consume the normalized
-snapshot, create candidate matches, attach evidence, and require review before
-emitting canonical assertions. This allows the same source payload to be
-replayed with improved matching rules without re-fetching or losing the prior
-assertions.
+canonical entity table. A later promotion job can consume the review report,
+attach adjudicated evidence, and emit canonical assertions only after the
+identity policy accepts them. The source payload and previous assertions
+remain replayable while that review is pending.
 
 ## Scope and deferred sources
 

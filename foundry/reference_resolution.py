@@ -114,6 +114,138 @@ class ReferenceConceptCrosswalkCandidate:
         )
 
 
+@dataclass(frozen=True)
+class ReferenceEntityMatchCandidate:
+    """A review-only label candidate between source-scoped entities."""
+
+    source_entity: ReferenceEntity
+    target_entity: ReferenceEntity
+    candidate_method: str
+    ranking_score: float
+    mapping_basis: str
+    retrieved_at: str
+
+    @property
+    def review_required(self) -> bool:
+        """Entity labels never establish canonical identity by themselves."""
+        return True
+
+    @property
+    def evidence_locator(self) -> str:
+        """Return both source-record keys used to generate this candidate."""
+        return f"{self.source_entity.source_record_key}|{self.target_entity.source_record_key}"
+
+
+def propose_reference_entity_candidates(
+    source_entities: tuple[ReferenceEntity, ...] | list[ReferenceEntity],
+    target_entities: tuple[ReferenceEntity, ...] | list[ReferenceEntity],
+    *,
+    source_kinds: frozenset[str] | set[str] | None = None,
+    target_kinds: frozenset[str] | set[str] | None = None,
+    minimum_similarity: float = 0.5,
+    retrieved_at: str | None = None,
+) -> tuple[ReferenceEntityMatchCandidate, ...]:
+    """Suggest cross-source entity matches from same-language names.
+
+    Exact labels and token-Jaccard matches are candidates only. The function
+    intentionally does not call the canonical identity writer, create merge
+    events, or select one target when several source records share a label.
+    """
+    if not 0.0 <= minimum_similarity <= 1.0:
+        raise ValueError("minimum_similarity must be between zero and one")
+    sources = tuple(
+        entity
+        for entity in source_entities
+        if source_kinds is None or entity.entity_kind in source_kinds
+    )
+    targets = tuple(
+        entity
+        for entity in target_entities
+        if target_kinds is None or entity.entity_kind in target_kinds
+    )
+    target_labels: list[tuple[ReferenceEntity, str, str, frozenset[str]]] = []
+    exact_index: dict[tuple[str, str], set[int]] = {}
+    token_index: dict[tuple[str, str], set[int]] = {}
+    for target in targets:
+        for label in target.names:
+            normalized = _normalized_label(label.value)
+            if not normalized:
+                continue
+            index = len(target_labels)
+            tokens = frozenset(normalized.split())
+            target_labels.append((target, label.language, normalized, tokens))
+            exact_index.setdefault((label.language, normalized), set()).add(index)
+            for token in tokens:
+                token_index.setdefault((label.language, token), set()).add(index)
+    common_tokens = {
+        key for key, posting in token_index.items() if len(posting) > _COMMON_TOKEN_POSTING_LIMIT
+    }
+    retrieval_time = retrieved_at or _latest_retrieval_time((*sources, *targets))
+    candidates: dict[tuple[str, str], ReferenceEntityMatchCandidate] = {}
+    for source in sources:
+        matching_by_target: dict[int, list[tuple[float, str, str]]] = {}
+        for label in source.names:
+            normalized_source = _normalized_label(label.value)
+            if not normalized_source:
+                continue
+            source_tokens = frozenset(normalized_source.split())
+            possible_targets = _concept_candidate_target_indexes(
+                label.language,
+                normalized_source,
+                source_tokens,
+                exact_index,
+                token_index,
+                common_tokens,
+            )
+            for target_index in possible_targets:
+                target, _, normalized_target, target_tokens = target_labels[target_index]
+                if source.source_id == target.source_id:
+                    continue
+                if normalized_source == normalized_target:
+                    matching_by_target.setdefault(target_index, []).append(
+                        (
+                            1.0,
+                            "exact_normalized_label",
+                            "same normalized language-tagged entity label; candidate only",
+                        )
+                    )
+                    continue
+                shared_tokens = source_tokens & target_tokens
+                union_tokens = source_tokens | target_tokens
+                similarity = len(shared_tokens) / len(union_tokens) if union_tokens else 0.0
+                if len(shared_tokens) >= 2 and similarity >= minimum_similarity:
+                    matching_by_target.setdefault(target_index, []).append(
+                        (
+                            similarity,
+                            "token_jaccard",
+                            "shared normalized language-tagged entity-name tokens; candidate only",
+                        )
+                    )
+        for target_index, matching_scores in matching_by_target.items():
+            target = target_labels[target_index][0]
+            score, method, basis = max(matching_scores, key=lambda item: (item[0], item[1]))
+            key = (source.source_record_key, target.source_record_key)
+            current = candidates.get(key)
+            if current is None or score > current.ranking_score:
+                candidates[key] = ReferenceEntityMatchCandidate(
+                    source_entity=source,
+                    target_entity=target,
+                    candidate_method=method,
+                    ranking_score=score,
+                    mapping_basis=basis,
+                    retrieved_at=retrieval_time,
+                )
+    return tuple(
+        sorted(
+            candidates.values(),
+            key=lambda candidate: (
+                candidate.source_entity.source_record_key,
+                candidate.target_entity.source_record_key,
+            ),
+        )
+    )
+
+
 def _crosswalk_assertions(
     *,
     crosswalk_id: str,
