@@ -76,6 +76,7 @@ source versions remain separate assertions and can be arbitrated downstream.
 | OpenDroneList | `parse_opendronelist_csv`, `--source opendronelist` | Manufacturers, equipment models, class concepts, numeric specs, camera/toy flags | MIT as declared by the repository; pin the upstream commit |
 | NHTSA vPIC | `parse_nhtsa_vpic_json`, `--source nhtsa-vpic` | US make/model entities and model-year assertions | `NOASSERTION`; public API access does not imply bulk redistribution |
 | Smithsonian Open Access | `parse_smithsonian_search_json`, `--source smithsonian` | Eligible historical equipment records as physical-asset references | CC0/public-domain evidence required by default; retain per-item rights |
+| Europeana | `parse_europeana_search_json`, `--source europeana` | Metadata-only historical equipment records as physical-asset references | CC0 for Europeana metadata; preserve each item's `edm:rights`; no media download |
 
 The exact source registry entries are in
 [`config/source_registry.json`](../../config/source_registry.json). Source
@@ -94,6 +95,9 @@ The source contracts are deliberately conservative:
 - [Smithsonian Open Access](https://www.si.edu/openaccess/faq) permits CC0
   use for eligible records/media, but item-level restrictions still govern
   individual records and images.
+- [Europeana metadata terms](https://www.europeana.eu/eu/rights/terms-of-use)
+  publish Europeana metadata under CC0, while digital-object rights remain
+  item-specific and are communicated through `edm:rights`.
 - [OpenDroneList](https://github.com/dronetag/opendronelist) is community data;
   the adapter records the pinned Git commit and treats its fields as
   source-reported reference data, not certification or safety evidence.
@@ -138,6 +142,20 @@ export SMITHSONIAN_API_KEY='...'
 make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
   --source smithsonian --query aircraft --rows 100'
 ```
+
+Fetch Europeana metadata with a runtime API key:
+
+```bash
+export EUROPEANA_API_KEY='...'
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+  --source europeana --query aircraft --rows 100'
+```
+
+The Europeana adapter calls the Search API and stores metadata only. Its
+source-level license is CC0 for that metadata, while an `edm:rights` assertion
+is retained for each result when supplied. Thumbnails and provider content are
+not downloaded or cleared by this ingestion path; an API key is never written
+to a raw manifest.
 
 The Smithsonian raw manifest stores the public API base URL, not the query
 string or API key. Keys must never be placed in source files, manifests,
@@ -186,8 +204,8 @@ establish global completeness:
   clear every image or derivative.
 - Wikidata is a broad starting graph, not a sole source of truth.
 
-The next source adapters should be added through the same contract: Europeana
-and additional Smithsonian datasets for historical enrichment, EMSA CISE and
+The next source adapters should be added through the same contract: additional
+Smithsonian datasets for historical enrichment, EMSA CISE and
 ICST-COM for maritime vocabulary reuse, SIPRI/UNROCA for research context, and
 DBpedia for enrichment and reconciliation. Commercial Janes/IISS material is
 kept as a benchmark or authorized-input integration until redistribution terms

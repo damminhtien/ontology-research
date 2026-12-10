@@ -297,6 +297,22 @@
         "Skip records without explicit CC0 or public-domain evidence when open-access filtering is enabled.",
         "Retain the source record locator and per-item rights fragment for review."
       ]
+    },
+    {
+      "id": "europeana",
+      "identifier": "https://api.europeana.eu/record/v2/",
+      "record_schema": "Europeana Search API JSON items; schema 1",
+      "license": "CC0-1.0 for Europeana metadata; digital-object rights are item-specific",
+      "storage_policy": "Store bounded Search API responses as content-addressed snapshots outside the repository; do not archive thumbnails or provider content.",
+      "redistribution_policy": "Metadata may be reused under CC0; retain Europeana, aggregator and provider attribution and preserve each item's edm:rights value.",
+      "freshness_policy": "Fetch on demand or on a scheduled cadence; pin the query, API version and retrieval timestamp.",
+      "identifier_rules": "Europeana record ID identifies a source record; title or provider matching never establishes canonical identity.",
+      "mapping_rules": "Map metadata-only records to physical-asset references and keep item rights as source assertions; do not infer condition, ownership or current operational status.",
+      "data_quality_checks": [
+        "Require a JSON items list and non-empty record ID and title.",
+        "Bound result rows and reject malformed source identifiers.",
+        "Retain edm:rights, record URL and retrieval metadata when supplied; API keys stay outside manifests and logs."
+      ]
     }
   ]
 }

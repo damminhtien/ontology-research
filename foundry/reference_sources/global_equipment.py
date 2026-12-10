@@ -46,6 +46,7 @@ EQUIPMENT_MANUFACTURED_BY = f"{EQUIPMENT_NS}manufacturedBy"
 EQUIPMENT_HAS_CAMERA = f"{EQUIPMENT_NS}hasCamera"
 EQUIPMENT_IS_TOY = f"{EQUIPMENT_NS}isToy"
 EQUIPMENT_MODEL_YEAR = f"{EQUIPMENT_NS}modelYear"
+DCTERMS_RIGHTS = "http://purl.org/dc/terms/rights"
 
 OPENDRONELIST_SOURCE_ID = normalize_source_id("opendronelist")
 OPENDRONELIST_SOURCE_URL = "https://github.com/dronetag/opendronelist"
@@ -70,6 +71,13 @@ SMITHSONIAN_SOURCE_URL = "https://api.si.edu/openaccess/"
 SMITHSONIAN_LICENSE_ID = "CC0-1.0-eligible"
 SMITHSONIAN_LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
 SMITHSONIAN_RECORD_SCHEME = "urn:source:smithsonian:record"
+
+EUROPEANA_SOURCE_ID = normalize_source_id("europeana")
+EUROPEANA_SOURCE_URL = "https://api.europeana.eu/record/v2/"
+EUROPEANA_SEARCH_URL = f"{EUROPEANA_SOURCE_URL}search.json"
+EUROPEANA_LICENSE_ID = "CC0-1.0"
+EUROPEANA_LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
+EUROPEANA_RECORD_SCHEME = "urn:source:europeana:record"
 
 GRAM_UNIT = "urn:unit:gram"
 MINUTE_UNIT = "urn:unit:minute"
@@ -732,6 +740,107 @@ def parse_smithsonian_search_json(
     return tuple(sorted(records, key=lambda record: record.source_record_key))
 
 
+def _europeana_items(payload: Mapping[str, object]) -> list[Mapping[str, object]]:
+    """Extract search result items from the Europeana response envelope."""
+    items = payload.get("items")
+    if not isinstance(items, list):
+        raise GlobalEquipmentSourceError("Europeana response must contain an items list")
+    return [item for item in items if isinstance(item, Mapping)]
+
+
+def _europeana_text(row: Mapping[str, object], *names: str) -> str:
+    """Read a scalar or language-map Europeana field."""
+    for name in names:
+        value = row.get(name)
+        if isinstance(value, Mapping):
+            values = value.values()
+        elif isinstance(value, (list, tuple)):
+            values = value
+        else:
+            values = (value,)
+        for candidate in values:
+            if isinstance(candidate, str) and candidate.strip():
+                return _text(candidate, field=name)
+    return ""
+
+
+def parse_europeana_search_json(
+    content: bytes,
+    *,
+    source_version: str,
+    retrieved_at: str | None = None,
+    max_records: int = 100,
+    source_uri: str = EUROPEANA_SOURCE_URL,
+) -> tuple[NormalizedRecord, ...]:
+    """Parse Europeana metadata into physical-asset references.
+
+    Europeana metadata is CC0, while the rights of a referenced digital object
+    remain item-specific. This adapter stores metadata only and keeps an
+    ``edmRights`` assertion when the search result reports one.
+    """
+    payload = _json_payload(content, label="Europeana")
+    retrieved = _retrieval_time(retrieved_at)
+    limit = _max_records(max_records)
+    records: list[ReferenceEntity] = []
+    assertions: list[ReferenceAssertion] = []
+    seen: set[str] = set()
+    for index, row in enumerate(_europeana_items(payload), start=1):
+        raw_identifier = _europeana_text(row, "id")
+        title = _europeana_text(row, "title", "dcTitleLangAware", "dcTitle")
+        if not raw_identifier or not title:
+            raise GlobalEquipmentSourceError(f"Europeana row {index} lacks id or title")
+        identifier = raw_identifier.lstrip("/")
+        if not _QID_OR_CODE.fullmatch(identifier):
+            raise GlobalEquipmentSourceError(
+                f"Europeana row {index} has an invalid source identifier"
+            )
+        if identifier in seen:
+            continue
+        seen.add(identifier)
+        record_url = _europeana_text(row, "guid", "link", "edmIsShownAt")
+        evidence = record_url or (f"{source_uri}#record-{urllib.parse.quote(identifier, safe='')}")
+        record = _entity(
+            source_id=EUROPEANA_SOURCE_ID,
+            source_version=source_version,
+            license_id=EUROPEANA_LICENSE_ID,
+            license_url=EUROPEANA_LICENSE_URL,
+            retrieved_at=retrieved,
+            entity_kind="physical_asset",
+            scheme_id=EUROPEANA_RECORD_SCHEME,
+            identifier=identifier,
+            names=(ReferenceLabel("en", title),),
+            record_id=f"record:{identifier}",
+        )
+        records.append(record)
+        rights = _europeana_text(row, "edmRights", "rights")
+        if rights:
+            rights_is_iri = bool(urllib.parse.urlparse(rights).scheme)
+            assertions.append(
+                _assertion(
+                    source_id=EUROPEANA_SOURCE_ID,
+                    source_version=source_version,
+                    license_id=EUROPEANA_LICENSE_ID,
+                    license_url=EUROPEANA_LICENSE_URL,
+                    retrieved_at=retrieved,
+                    subject=reference_entity_iri(record),
+                    predicate=DCTERMS_RIGHTS,
+                    record_id=f"record:{identifier}:rights",
+                    evidence_locator=evidence,
+                    object_kind="entity" if rights_is_iri else "literal",
+                    object_id=rights if rights_is_iri else None,
+                    literal_value=None if rights_is_iri else rights,
+                    datatype_iri=(
+                        None if rights_is_iri else "http://www.w3.org/2001/XMLSchema#string"
+                    ),
+                )
+            )
+        if len(records) >= limit:
+            break
+    if not records:
+        raise GlobalEquipmentSourceError("Europeana response contains no usable records")
+    return tuple(sorted((*records, *assertions), key=lambda record: record.source_record_key))
+
+
 def build_nhtsa_vpic_url(*, endpoint_kind: str, make_id: str | None = None) -> str:
     """Build a bounded vPIC JSON endpoint URL."""
     if endpoint_kind == "makes":
@@ -752,6 +861,18 @@ def build_smithsonian_search_url(*, query: str, api_key: str, rows: int = 100) -
         raise GlobalEquipmentSourceError("rows must be between 1 and 100")
     params = urllib.parse.urlencode({"q": query_text, "api_key": api_key, "rows": rows})
     return f"{SMITHSONIAN_SOURCE_URL}api/v1.0/search?{params}"
+
+
+def build_europeana_search_url(*, query: str, api_key: str, rows: int = 100) -> str:
+    """Build a bounded Europeana Search API URL."""
+    query_text = _text(query, field="query")
+    _text(api_key, field="api_key")
+    if isinstance(rows, bool) or not 1 <= rows <= 100:
+        raise GlobalEquipmentSourceError("rows must be between 1 and 100")
+    params = urllib.parse.urlencode(
+        {"query": query_text, "wskey": api_key, "rows": rows, "profile": "standard"}
+    )
+    return f"{EUROPEANA_SEARCH_URL}?{params}"
 
 
 def fetch_source_bytes(url: str, *, timeout: float = 60.0) -> bytes:

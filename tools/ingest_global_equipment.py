@@ -26,6 +26,10 @@ from foundry.reference_sources.faa_aircraft import (  # noqa: E402
     import_faa_acftref_file,
 )
 from foundry.reference_sources.global_equipment import (  # noqa: E402
+    EUROPEANA_LICENSE_ID,
+    EUROPEANA_LICENSE_URL,
+    EUROPEANA_SOURCE_ID,
+    EUROPEANA_SOURCE_URL,
     NHTSA_VPIC_LICENSE_ID,
     NHTSA_VPIC_SOURCE_ID,
     OPENDRONELIST_LICENSE_ID,
@@ -39,9 +43,11 @@ from foundry.reference_sources.global_equipment import (  # noqa: E402
     SMITHSONIAN_SOURCE_ID,
     SMITHSONIAN_SOURCE_URL,
     GlobalEquipmentSourceError,
+    build_europeana_search_url,
     build_nhtsa_vpic_url,
     build_smithsonian_search_url,
     fetch_source_bytes,
+    parse_europeana_search_json,
     parse_nhtsa_vpic_json,
     parse_opendronelist_csv,
     parse_smithsonian_search_json,
@@ -78,7 +84,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--source",
         required=True,
-        choices=("faa", "opendronelist", "nhtsa-vpic", "smithsonian"),
+        choices=("faa", "opendronelist", "nhtsa-vpic", "smithsonian", "europeana"),
     )
     parser.add_argument("--path", type=Path, help="read a previously downloaded source payload")
     parser.add_argument("--root", type=Path, default=default_reference_root())
@@ -94,7 +100,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--make-id", help="vPIC make ID required for --endpoint-kind models")
     parser.add_argument("--query", default="aircraft", help="Smithsonian EDAN search query")
-    parser.add_argument("--api-key", help="Smithsonian API key; prefer SMITHSONIAN_API_KEY")
+    parser.add_argument(
+        "--api-key",
+        help="Smithsonian or Europeana API key; prefer the matching environment variable",
+    )
     parser.add_argument("--rows", type=int, default=100)
     parser.add_argument("--timeout", type=float, default=60.0)
     return parser
@@ -128,6 +137,32 @@ def _non_faa_input(args: argparse.Namespace) -> tuple[bytes, str, str, str]:
             else fetch_source_bytes(source_url, timeout=args.timeout)
         )
         return payload, source_version, source_url, "application/json"
+
+    if args.source == "europeana":
+        api_key = args.api_key or os.environ.get("EUROPEANA_API_KEY")
+        if args.path:
+            return (
+                _read_path(args.path),
+                args.source_version or f"europeana-records-api-v2:{args.query}",
+                EUROPEANA_SOURCE_URL,
+                "application/json",
+            )
+        if not api_key:
+            raise GlobalEquipmentSourceError(
+                "Europeana fetch requires --api-key or EUROPEANA_API_KEY"
+            )
+        request_url = build_europeana_search_url(
+            query=args.query,
+            api_key=api_key,
+            rows=args.rows,
+        )
+        payload = fetch_source_bytes(request_url, timeout=args.timeout)
+        return (
+            payload,
+            args.source_version or f"europeana-records-api-v2:{args.query}",
+            EUROPEANA_SOURCE_URL,
+            "application/json",
+        )
 
     api_key = args.api_key or os.environ.get("SMITHSONIAN_API_KEY")
     if args.path:
@@ -170,6 +205,13 @@ def _parse_non_faa(
             payload,
             source_version=source_version,
             endpoint_kind=args.endpoint_kind,
+            retrieved_at=retrieved_at,
+            max_records=args.max_records,
+        )
+    if args.source == "europeana":
+        return parse_europeana_search_json(
+            payload,
+            source_version=source_version,
             retrieved_at=retrieved_at,
             max_records=args.max_records,
         )
@@ -218,16 +260,19 @@ def main() -> int:
                 "opendronelist": OPENDRONELIST_SOURCE_ID,
                 "nhtsa-vpic": NHTSA_VPIC_SOURCE_ID,
                 "smithsonian": SMITHSONIAN_SOURCE_ID,
+                "europeana": EUROPEANA_SOURCE_ID,
             }[args.source]
             license_id = {
                 "opendronelist": OPENDRONELIST_LICENSE_ID,
                 "nhtsa-vpic": NHTSA_VPIC_LICENSE_ID,
                 "smithsonian": SMITHSONIAN_LICENSE_ID,
+                "europeana": EUROPEANA_LICENSE_ID,
             }[args.source]
             license_url = {
                 "opendronelist": OPENDRONELIST_LICENSE_URL,
                 "nhtsa-vpic": None,
                 "smithsonian": SMITHSONIAN_LICENSE_URL,
+                "europeana": EUROPEANA_LICENSE_URL,
             }[args.source]
             raw_info = write_raw_snapshot(
                 payload,

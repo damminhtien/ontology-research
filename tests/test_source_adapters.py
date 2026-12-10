@@ -175,6 +175,7 @@ def test_source_registry_declares_storage_rights_freshness_and_quality() -> None
         "opendronelist",
         "nhtsa-vpic",
         "smithsonian-open-access",
+        "europeana",
     }
     for contract in contracts.values():
         assert contract.record_schema

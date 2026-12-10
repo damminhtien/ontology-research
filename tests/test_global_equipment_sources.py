@@ -19,9 +19,12 @@ from foundry.reference_sources.global_equipment import (
     EQUIPMENT_HAS_CLASSIFICATION,
     EQUIPMENT_HAS_SPECIFICATION,
     EQUIPMENT_MODEL_YEAR,
+    EUROPEANA_LICENSE_ID,
     GlobalEquipmentSourceError,
+    build_europeana_search_url,
     build_nhtsa_vpic_url,
     build_smithsonian_search_url,
+    parse_europeana_search_json,
     parse_nhtsa_vpic_json,
     parse_opendronelist_csv,
     parse_smithsonian_search_json,
@@ -141,6 +144,55 @@ def test_smithsonian_filters_rights_and_keeps_source_record_identity() -> None:
             source_version="edan-test",
             retrieved_at=RETRIEVED_AT,
         )
+
+
+def test_europeana_maps_metadata_and_preserves_item_rights() -> None:
+    content = json.dumps(
+        {
+            "items": [
+                {
+                    "id": "/2020601/https___example_org_aircraft_1",
+                    "title": ["Historic aircraft"],
+                    "guid": "https://www.europeana.eu/item/2020601/example-1",
+                    "edmRights": ["http://creativecommons.org/publicdomain/mark/1.0/"],
+                },
+                {
+                    "id": "/2020601/restricted",
+                    "title": ["Restricted aircraft"],
+                    "edmRights": ["http://rightsstatements.org/vocab/InC/1.0/"],
+                },
+            ]
+        }
+    ).encode()
+
+    records = parse_europeana_search_json(
+        content,
+        source_version="europeana-test",
+        retrieved_at=RETRIEVED_AT,
+    )
+
+    entities = [record for record in records if isinstance(record, ReferenceEntity)]
+    assertions = [record for record in records if isinstance(record, ReferenceAssertion)]
+    assert len(entities) == 2
+    assert {entity.entity_kind for entity in entities} == {"physical_asset"}
+    assert all(entity.license_id == EUROPEANA_LICENSE_ID for entity in entities)
+    assert len(assertions) == 2
+    assert all(assertion.predicate.endswith("/rights") for assertion in assertions)
+    assert all(assertion.evidence_locator for assertion in assertions)
+
+
+def test_europeana_rejects_missing_items_and_bounds_search_url() -> None:
+    with pytest.raises(GlobalEquipmentSourceError, match="items list"):
+        parse_europeana_search_json(
+            b'{"totalResults": 0}',
+            source_version="europeana-test",
+            retrieved_at=RETRIEVED_AT,
+        )
+
+    url = build_europeana_search_url(query="historic aircraft", api_key="secret", rows=2)
+    assert "query=historic+aircraft" in url
+    assert "wskey=secret" in url
+    assert "rows=2" in url
 
 
 def test_source_urls_are_bounded_and_do_not_change_endpoint_contract() -> None:
