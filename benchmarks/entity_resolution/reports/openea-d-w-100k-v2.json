@@ -1,0 +1,1290 @@
+{
+  "dataset": {
+    "alignment_link_count": 100000,
+    "fold_count": 5,
+    "left_record_count": 100000,
+    "name": "openea_d_w_100k_v2",
+    "right_record_count": 100000,
+    "version": "OpenEA D-W-100K-V2.0"
+  },
+  "metadata": {
+    "dataset_manifest": {
+      "dataset": "openea_d_w_100k_v2",
+      "evaluation": {
+        "candidate_generation": "predicate-agnostic attribute-token index",
+        "ontology_ablation": "O0 is measurable; O1-O7 remain not identifiable without a validated cross-vocabulary mapping",
+        "track": "knowledge_graph_alignment"
+      },
+      "known_limitations": [
+        "Closed-world alignment assumptions differ from ordinary ER and do not support an unmatched-entity claim.",
+        "Official folds are link-disjoint but not entity-disjoint, so source entities can occur in development and test links.",
+        "The v2.0 URI encoding reduces name bias; B0/B1 are unavailable without adding non-official information.",
+        "Large-scale graph loading and candidate ranking require bounded caps and more memory than D-W-15K-V2.",
+        "No validated DBpedia-Wikidata ontology/concept mapping is supplied; O1-O7 are not identifiable on this release."
+      ],
+      "license": {
+        "id": "GPL-3.0 project terms; dataset reuse review required",
+        "text": "The official OpenEA repository identifies the project as GPL-licensed. Retain the archive citation and verify the exact terms for the selected DBpedia and Wikidata release before redistribution."
+      },
+      "loader": {
+        "files": {
+          "721_5fold/1/test_links": "30f161f657eadc886df9fd715c785378dce1aca00e946e380d9d0a30bdd4f401",
+          "721_5fold/1/train_links": "a010aa11416b1eea1c4c15e38ff176232159cfce6554061795965b0d87c1974d",
+          "721_5fold/1/valid_links": "c47f8229dd24b3ce57b8c1a454f0eaea6e34157978ce2957b5f8c0017d692dd4",
+          "721_5fold/2/test_links": "8ffb3af2564655be8bf21af84e3bf4a0b9859968082a953dc3701934d1a3c376",
+          "721_5fold/2/train_links": "701419d7f406bce6f4e862908c160feea5139f1109510a48e0818a28ec58c86a",
+          "721_5fold/2/valid_links": "8a501e4b7ea25f681fd2e8d9424be05cf474045a4f7f2bc4a25fafb9463e3eb1",
+          "721_5fold/3/test_links": "9b0d4acc9f6dd996d97a212697525f7faca76bca2a3441830dc236fa584d2cc5",
+          "721_5fold/3/train_links": "179fdc4dbaa0fffa442f6556f27002b9b314fafdf5e3e7687188b16dbe60e0d1",
+          "721_5fold/3/valid_links": "d443cb56ad647d02c15c951dabbbf825b63a49c18b0541dc48536515048509bd",
+          "721_5fold/4/test_links": "8bb72eb79b06f645e3ffe6798b75fb56c7e5d1a4abe1936336622f8e8d8e4895",
+          "721_5fold/4/train_links": "8211ed62a4fa3cd6d1fc5d4e8ec1b59b7d6c0f5fdfa7b10940aaa819428fff05",
+          "721_5fold/4/valid_links": "6619e194b3dc5cddb97a712a251ffef8de1f9a78880c8413cf3d5b43267477b2",
+          "721_5fold/5/test_links": "4aed53a24076bc4b7c1930abd61112634a38423336b8b55063a2f5f35e6fa73b",
+          "721_5fold/5/train_links": "c60eff62689b6b7052caa9ca2791b3a260b5b71dbc85e80db9828f9f465a833f",
+          "721_5fold/5/valid_links": "9068aa7f4f413cfc8f8e62d2844b6739d0fcfa958f079155f50f655e2722a4fb",
+          "attr_triples_1": "c9453daa8795c528425c4d67903bae93cfee4f1858b81d9f037f73be22c7c572",
+          "attr_triples_2": "c7cf1f7fc1317baecafae468dc43067739e9db15b509f5e554e7b6211401b5ba",
+          "ent_links": "3554eea5dc49de2fbf72d0c27564b437dfde3dc62c270411548de3eb62e834b7",
+          "rel_triples_1": "950a7aea1fcc566e379f40e322c8dcfb85a8ec02f4d275aa48814daed4182f3b",
+          "rel_triples_2": "a12a8176104a13852dedd2d3b860cec7127dd6fd76d863fabb637994cc59b3b0"
+        },
+        "fold_directory": "721_5fold",
+        "folds": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "kind": "openea_alignment",
+        "paths": {
+          "attr_triples_1": "attr_triples_1",
+          "attr_triples_2": "attr_triples_2",
+          "ent_links": "ent_links",
+          "rel_triples_1": "rel_triples_1",
+          "rel_triples_2": "rel_triples_2"
+        }
+      },
+      "observed_files": {
+        "721_5fold/1/test_links": "30f161f657eadc886df9fd715c785378dce1aca00e946e380d9d0a30bdd4f401",
+        "721_5fold/1/train_links": "a010aa11416b1eea1c4c15e38ff176232159cfce6554061795965b0d87c1974d",
+        "721_5fold/1/valid_links": "c47f8229dd24b3ce57b8c1a454f0eaea6e34157978ce2957b5f8c0017d692dd4",
+        "721_5fold/2/test_links": "8ffb3af2564655be8bf21af84e3bf4a0b9859968082a953dc3701934d1a3c376",
+        "721_5fold/2/train_links": "701419d7f406bce6f4e862908c160feea5139f1109510a48e0818a28ec58c86a",
+        "721_5fold/2/valid_links": "8a501e4b7ea25f681fd2e8d9424be05cf474045a4f7f2bc4a25fafb9463e3eb1",
+        "721_5fold/3/test_links": "9b0d4acc9f6dd996d97a212697525f7faca76bca2a3441830dc236fa584d2cc5",
+        "721_5fold/3/train_links": "179fdc4dbaa0fffa442f6556f27002b9b314fafdf5e3e7687188b16dbe60e0d1",
+        "721_5fold/3/valid_links": "d443cb56ad647d02c15c951dabbbf825b63a49c18b0541dc48536515048509bd",
+        "721_5fold/4/test_links": "8bb72eb79b06f645e3ffe6798b75fb56c7e5d1a4abe1936336622f8e8d8e4895",
+        "721_5fold/4/train_links": "8211ed62a4fa3cd6d1fc5d4e8ec1b59b7d6c0f5fdfa7b10940aaa819428fff05",
+        "721_5fold/4/valid_links": "6619e194b3dc5cddb97a712a251ffef8de1f9a78880c8413cf3d5b43267477b2",
+        "721_5fold/5/test_links": "4aed53a24076bc4b7c1930abd61112634a38423336b8b55063a2f5f35e6fa73b",
+        "721_5fold/5/train_links": "c60eff62689b6b7052caa9ca2791b3a260b5b71dbc85e80db9828f9f465a833f",
+        "721_5fold/5/valid_links": "9068aa7f4f413cfc8f8e62d2844b6739d0fcfa958f079155f50f655e2722a4fb",
+        "attr_triples_1": "c9453daa8795c528425c4d67903bae93cfee4f1858b81d9f037f73be22c7c572",
+        "attr_triples_2": "c7cf1f7fc1317baecafae468dc43067739e9db15b509f5e554e7b6211401b5ba",
+        "ent_links": "3554eea5dc49de2fbf72d0c27564b437dfde3dc62c270411548de3eb62e834b7",
+        "rel_triples_1": "950a7aea1fcc566e379f40e322c8dcfb85a8ec02f4d275aa48814daed4182f3b",
+        "rel_triples_2": "a12a8176104a13852dedd2d3b860cec7127dd6fd76d863fabb637994cc59b3b0"
+      },
+      "observed_statistics": {
+        "alignment_links": 100000,
+        "attribute_triples": {
+          "dbpedia": 360696,
+          "wikidata": 878219
+        },
+        "folds": {
+          "1": {
+            "test": 70000,
+            "train": 20000,
+            "validation": 10000
+          },
+          "2": {
+            "test": 70000,
+            "train": 20000,
+            "validation": 10000
+          },
+          "3": {
+            "test": 70000,
+            "train": 20000,
+            "validation": 10000
+          },
+          "4": {
+            "test": 70000,
+            "train": 20000,
+            "validation": 10000
+          },
+          "5": {
+            "test": 70000,
+            "train": 20000,
+            "validation": 10000
+          }
+        },
+        "left_records": 100000,
+        "relation_triples": {
+          "dbpedia": 616457,
+          "wikidata": 588203
+        },
+        "right_records": 100000
+      },
+      "official_splits": {
+        "entity_disjoint": false,
+        "folds": 5,
+        "link_disjoint": true,
+        "per_fold": {
+          "test": 70000,
+          "train": 20000,
+          "validation": 10000
+        },
+        "percentages": {
+          "test": 0.7,
+          "train": 0.2,
+          "validation": 0.1
+        },
+        "source": "OpenEA v2.0 721_5fold files"
+      },
+      "preprocessing": [
+        "Parse graph triples into predicate-agnostic lexical attributes and relation-degree features.",
+        "Keep ent_links and official split links outside record features and graph neighborhoods.",
+        "Use bounded-memory token postings with maximum posting and per-source candidate caps.",
+        "Measure index construction, candidate generation, latency, wall time, and peak RSS separately.",
+        "Do not infer cross-vocabulary ontology mappings from predicate spelling or missing values."
+      ],
+      "schema": {
+        "format": "tab-separated triples and two-column alignment links",
+        "ground_truth": "one-to-one official alignment links and five 721_5fold train/valid/test partitions",
+        "records": "large English DBpedia and Wikidata graph entities, relations, and attributes"
+      },
+      "source": {
+        "archive_sha256": "37adcaf4a7ed33530a39b637da7329e891456bfc89557d8b1ac307c67eb8f5bc",
+        "archive_size_bytes": 248800649,
+        "archive_url": "https://www.dropbox.com/s/xfehqm4pcd9yw0v/OpenEA_dataset_v2.0.zip?dl=0",
+        "publisher": "OpenEA project",
+        "released": "2020-11-30",
+        "retrieved_at": "2026-12-10",
+        "url": "https://github.com/nju-websoft/OpenEA"
+      },
+      "statistics": {
+        "alignment_links": 100000,
+        "alignment_task": "large-scale knowledge graph entity alignment",
+        "attribute_triples": {
+          "dbpedia": 360696,
+          "wikidata": 878219
+        },
+        "languages": [
+          "English"
+        ],
+        "left_graph": "DBpedia",
+        "left_records": 100000,
+        "relation_triples": {
+          "dbpedia": 616457,
+          "wikidata": 588203
+        },
+        "right_graph": "Wikidata",
+        "right_records": 100000,
+        "scale": "100K"
+      },
+      "status": "integrated",
+      "version": "OpenEA D-W-100K-V2.0"
+    },
+    "environment": {
+      "hardware": {
+        "logical_cpu_count": 12,
+        "machine": "arm64",
+        "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+        "processor": "arm"
+      },
+      "python_executable": "/Users/macbook/Desktop/workspace/ontology-research/.venv/bin/python",
+      "software": {
+        "duckdb": "2.0.1",
+        "psutil": "unavailable",
+        "pyshacl": "0.40.2",
+        "python": "3.13.16",
+        "rdflib": "7.6.0",
+        "splink": "unavailable"
+      }
+    },
+    "git_commit_sha": "ec821d3dba9b459c01dfbcddf4a44fbeac68ed70",
+    "ontology_contract_sha256": "fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda",
+    "peak_rss_mb": 1424.15625,
+    "random_seed": 0,
+    "wall_time_seconds": 961.9724367500003
+  },
+  "protocol": {
+    "alignment_links_in_features": false,
+    "bootstrap_resamples": 2000,
+    "candidate_set_shared_by_matching_methods": true,
+    "max_candidates_per_source": 1000,
+    "max_posting_size": 1000,
+    "official_folds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "ontology_ablation_status": "O0 is executed as the no-ontology B5 control; O1-O7 are not_identifiable and not executed because no validated cross-vocabulary ontology mapping is supplied",
+    "open_world_rejection": "not evaluated; OpenEA D-W-15K-V2 official links define a closed-world alignment test and do not provide unmatched gold outcomes",
+    "randomness": "none; deterministic lexical ordering and fixed fold files",
+    "top_k": 10,
+    "track": "knowledge_graph_alignment",
+    "unavailable_conventional_methods": {
+      "B0": "no authoritative cross-graph identifier is supplied",
+      "B1": "v2.0 encoding intentionally removes name bias",
+      "B3": "record-linkage model is not a graph-alignment implementation",
+      "B4": "embedding dependency/model checkpoint is not frozen in this run"
+    }
+  },
+  "report_version": 1,
+  "results": {
+    "B2": {
+      "aggregate": {
+        "candidate_recall": {
+          "confidence_interval_95": [
+            0.41492,
+            0.41660285714285716
+          ],
+          "mean": 0.41593142857142856,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0011371464465126453
+        },
+        "hits_at_1": {
+          "confidence_interval_95": [
+            0.16069142857142857,
+            0.1618342857142857
+          ],
+          "mean": 0.1612657142857143,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0007330116796129404
+        },
+        "hits_at_10": {
+          "confidence_interval_95": [
+            0.24945142857142857,
+            0.25108285714285716
+          ],
+          "mean": 0.25035428571428575,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.001067440195715235
+        },
+        "hits_at_5": {
+          "confidence_interval_95": [
+            0.22284571428571429,
+            0.22421428571428573
+          ],
+          "mean": 0.22362857142857143,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0008689073598491438
+        },
+        "mean_reciprocal_rank": {
+          "confidence_interval_95": [
+            0.18759737301587304,
+            0.18876007936507935
+          ],
+          "mean": 0.1882295634920635,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0007448545743516961
+        }
+      },
+      "folds": [
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16214285714285714,
+              "10": 0.25161428571428573,
+              "5": 0.22437142857142858
+            },
+            "mean_reciprocal_rank": 0.18904990929705215,
+            "open_world_false_negatives": 58650,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.1864752078336017,
+            "open_world_recall": 0.16214285714285714,
+            "open_world_true_positives": 11350,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31610620,
+            "candidate_recall": 0.4165857142857143,
+            "capped_source_count": 18924,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.474544167000204,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 451.5802857142857,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3594.4358645690745,
+            "token_count": 597167
+          },
+          "fold": 1,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 78.7464462909993,
+            "p50_ms": 0.5928329992457293,
+            "p95_ms": 3.040302400131623,
+            "p99_ms": 3.742585919626434,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 888.9290031111027
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16057142857142856,
+              "10": 0.25024285714285716,
+              "5": 0.22325714285714285
+            },
+            "mean_reciprocal_rank": 0.18772239229024945,
+            "open_world_false_negatives": 58760,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18466189130577643,
+            "open_world_recall": 0.16057142857142856,
+            "open_world_true_positives": 11240,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31530490,
+            "candidate_recall": 0.41672857142857145,
+            "capped_source_count": 18799,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.22433170899967,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.43557142857145,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3641.218902149417,
+            "token_count": 597167
+          },
+          "fold": 2,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 78.20635254199988,
+            "p50_ms": 0.5820414999107015,
+            "p95_ms": 3.0284580006991746,
+            "p99_ms": 3.7287167594695303,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 895.0679545169589
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16137142857142858,
+              "10": 0.2508714285714286,
+              "5": 0.22415714285714286
+            },
+            "mean_reciprocal_rank": 0.18853431972789114,
+            "open_world_false_negatives": 58704,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18555752677574086,
+            "open_world_recall": 0.16137142857142858,
+            "open_world_true_positives": 11296,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31511314,
+            "candidate_recall": 0.4163857142857143,
+            "capped_source_count": 18770,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.41319887499958,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.1616285714286,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3605.7942047946754,
+            "token_count": 597167
+          },
+          "fold": 3,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 77.9752149169999,
+            "p50_ms": 0.5744375002905144,
+            "p95_ms": 3.0229673010580886,
+            "p99_ms": 3.7283157502315465,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 897.7211550428036
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16047142857142857,
+              "10": 0.24871428571428572,
+              "5": 0.22227142857142856
+            },
+            "mean_reciprocal_rank": 0.18721163832199547,
+            "open_world_false_negatives": 58767,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18458934498964735,
+            "open_world_recall": 0.16047142857142857,
+            "open_world_true_positives": 11233,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31507452,
+            "candidate_recall": 0.41395714285714286,
+            "capped_source_count": 18775,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.331248792001134,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.10645714285715,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3621.080084022535,
+            "token_count": 597167
+          },
+          "fold": 4,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 77.59893700000066,
+            "p50_ms": 0.5800415001431247,
+            "p95_ms": 3.0139243507619544,
+            "p99_ms": 3.7019613395204924,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 902.0742126918492
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16177142857142857,
+              "10": 0.25032857142857146,
+              "5": 0.22408571428571428
+            },
+            "mean_reciprocal_rank": 0.18862955782312926,
+            "open_world_false_negatives": 58676,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18599914588876842,
+            "open_world_recall": 0.16177142857142857,
+            "open_world_true_positives": 11324,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31545243,
+            "candidate_recall": 0.416,
+            "capped_source_count": 18849,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.30840870800057,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.64632857142857,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3625.363491036681,
+            "token_count": 597167
+          },
+          "fold": 5,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 77.74188879199937,
+            "p50_ms": 0.5780620003861259,
+            "p95_ms": 3.0076690491114277,
+            "p99_ms": 3.7078388405825504,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 900.415478549627
+          }
+        }
+      ],
+      "status": "executed"
+    },
+    "B5": {
+      "aggregate": {
+        "candidate_recall": {
+          "confidence_interval_95": [
+            0.41492,
+            0.41660285714285716
+          ],
+          "mean": 0.41593142857142856,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0011371464465126453
+        },
+        "hits_at_1": {
+          "confidence_interval_95": [
+            0.16184857142857142,
+            0.16315714285714286
+          ],
+          "mean": 0.16250285714285714,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0008626844671117749
+        },
+        "hits_at_10": {
+          "confidence_interval_95": [
+            0.2497057142857143,
+            0.25154
+          ],
+          "mean": 0.25069714285714284,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.001240284694112185
+        },
+        "hits_at_5": {
+          "confidence_interval_95": [
+            0.22465142857142859,
+            0.22613428571428573
+          ],
+          "mean": 0.2253942857142857,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0009954283254059086
+        },
+        "mean_reciprocal_rank": {
+          "confidence_interval_95": [
+            0.18894616666666667,
+            0.19015056235827665
+          ],
+          "mean": 0.18955946485260772,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0008163590302467839
+        }
+      },
+      "folds": [
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16351428571428572,
+              "10": 0.2518285714285714,
+              "5": 0.2265
+            },
+            "mean_reciprocal_rank": 0.1906084977324263,
+            "open_world_false_negatives": 58554,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18805244307166563,
+            "open_world_recall": 0.16351428571428572,
+            "open_world_true_positives": 11446,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31610620,
+            "candidate_recall": 0.4165857142857143,
+            "capped_source_count": 18924,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.474544167000204,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 451.5802857142857,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3594.4358645690745,
+            "token_count": 597167
+          },
+          "fold": 1,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 95.0517451249998,
+            "p50_ms": 0.7298540003830567,
+            "p95_ms": 3.544793151286285,
+            "p99_ms": 4.241713158971832,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 736.440976522262
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16142857142857142,
+              "10": 0.25061428571428573,
+              "5": 0.2249857142857143
+            },
+            "mean_reciprocal_rank": 0.18872666666666668,
+            "open_world_false_negatives": 58700,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.1856476309390813,
+            "open_world_recall": 0.16142857142857142,
+            "open_world_true_positives": 11300,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31530490,
+            "candidate_recall": 0.41672857142857145,
+            "capped_source_count": 18799,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.22433170899967,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.43557142857145,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3641.218902149417,
+            "token_count": 597167
+          },
+          "fold": 2,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 94.34748079199926,
+            "p50_ms": 0.7126874997993582,
+            "p95_ms": 3.525668101156043,
+            "p99_ms": 4.21059691023401,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 741.9381992225494
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16227142857142857,
+              "10": 0.2517142857142857,
+              "5": 0.22634285714285715
+            },
+            "mean_reciprocal_rank": 0.18991927437641723,
+            "open_world_false_negatives": 58641,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18659241737302057,
+            "open_world_recall": 0.16227142857142857,
+            "open_world_true_positives": 11359,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31511314,
+            "candidate_recall": 0.4163857142857143,
+            "capped_source_count": 18770,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.41319887499958,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.1616285714286,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3605.7942047946754,
+            "token_count": 597167
+          },
+          "fold": 3,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 94.01431550000052,
+            "p50_ms": 0.7080205004967866,
+            "p95_ms": 3.5211732501920783,
+            "p99_ms": 4.216751669609947,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 744.5674589844737
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16205714285714284,
+              "10": 0.24874285714285715,
+              "5": 0.22417142857142858
+            },
+            "mean_reciprocal_rank": 0.18873461451247164,
+            "open_world_false_negatives": 58656,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18641338285075756,
+            "open_world_recall": 0.16205714285714284,
+            "open_world_true_positives": 11344,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31507452,
+            "candidate_recall": 0.41395714285714286,
+            "capped_source_count": 18775,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.331248792001134,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.10645714285715,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3621.080084022535,
+            "token_count": 597167
+          },
+          "fold": 4,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 94.09313237499919,
+            "p50_ms": 0.7118539997463813,
+            "p95_ms": 3.5279222502140333,
+            "p99_ms": 4.217715091290298,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 743.9437739305106
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16324285714285713,
+              "10": 0.2505857142857143,
+              "5": 0.22497142857142857
+            },
+            "mean_reciprocal_rank": 0.1898082709750567,
+            "open_world_false_negatives": 58573,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18769094313590223,
+            "open_world_recall": 0.16324285714285713,
+            "open_world_true_positives": 11427,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31545243,
+            "candidate_recall": 0.416,
+            "capped_source_count": 18849,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.30840870800057,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.64632857142857,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3625.363491036681,
+            "token_count": 597167
+          },
+          "fold": 5,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 93.93710645899955,
+            "p50_ms": 0.7138125001802109,
+            "p95_ms": 3.5121660502227314,
+            "p99_ms": 4.203173499572581,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 745.179435887273
+          }
+        }
+      ],
+      "status": "executed"
+    },
+    "O0": {
+      "aggregate": {
+        "candidate_recall": {
+          "confidence_interval_95": [
+            0.41492,
+            0.41660285714285716
+          ],
+          "mean": 0.41593142857142856,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0011371464465126453
+        },
+        "hits_at_1": {
+          "confidence_interval_95": [
+            0.16184857142857142,
+            0.16315714285714286
+          ],
+          "mean": 0.16250285714285714,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0008626844671117749
+        },
+        "hits_at_10": {
+          "confidence_interval_95": [
+            0.2497057142857143,
+            0.25154
+          ],
+          "mean": 0.25069714285714284,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.001240284694112185
+        },
+        "hits_at_5": {
+          "confidence_interval_95": [
+            0.22465142857142859,
+            0.22613428571428573
+          ],
+          "mean": 0.2253942857142857,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0009954283254059086
+        },
+        "mean_reciprocal_rank": {
+          "confidence_interval_95": [
+            0.18894616666666667,
+            0.19015056235827665
+          ],
+          "mean": 0.18955946485260772,
+          "resamples": 2000,
+          "sample_size": 5,
+          "standard_deviation": 0.0008163590302467839
+        }
+      },
+      "folds": [
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16351428571428572,
+              "10": 0.2518285714285714,
+              "5": 0.2265
+            },
+            "mean_reciprocal_rank": 0.1906084977324263,
+            "open_world_false_negatives": 58554,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18805244307166563,
+            "open_world_recall": 0.16351428571428572,
+            "open_world_true_positives": 11446,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31610620,
+            "candidate_recall": 0.4165857142857143,
+            "capped_source_count": 18924,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.474544167000204,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 451.5802857142857,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3594.4358645690745,
+            "token_count": 597167
+          },
+          "fold": 1,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 95.0517451249998,
+            "p50_ms": 0.7298540003830567,
+            "p95_ms": 3.544793151286285,
+            "p99_ms": 4.241713158971832,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 736.440976522262
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16142857142857142,
+              "10": 0.25061428571428573,
+              "5": 0.2249857142857143
+            },
+            "mean_reciprocal_rank": 0.18872666666666668,
+            "open_world_false_negatives": 58700,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.1856476309390813,
+            "open_world_recall": 0.16142857142857142,
+            "open_world_true_positives": 11300,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31530490,
+            "candidate_recall": 0.41672857142857145,
+            "capped_source_count": 18799,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.22433170899967,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.43557142857145,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3641.218902149417,
+            "token_count": 597167
+          },
+          "fold": 2,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 94.34748079199926,
+            "p50_ms": 0.7126874997993582,
+            "p95_ms": 3.525668101156043,
+            "p99_ms": 4.21059691023401,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 741.9381992225494
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16227142857142857,
+              "10": 0.2517142857142857,
+              "5": 0.22634285714285715
+            },
+            "mean_reciprocal_rank": 0.18991927437641723,
+            "open_world_false_negatives": 58641,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18659241737302057,
+            "open_world_recall": 0.16227142857142857,
+            "open_world_true_positives": 11359,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31511314,
+            "candidate_recall": 0.4163857142857143,
+            "capped_source_count": 18770,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.41319887499958,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.1616285714286,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3605.7942047946754,
+            "token_count": 597167
+          },
+          "fold": 3,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 94.01431550000052,
+            "p50_ms": 0.7080205004967866,
+            "p95_ms": 3.5211732501920783,
+            "p99_ms": 4.216751669609947,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 744.5674589844737
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16205714285714284,
+              "10": 0.24874285714285715,
+              "5": 0.22417142857142858
+            },
+            "mean_reciprocal_rank": 0.18873461451247164,
+            "open_world_false_negatives": 58656,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18641338285075756,
+            "open_world_recall": 0.16205714285714284,
+            "open_world_true_positives": 11344,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31507452,
+            "candidate_recall": 0.41395714285714286,
+            "capped_source_count": 18775,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.331248792001134,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.10645714285715,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3621.080084022535,
+            "token_count": 597167
+          },
+          "fold": 4,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 94.09313237499919,
+            "p50_ms": 0.7118539997463813,
+            "p95_ms": 3.5279222502140333,
+            "p99_ms": 4.217715091290298,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 743.9437739305106
+          }
+        },
+        {
+          "alignment": {
+            "correct_unmatched_rejections": 0,
+            "hits_at": {
+              "1": 0.16324285714285713,
+              "10": 0.2505857142857143,
+              "5": 0.22497142857142857
+            },
+            "mean_reciprocal_rank": 0.1898082709750567,
+            "open_world_false_negatives": 58573,
+            "open_world_false_positives": 0,
+            "open_world_precision": 0.18769094313590223,
+            "open_world_recall": 0.16324285714285713,
+            "open_world_true_positives": 11427,
+            "unmatched_entities": 0,
+            "unmatched_rejection_rate": null
+          },
+          "candidate_generation": {
+            "candidate_count": 31545243,
+            "candidate_recall": 0.416,
+            "capped_source_count": 18849,
+            "dropped_token_count": 101,
+            "elapsed_seconds": 19.30840870800057,
+            "largest_retained_posting": 998,
+            "max_candidates_per_source": 1000,
+            "max_candidates_per_source_observed": 1000,
+            "mean_candidates_per_source": 450.64632857142857,
+            "p95_candidates_per_source": 1000.0,
+            "retained_token_count": 597066,
+            "source_count": 70000,
+            "throughput_sources_per_second": 3625.363491036681,
+            "token_count": 597167
+          },
+          "fold": 5,
+          "status": "executed",
+          "timing": {
+            "elapsed_seconds": 93.93710645899955,
+            "p50_ms": 0.7138125001802109,
+            "p95_ms": 3.5121660502227314,
+            "p99_ms": 4.203173499572581,
+            "sample_count": 70000,
+            "throughput_sources_per_second": 745.179435887273
+          }
+        }
+      ],
+      "status": "executed"
+    },
+    "O1": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    },
+    "O2": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    },
+    "O3": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    },
+    "O4": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    },
+    "O5": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    },
+    "O6": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    },
+    "O7": {
+      "aggregate": {},
+      "folds": [
+        {
+          "fold": 1,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 2,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 3,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 4,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        },
+        {
+          "fold": 5,
+          "reason": "OpenEA v2.0 provides no validated cross-vocabulary ontology mapping; this semantic ablation is not identifiable and was not executed.",
+          "status": "not_identifiable"
+        }
+      ],
+      "status": "not_identifiable"
+    }
+  }
+}
