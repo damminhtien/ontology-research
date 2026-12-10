@@ -4,18 +4,18 @@
 
 This report records the reproducible execution of the ontology-aware
 entity-resolution evaluation framework on the local VehicleReference-ER-Bench
-v1 fixture, the separately audited FEBRL4/Splink protocol, and the first two
-hard external datasets: WDC Products and Geographic Settlements. The detailed
-hard-dataset report is
+v1 fixture, the separately audited FEBRL4/Splink protocol, the first two hard
+external datasets (WDC Products and Geographic Settlements), and a bounded
+OpenEA D-W-15K-V2 graph-alignment run. The detailed hard-dataset report is
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
-OpenEA, DBP2.0, OpenSanctions, and WDC Block remain represented by versioned
-manifests but are not claimed as executed results because their exact archive,
-license, access, or split requirements are not yet pinned locally.
+DBP2.0, OpenSanctions, and WDC Block remain represented by versioned manifests
+but are not claimed as executed results because their exact archive, license,
+access, or split requirements are not yet pinned locally.
 
 The reusable metric contract already exposes Hits@1/5/10, mean reciprocal rank,
 open-world alignment precision/recall, correct unmatched rejection, and
-interpolated p50/p95/p99 latency. These metrics remain available for the future
-OpenEA/DBP2.0 and scalability adapters.
+interpolated p50/p95/p99 latency. OpenEA uses the closed-world alignment
+subset of this contract; DBP2.0 and open-world rejection remain future work.
 
 On the 27-record fixture, O1 is the first ontology configuration that changes
 the operating point: test precision rises from 0.200 for O0 to 0.333 while
@@ -116,8 +116,10 @@ with the fixture or FEBRL4.
 The remaining source references were checked against the official benchmark
 pages for [OpenEA](https://github.com/nju-websoft/OpenEA), and
 [OpenSanctions labeled pairs](https://www.opensanctions.org/docs/opensource/pairs/).
-Their archives, access semantics, and exact evaluation splits still require
-separate integration.
+OpenEA D-W-15K-V2 is now integrated through a checksum-pinned external-data
+loader. OpenSanctions still requires its access-controlled release and
+adjudication protocol; DBP2.0 and WDC Block still require exact archive and
+split pinning.
 
 ## Methodology
 
@@ -271,6 +273,35 @@ that ontology-aware resolution is ineffective in general. See the
 [hard-dataset report](ontology-entity-resolution-hard-datasets-report.md) for
 full tables, checksums, plots, runtime, and hypothesis-level failure criteria.
 
+## OpenEA D-W-15K-V2 graph alignment
+
+The OpenEA D-W-15K-V2 archive was verified outside Git against the manifest
+SHA-256 `37adcaf4a7ed33530a39b637da7329e891456bfc89557d8b1ac307c67eb8f5bc`.
+The loader parsed both graphs, the 15,000 official one-to-one links, and all
+five official `721_5fold` train/validation/test partitions. Alignment links
+are kept outside graph features, and the report records the source archive,
+observed file checksums, code commit, ontology fingerprint, and environment.
+
+The reproducible default run used `--alignment-max-posting-size 1000`,
+`--alignment-max-candidates 2000`, `--alignment-top-k 10`, and 200 bootstrap
+resamples. It completed in 235.73 seconds on the recorded macOS arm64 host
+and produced these five-fold means:
+
+| Method | Hits@1 | MRR | Candidate recall | Status |
+| --- | ---: | ---: | ---: | --- |
+| B2 | 0.129 | 0.164 | 0.459 | executed |
+| B5 | 0.132 | 0.164 | 0.459 | executed |
+| O0 | 0.132 | 0.164 | 0.459 | executed; equivalent to B5 control |
+| O1--O7 | — | — | — | not identifiable; no validated cross-vocabulary mapping |
+
+This is a graph-alignment measurement, not an open-world ER result. OpenEA
+does not provide unmatched gold outcomes for this release, so unmatched
+rejection, open-world precision/recall, and an ontology improvement claim are
+not reported. The O1--O7 rows are intentionally not executed: copying B5
+metrics into semantic ablation rows would overstate what the data identifies.
+The external archive and generated JSON/CSV/SVG artifacts remain outside Git;
+the exact command is recorded in the evaluation guide.
+
 ## Quality versus computational cost
 
 The fixture run is small and completes quickly. The common FEBRL4 runner’s
@@ -312,8 +343,8 @@ The defensible recommendations at this stage are:
    as candidate evaluation mechanisms, not as proof of identity.
 3. Do not integrate taxonomy, relation, temporal, or evidence scoring based on
    this fixture; their leave-one-out effects are null here.
-4. Treat WDC Products and GeoSet as useful negative controls, then complete
-   OpenEA, DBP2.0, OpenSanctions, and WDC Block integrations with independent
+4. Treat WDC Products, GeoSet, and OpenEA as dataset-specific controls, then
+   complete DBP2.0, OpenSanctions, and WDC Block integrations with independent
    reviewer adjudication for the domain benchmark before estimating pooled
    effect sizes.
 5. Require an equivalent-recall, precision-constrained Pareto comparison and a
@@ -340,6 +371,7 @@ UV_CACHE_DIR=/private/tmp/ontology-research-uv-cache make splink-eval
 The hard-dataset download, checksum, and execution commands are in
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
 They read the verified archives from `/private/tmp` and fail closed if a file
-is missing or its checksum does not match. OpenEA, DBP2.0, OpenSanctions, and
-WDC Block remain manifest-only follow-up integrations. No raw external dataset
-is committed by this evaluation.
+is missing or its checksum does not match. OpenEA is integrated through the
+same offline, checksum-pinned boundary; DBP2.0, OpenSanctions, and WDC Block
+remain follow-up integrations. No raw external dataset is committed by this
+evaluation.

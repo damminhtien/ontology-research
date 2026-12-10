@@ -121,7 +121,7 @@ Current local status:
 | FEBRL4 | integrated | local checksum-pinned Splink files; entity-disjoint 60/20/20 loader |
 | WDC Products | integrated | official `80pair` archive, large development, 100% unseen test; raw archive stays outside Git |
 | Geographic Settlements | integrated | Leipzig archive, checksum-pinned loader, entity-disjoint 60/20/20 framework split |
-| OpenEA D-W-15K-V2 | manifest-only | OpenEA v2 source and GPL statement recorded; archive not local |
+| OpenEA D-W-15K-V2 | integrated | checksum-pinned OpenEA v2 loader and five official folds; raw archive stays outside Git |
 | OpenEA D-W-100K-V2 | manifest-only | same limitation at larger scale |
 | DBP2.0 | manifest-only | exact official archive/version still needs pinning |
 | OpenSanctions pairs | access-requires-token | grouped data is monthly and token-gated; no raw data committed |
@@ -144,7 +144,9 @@ cluster metrics, exact partition recovery, over/under-merge rates, largest
 contaminated cluster, cannot-link violations, and transitive false merges.
 The contract also includes Hits@1/5/10, mean reciprocal rank, open-world
 alignment precision/recall, unmatched-entity rejection, and interpolated
-p50/p95/p99 latency summaries for future graph-alignment and scalability runs.
+p50/p95/p99 latency summaries. OpenEA D-W-15K-V2 uses the closed-world
+alignment subset of this contract; open-world rejection is explicitly not
+claimed because the release does not provide unmatched gold outcomes.
 
 Semantic fusion metrics are available as a separate contract and report gold
 assertion correctness, relationship propagation errors, contradiction
@@ -198,14 +200,16 @@ monthly, access-controlled, and include unsure judgments. These datasets must
 therefore be reported separately rather than pooled into one headline F1.
 
 The current result is an executable framework and bounded results on the local
-fixture, FEBRL4, WDC Products, and Geographic Settlements. These external
-results are still dataset-specific observations, not evidence that ontology
-improves entity resolution in general. WDC labels are treated as silver and
-use the publisher's sampled pair universe; GeoSet uses a framework-defined
-entity-disjoint split and records one deterministic singleton-overlap
-normalization. OpenEA, DBP2.0, OpenSanctions, and WDC Block remain blocked
-until their official archives, licenses, checksums, and split files are locally
-pinned.
+fixture, FEBRL4, WDC Products, Geographic Settlements, and OpenEA D-W-15K-V2.
+These external results are still dataset-specific observations, not evidence
+that ontology improves entity resolution in general. WDC labels are treated
+as silver and use the publisher's sampled pair universe; GeoSet uses a
+framework-defined entity-disjoint split and records one deterministic
+singleton-overlap normalization. OpenEA is a closed-world graph-alignment
+benchmark: B2/B5/O0 are measurable, while O1-O7 remain not identifiable until
+a validated DBpedia-Wikidata ontology mapping is supplied. DBP2.0,
+OpenSanctions, and WDC Block remain blocked until their official archives,
+licenses, checksums, and split files are locally pinned.
 
 ## Hard-dataset execution
 
@@ -259,7 +263,19 @@ Example runs:
   --csv-output benchmarks/entity_resolution/reports/geographic-settlements-v1.csv \
   --pareto-svg docs/evaluations/figures/geographic-settlements-v1-pareto.svg \
   --pr-svg docs/evaluations/figures/geographic-settlements-v1-pr.svg
+
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset openea_d_w_15k_v2 \
+  --data-directory /private/tmp/ontology-research-openea-v2/OpenEA_dataset_v2.0/D_W_15K_V2 \
+  --bootstrap-resamples 200 \
+  --output /private/tmp/openea-d-w-15k-v2-official.json \
+  --csv-output /private/tmp/openea-d-w-15k-v2-official.csv \
+  --alignment-svg /private/tmp/openea-d-w-15k-v2-official.svg
 ```
 
 The first executed hard-dataset results are recorded in
 [`ontology-entity-resolution-hard-datasets-report.md`](ontology-entity-resolution-hard-datasets-report.md).
+The OpenEA run uses the verified external archive, all five official folds,
+the default bounded candidate-generation caps, and 200 bootstrap resamples;
+its raw archive and generated report remain outside Git unless a separate
+artifact publication decision is made.
