@@ -12,9 +12,12 @@ import json
 import os
 import sys
 import time
+from collections import deque
 from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
 from itertools import chain
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +45,9 @@ from foundry.osm_dedup import (  # noqa: E402
 _STAGING_TABLE = "_osm_geo_dedup_features"
 _DECISION_STAGING_TABLE = "_osm_geo_dedup_decisions"
 _CANDIDATE_BATCH_SIZE = 5_000
+_SCORE_BATCH_SIZE = 2_048
+_MAX_PENDING_SCORE_BATCHES = 2
+_DEDUP_WORK_MEM = "256MB"
 
 
 def _feature_sql() -> str:
@@ -141,7 +147,6 @@ def _candidate_sql() -> str:
           FROM pairs
           JOIN {_STAGING_TABLE} left_row ON left_row.feature_iri = pairs.left_iri
           JOIN {_STAGING_TABLE} right_row ON right_row.feature_iri = pairs.right_iri
-         ORDER BY pairs.left_iri, pairs.right_iri
     """
 
 
@@ -258,6 +263,48 @@ def _iter_candidate_rows(
         while rows := cursor.fetchmany(1_000):
             for row in rows:
                 yield _feature_from_row(row), _feature_from_row(row, 6)
+
+
+def _iter_candidate_batches(
+    connection: psycopg.Connection[Any], max_block_size: int
+) -> Iterator[list[tuple[OSMFeature, OSMFeature]]]:
+    """Group the candidate cursor into bounded batches for worker processes."""
+    batch: list[tuple[OSMFeature, OSMFeature]] = []
+    for pair in _iter_candidate_rows(connection, max_block_size):
+        batch.append(pair)
+        if len(batch) >= _SCORE_BATCH_SIZE:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def _score_batch(
+    pairs: list[tuple[OSMFeature, OSMFeature]],
+) -> list[tuple[OSMFeature, OSMFeature, PairDecision]]:
+    """Score one candidate batch in a worker process."""
+    return [(left, right, score_pair(left, right)) for left, right in pairs]
+
+
+def _iter_scored_batches(
+    connection: psycopg.Connection[Any], max_block_size: int, workers: int
+) -> Iterator[list[tuple[OSMFeature, OSMFeature, PairDecision]]]:
+    """Score candidate batches concurrently while bounding in-flight memory."""
+    candidate_batches = _iter_candidate_batches(connection, max_block_size)
+    if workers == 1:
+        for batch in candidate_batches:
+            yield _score_batch(batch)
+        return
+
+    pending = deque()
+    max_pending = workers * _MAX_PENDING_SCORE_BATCHES
+    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as executor:
+        for batch in candidate_batches:
+            pending.append(executor.submit(_score_batch, batch))
+            if len(pending) >= max_pending:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
 
 
 def _iter_identity_components(
@@ -386,10 +433,19 @@ def _component_rows(
 ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
     """Build canonical-entity and feature-link rows from accepted components."""
     best_decisions: dict[str, PairDecision] = {}
+
+    def decision_key(decision: PairDecision) -> tuple[Any, ...]:
+        return (
+            decision.score,
+            decision.method,
+            tuple(sorted(decision.signals.items())),
+            decision.conflicts,
+        )
+
     for left, right, decision in auto_decisions:
         for feature in (left, right):
             previous = best_decisions.get(feature.source_key)
-            if previous is None or decision.score > previous.score:
+            if previous is None or decision_key(decision) > decision_key(previous):
                 best_decisions[feature.source_key] = decision
 
     entity_rows: list[tuple[Any, ...]] = []
@@ -527,6 +583,23 @@ def _replace_projection(
     )
 
 
+def _configure_session(connection: psycopg.Connection[Any], workers: int) -> None:
+    """Tune the transaction for the CPU and memory available to this run."""
+    postgres_workers = min(workers, 8)
+    connection.execute(
+        "SELECT set_config('work_mem', %s, true)",
+        (_DEDUP_WORK_MEM,),
+    )
+    connection.execute(
+        "SELECT set_config('max_parallel_workers_per_gather', %s, true)",
+        (str(postgres_workers),),
+    )
+    connection.execute(
+        "SELECT set_config('max_parallel_workers', %s, true)",
+        (str(postgres_workers),),
+    )
+
+
 def run_dedup(
     connection: psycopg.Connection[Any],
     dataset_id: str,
@@ -534,14 +607,19 @@ def run_dedup(
     apply: bool,
     max_block_size: int = MAX_BLOCK_SIZE,
     max_candidate_pairs: int = 100_000,
+    workers: int | None = None,
 ) -> dict[str, Any]:
     """Run the OSM deduplication pass and optionally persist its projection."""
     if max_block_size < 2:
         raise ValueError("max_block_size must be at least 2")
     if max_candidate_pairs < 1:
         raise ValueError("max_candidate_pairs must be positive")
+    workers = (os.cpu_count() or 1) if workers is None else workers
+    if workers < 1:
+        raise ValueError("workers must be positive")
     started = time.perf_counter()
     with connection.transaction():
+        _configure_session(connection, workers)
         connection.execute(_feature_sql(), (dataset_id,))
         connection.execute(f"CREATE INDEX ON {_STAGING_TABLE} (name_key, cell_x, cell_y)")
         connection.execute(f"CREATE INDEX ON {_STAGING_TABLE} (wikidata_key)")
@@ -558,26 +636,26 @@ def run_dedup(
         candidate_pair_count = 0
         auto_pair_count = 0
         blocked_pair_count = 0
-        for left, right in _iter_candidate_rows(connection, max_block_size):
-            if candidate_pair_count >= max_candidate_pairs:
-                raise RuntimeError(
-                    f"candidate pair limit exceeded ({max_candidate_pairs}); "
-                    "increase --max-candidate-pairs or narrow the dataset"
-                )
-            decision = score_pair(left, right)
-            candidate_pair_count += 1
-            if decision.auto_link:
-                feature_map[left.source_key] = left
-                feature_map[right.source_key] = right
-                auto_decisions.append((left, right, decision))
-                auto_pair_count += 1
-            else:
-                blocked_pair_count += bool(decision.conflicts)
-                if apply:
-                    candidate_batch.append(_candidate_row(left, right, decision, dataset_id))
-                    if len(candidate_batch) >= _CANDIDATE_BATCH_SIZE:
-                        _insert_candidate_rows(connection, candidate_batch)
-                        candidate_batch.clear()
+        for scored_batch in _iter_scored_batches(connection, max_block_size, workers):
+            for left, right, decision in scored_batch:
+                if candidate_pair_count >= max_candidate_pairs:
+                    raise RuntimeError(
+                        f"candidate pair limit exceeded ({max_candidate_pairs}); "
+                        "increase --max-candidate-pairs or narrow the dataset"
+                    )
+                candidate_pair_count += 1
+                if decision.auto_link:
+                    feature_map[left.source_key] = left
+                    feature_map[right.source_key] = right
+                    auto_decisions.append((left, right, decision))
+                    auto_pair_count += 1
+                else:
+                    blocked_pair_count += bool(decision.conflicts)
+                    if apply:
+                        candidate_batch.append(_candidate_row(left, right, decision, dataset_id))
+                        if len(candidate_batch) >= _CANDIDATE_BATCH_SIZE:
+                            _insert_candidate_rows(connection, candidate_batch)
+                            candidate_batch.clear()
 
         if apply:
             _insert_candidate_rows(connection, candidate_batch)
@@ -601,6 +679,7 @@ def run_dedup(
         "blocked_pair_count": blocked_pair_count,
         "canonical_entity_count": len(entity_rows),
         "linked_feature_count": len(link_rows),
+        "workers": workers,
         "blocking": blocking,
         "elapsed_seconds": round(time.perf_counter() - started, 3),
         "completed_at": datetime.now(UTC).isoformat(),
@@ -615,6 +694,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--report", type=Path)
     parser.add_argument("--max-block-size", type=int, default=MAX_BLOCK_SIZE)
     parser.add_argument("--max-candidate-pairs", type=int, default=100_000)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="score candidate batches with this many worker processes (default: all CPUs)",
+    )
     return parser.parse_args()
 
 
@@ -637,6 +722,7 @@ def main() -> int:
             apply=args.apply,
             max_block_size=args.max_block_size,
             max_candidate_pairs=args.max_candidate_pairs,
+            workers=args.workers,
         )
     report_path.parent.mkdir(parents=True, exist_ok=True)
     _atomic_json(report_path, result)
