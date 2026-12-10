@@ -123,10 +123,10 @@ Current local status:
 | Geographic Settlements | integrated | Leipzig archive, checksum-pinned loader, entity-disjoint 60/20/20 framework split |
 | OpenEA D-W-15K-V2 | integrated | checksum-pinned OpenEA v2 loader and five official folds; raw archive stays outside Git |
 | OpenEA D-W-100K-V2 | integrated | checksum-pinned OpenEA v2 loader, five official folds, and executed scale report |
-| DBP2.0 | manifest-only | exact official archive/version still needs pinning |
+| DBP2.0 | source-pinned, loader pending | official Figshare archive SHA-256 is pinned; dangling-aware loader not yet executed |
 | OpenSanctions pairs | access-requires-token | grouped data is monthly and token-gated; no raw data committed |
 | VehicleReference-ER-Bench | offline fixture | 27 source records, 17 independent labels, 19 gold clusters |
-| WDC Block | manifest-only | paper/source identified; exact release and checksum still required |
+| WDC Block | integrated | official small/train_l archive, full-table blocker, checksum-pinned report |
 
 The small vehicle fixture intentionally separates manually verified gold labels
 from synthetic adversarial labels. It includes multilingual aliases, identical
@@ -194,25 +194,27 @@ replace Splink’s established protocol.
 The offline vehicle fixture is intentionally small and contains constructed
 adversarial cases. It can prove implementation invariants and expose failure
 modes, but cannot establish effect sizes for the requested external domains.
-FEBRL4 is synthetic and largely closed-world; WDC Products and Geographic
-Settlements have different cluster and source semantics; OpenEA measures graph
-alignment rather than ordinary open-world ER; and OpenSanctions labels are
-monthly, access-controlled, and include unsure judgments. These datasets must
-therefore be reported separately rather than pooled into one headline F1.
+FEBRL4 is synthetic and largely closed-world; WDC Products, WDC Block, and
+Geographic Settlements have different cluster and candidate-generation
+semantics; OpenEA measures graph alignment rather than ordinary open-world ER;
+DBP2.0 adds dangling entities; and OpenSanctions labels are monthly,
+access-controlled, and include unsure judgments. These datasets must therefore
+be reported separately rather than pooled into one headline F1.
 
 The current result is an executable framework and bounded results on the local
-fixture, FEBRL4, WDC Products, Geographic Settlements, and OpenEA D-W-15K-V2
-and D-W-100K-V2.
+fixture, FEBRL4, WDC Products, Geographic Settlements, WDC Block, and OpenEA
+D-W-15K-V2 and D-W-100K-V2.
 These external results are still dataset-specific observations, not evidence
 that ontology improves entity resolution in general. WDC labels are treated
 as silver and use the publisher's sampled pair universe; GeoSet uses a
 framework-defined entity-disjoint split and records one deterministic
-singleton-overlap normalization. OpenEA is a closed-world graph-alignment
+singleton-overlap normalization. WDC Block is a full-table blocking benchmark
+with a separate candidate-recall/reduction protocol. OpenEA is a closed-world graph-alignment
 benchmark: B2/B5/O0 are measurable, while O1-O7 remain not identifiable until
 a validated DBpedia-Wikidata ontology mapping is supplied. Both 15K and 100K
-results are therefore scale controls, not ontology ablation evidence. DBP2.0,
-OpenSanctions, and WDC Block remain blocked until their official archives,
-licenses, checksums, and split files are locally pinned.
+results are therefore scale controls, not ontology ablation evidence. DBP2.0's
+archive is pinned but its dangling-aware loader remains pending; OpenSanctions
+remains blocked by its token-gated monthly release.
 
 ## Hard-dataset execution
 
@@ -266,6 +268,16 @@ Example runs:
   --csv-output benchmarks/entity_resolution/reports/geographic-settlements-v1.csv \
   --pareto-svg docs/evaluations/figures/geographic-settlements-v1-pareto.svg \
   --pr-svg docs/evaluations/figures/geographic-settlements-v1-pr.svg
+
+.venv/bin/python tools/evaluate_entity_resolution.py \
+  --dataset wdc_block \
+  --data-directory /private/tmp/ontology-research-wdc-block \
+  --wdc-block-max-posting-size 200 \
+  --wdc-block-k 50 \
+  --bootstrap-resamples 2000 \
+  --output benchmarks/entity_resolution/reports/wdc-block-small-train-l.json \
+  --csv-output benchmarks/entity_resolution/reports/wdc-block-small-train-l.csv \
+  --wdc-block-svg docs/evaluations/figures/wdc-block-small-train-l-blocking.svg
 
 .venv/bin/python tools/evaluate_entity_resolution.py \
   --dataset openea_d_w_15k_v2 \

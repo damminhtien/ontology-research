@@ -242,7 +242,8 @@ unzip -q -o /private/tmp/ontology-research-hard-datasets/geographic_settlements/
 ```
 
 OpenEA D-W-15K-V2 and D-W-100K-V2 are now integrated and reported separately
-as closed-world graph-alignment experiments. DBP2.0, OpenSanctions, and WDC
-Block remain follow-up integrations. None of these datasets should be pooled
-with the WDC/GeoSet numbers because their task semantics, licensing, or access
-model differs.
+as closed-world graph-alignment experiments. WDC Block small/train_l is also
+integrated as a full-table blocking benchmark. DBP2.0 is source-pinned but its
+dangling-aware loader remains pending; OpenSanctions remains access-controlled.
+None of these datasets should be pooled with the WDC/GeoSet numbers because
+their task semantics, licensing, or access model differs.
