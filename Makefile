@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval entity-resolution-eval rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference global-equipment-ingest global-equipment-diff global-equipment-entity-review postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval entity-resolution-eval rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference global-equipment-ingest global-equipment-documents global-equipment-diff global-equipment-entity-review postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -215,6 +215,9 @@ faa-reference:
 
 global-equipment-ingest:
 	$(PY) tools/ingest_global_equipment.py $(GLOBAL_EQUIPMENT_ARGS)
+
+global-equipment-documents:
+	$(PY) tools/ingest_equipment_documents.py $(GLOBAL_EQUIPMENT_DOCUMENT_ARGS)
 
 global-equipment-diff:
 	$(PY) tools/diff_vehicle_reference.py $(GLOBAL_EQUIPMENT_DIFF_ARGS)

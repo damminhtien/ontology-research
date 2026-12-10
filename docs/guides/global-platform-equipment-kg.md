@@ -114,6 +114,13 @@ The source contracts are deliberately conservative:
 - [DBpedia SPARQL](https://www.dbpedia.org/resources/sparql/) is a bounded
   enrichment lane. The public endpoint is subject to fair-use limits, and
   `owl:sameAs` is retained as evidence for review rather than automatic merge.
+- [Wikimedia XML dumps](https://meta.wikimedia.org/wiki/Database_dumps) are
+  streamed as page/revision documents. Text attribution and share-alike terms
+  remain attached to the evidence manifest; media rights are not inferred.
+- [SIPRI Arms Transfers](https://www.sipri.org/databases/armstransfers) and
+  [UNROCA](https://www.unroca.org) are research/report evidence lanes. SIPRI
+  commercial use requires authorization, so the repository contains only the
+  adapter and source contract, not a copied arms-transfer dataset.
 
 ## Commands
 
@@ -200,6 +207,28 @@ For DBpedia network access, pass an explicit bounded `--sparql-query`; the
 adapter appends `LIMIT` when the query does not already contain one. CISE and
 ICST-COM fetches require an explicit `--url` or local payload so the source
 release is always pinned by the caller.
+
+Register Wikipedia dump pages or authorized SIPRI/UNROCA document manifests as
+evidence. The default output is an external JSONL manifest with text omitted;
+`--include-text` is an explicit local-output choice. `--event-log` is also
+explicit and writes only `DocumentRegistered` events, not canonical entity
+bindings or inferred assertions:
+
+```bash
+make global-equipment-documents GLOBAL_EQUIPMENT_DOCUMENT_ARGS='\
+  --source wikipedia-dump --path /path/to/enwiki.xml.bz2 \
+  --source-version enwiki-20261201 --max-documents 100 \
+  --root /path/to/reference'
+
+make global-equipment-documents GLOBAL_EQUIPMENT_DOCUMENT_ARGS='\
+  --source sipri-arms-transfers --path /path/to/authorized-export.json \
+  --format json --source-version sipri-2025 --root /path/to/reference'
+```
+
+SIPRI and UNROCA default to `NOASSERTION`; `--allow-redistribution` fails
+closed unless the caller supplies a cleared `--license-id`. The adapter keeps
+source-reported uncertainty and identifiers, and every later entity link must
+go through candidate review.
 
 ## Validation and entity resolution
 
