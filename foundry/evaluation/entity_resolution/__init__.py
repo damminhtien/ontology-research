@@ -4,6 +4,7 @@ from foundry.evaluation.entity_resolution.alignment import (
     AlignmentDataset,
     AlignmentFold,
     AlignmentLink,
+    OpenWorldAlignmentDataset,
 )
 from foundry.evaluation.entity_resolution.protocols import (
     Decision,
@@ -23,6 +24,7 @@ __all__ = [
     "EntityRecord",
     "EvaluationDataset",
     "MatchLabel",
+    "OpenWorldAlignmentDataset",
     "PairKey",
     "PairLabel",
     "Prediction",

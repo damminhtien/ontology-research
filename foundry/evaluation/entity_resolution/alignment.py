@@ -29,6 +29,8 @@ class AlignmentFold:
     train_links: tuple[AlignmentLink, ...]
     validation_links: tuple[AlignmentLink, ...]
     test_links: tuple[AlignmentLink, ...]
+    unlinked_left_by_split: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    unlinked_right_by_split: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Normalize links and reject duplicates within a split."""
@@ -44,6 +46,32 @@ class AlignmentFold:
             ):
                 raise ValueError(f"{field_name} contains an invalid alignment link")
             object.__setattr__(self, field_name, links)
+        for field_name in ("unlinked_left_by_split", "unlinked_right_by_split"):
+            values = getattr(self, field_name)
+            if not isinstance(values, Mapping):
+                raise ValueError(f"{field_name} must be a mapping")
+            normalized: dict[str, tuple[str, ...]] = {}
+            for split, entities in values.items():
+                if split not in {"train", "validation", "test"}:
+                    raise ValueError(f"{field_name} contains an unknown split: {split}")
+                normalized_entities = tuple(entities)
+                if len(normalized_entities) != len(set(normalized_entities)):
+                    raise ValueError(f"{field_name}[{split}] contains duplicate entity identifiers")
+                if any(not isinstance(entity, str) or not entity for entity in normalized_entities):
+                    raise ValueError(f"{field_name}[{split}] contains an invalid entity identifier")
+                normalized[str(split)] = normalized_entities
+            object.__setattr__(self, field_name, MappingProxyType(normalized))
+        for split, split_link_set in {
+            "train": self.train_links,
+            "validation": self.validation_links,
+            "test": self.test_links,
+        }.items():
+            linked_left = {left for left, _ in split_link_set}
+            linked_right = {right for _, right in split_link_set}
+            if set(self.unlinked_left_by_split.get(split, ())) & linked_left:
+                raise ValueError(f"unlinked left entities overlap aligned entities in {split}")
+            if set(self.unlinked_right_by_split.get(split, ())) & linked_right:
+                raise ValueError(f"unlinked right entities overlap aligned entities in {split}")
 
     @property
     def all_links(self) -> tuple[AlignmentLink, ...]:
@@ -102,6 +130,21 @@ class AlignmentDataset:
                 raise ValueError(f"fold {number} has overlapping train/validation/test links")
             if set().union(*split_sets.values()) != link_set:
                 raise ValueError(f"fold {number} does not cover all official alignment links")
+            for split, split_link_set in split_sets.items():
+                left_known_for_split = {left for left, _ in split_link_set}
+                right_known_for_split = {right for _, right in split_link_set}
+                unlinked_left = set(fold.unlinked_left_by_split.get(split, ()))
+                unlinked_right = set(fold.unlinked_right_by_split.get(split, ()))
+                if not unlinked_left <= left_known:
+                    raise ValueError(
+                        f"fold {number} {split} contains an unknown unlinked left entity"
+                    )
+                if not unlinked_right <= right_known:
+                    raise ValueError(
+                        f"fold {number} {split} contains an unknown unlinked right entity"
+                    )
+                if unlinked_left & left_known_for_split or unlinked_right & right_known_for_split:
+                    raise ValueError(f"fold {number} {split} mixes linked and unlinked entities")
         object.__setattr__(self, "links", links)
         object.__setattr__(self, "folds", MappingProxyType(normalized_folds))
         object.__setattr__(self, "manifest", _freeze_mapping(self.manifest))
@@ -131,6 +174,56 @@ class AlignmentDataset:
             return names[split]
         except KeyError as exc:
             raise ValueError(f"unknown alignment split: {split}") from exc
+
+    def split_outcomes(
+        self,
+        fold: int,
+        split: str,
+        *,
+        direction: str = "left_to_right",
+    ) -> Mapping[str, str | None]:
+        """Return linked and explicitly unlinked outcomes for one source graph."""
+        selected = self.folds.get(fold)
+        if selected is None:
+            raise ValueError(f"unknown alignment fold: {fold}")
+        if split not in {"train", "validation", "test"}:
+            raise ValueError(f"unknown alignment split: {split}")
+        if direction == "left_to_right":
+            links = self.split_links(fold, split)
+            unlinked = selected.unlinked_left_by_split.get(split, ())
+            outcomes = dict(links)
+        elif direction == "right_to_left":
+            links = self.split_links(fold, split)
+            unlinked = selected.unlinked_right_by_split.get(split, ())
+            outcomes = {right: left for left, right in links}
+        else:
+            raise ValueError(f"unknown alignment direction: {direction}")
+        if set(outcomes) & set(unlinked):
+            raise ValueError(f"{direction} outcomes contain linked and unlinked duplicates")
+        outcomes.update(dict.fromkeys(unlinked))
+        return MappingProxyType(outcomes)
+
+
+@dataclass(frozen=True)
+class OpenWorldAlignmentDataset:
+    """A collection of directional alignment settings with unmatched truth."""
+
+    name: str
+    version: str
+    settings: Mapping[str, AlignmentDataset]
+    manifest: Mapping[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Validate and freeze the setting collection at the loader boundary."""
+        if not self.name.strip() or not self.version.strip():
+            raise ValueError("open-world alignment name and version are required")
+        normalized = {str(setting): dataset for setting, dataset in self.settings.items()}
+        if not normalized:
+            raise ValueError("open-world alignment requires at least one setting")
+        if any(not isinstance(dataset, AlignmentDataset) for dataset in normalized.values()):
+            raise ValueError("open-world alignment settings must be AlignmentDataset values")
+        object.__setattr__(self, "settings", MappingProxyType(normalized))
+        object.__setattr__(self, "manifest", _freeze_mapping(self.manifest))
 
 
 @dataclass(frozen=True)
@@ -231,6 +324,55 @@ def parse_openea_graph(
             )
         )
     return _GraphAccumulator(tuple(records), attribute_count, relation_count)
+
+
+def parse_dbp2_graph(
+    relation_path: Path,
+    *,
+    source_id: str,
+    known_entities: Iterable[str] = (),
+) -> _GraphAccumulator:
+    """Parse DBP2.0 relation features without retaining link or target truth.
+
+    DBP2.0 intentionally contains relation triples but no attribute labels. The
+    parser therefore exposes bounded structural features: outgoing relation
+    degree, predicate count, predicate tokens, and coarse degree buckets. It
+    does not retain relation targets in the record features, because the
+    official alignment links and unlinked lists must remain evaluation truth.
+    """
+    degrees: dict[str, int] = defaultdict(int)
+    predicates: dict[str, set[str]] = defaultdict(set)
+    entity_ids = set(known_entities)
+    relation_count = 0
+    for subject, predicate, target in _triples(relation_path):
+        entity_ids.update((subject, target))
+        degrees[subject] += 1
+        predicates[subject].add(predicate)
+        relation_count += 1
+
+    records = []
+    for record_id in sorted(entity_ids):
+        degree = degrees.get(record_id, 0)
+        predicate_set = predicates.get(record_id, set())
+        predicate_tokens = {token for predicate in predicate_set for token in _tokens(predicate)}
+        alignment_tokens = predicate_tokens | {
+            f"degree_bin:{min(degree // 5, 20)}",
+            f"predicate_count_bin:{min(len(predicate_set) // 3, 20)}",
+        }
+        records.append(
+            EntityRecord(
+                record_id=record_id,
+                source_id=source_id,
+                entity_type="KGEntity",
+                attributes={
+                    "alignment_tokens": tuple(sorted(alignment_tokens)),
+                    "relation_degree": degree,
+                    "relation_predicate_count": len(predicate_set),
+                },
+                evidence_quality=0.5,
+            )
+        )
+    return _GraphAccumulator(tuple(records), 0, relation_count)
 
 
 def parse_alignment_links(path: Path) -> tuple[AlignmentLink, ...]:

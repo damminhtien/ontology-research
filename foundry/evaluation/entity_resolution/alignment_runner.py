@@ -56,7 +56,9 @@ def _percentile(values: Sequence[float], fraction: float) -> float | None:
 
 def _tokens(record: Any) -> frozenset[str]:
     """Read parser-produced lexical features without interpreting graph truth."""
-    values = record.attributes.get("attribute_tokens", ())
+    values = record.attributes.get("alignment_tokens")
+    if values is None:
+        values = record.attributes.get("attribute_tokens", ())
     return frozenset(str(value) for value in values)
 
 

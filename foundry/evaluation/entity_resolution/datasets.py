@@ -17,7 +17,10 @@ from typing import Any
 from foundry.evaluation.entity_resolution.alignment import (
     AlignmentDataset,
     AlignmentFold,
+    AlignmentLink,
+    OpenWorldAlignmentDataset,
     parse_alignment_links,
+    parse_dbp2_graph,
     parse_openea_graph,
 )
 from foundry.evaluation.entity_resolution.protocols import (
@@ -885,6 +888,125 @@ def load_openea_alignment_dataset(
     )
 
 
+def _parse_entity_list(path: Path) -> tuple[str, ...]:
+    """Read one-column DBP2.0 unlinked-entity files."""
+    values = []
+    with path.open(encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            value = line.strip()
+            if not value:
+                continue
+            if "\t" in value:
+                raise ValueError(f"invalid DBP2.0 entity list at {path}:{line_number}")
+            values.append(value)
+    return tuple(values)
+
+
+def load_dbp2_alignment_dataset(
+    manifest_path: Path,
+    data_directory: Path,
+) -> OpenWorldAlignmentDataset:
+    """Load checksum-pinned DBP2.0 settings with explicit unmatched truth."""
+    manifest = read_manifest(manifest_path)
+    loader = manifest.raw.get("loader")
+    if not isinstance(loader, dict) or loader.get("kind") != "dbp2_alignment":
+        raise DatasetUnavailable(
+            f"manifest {manifest_path} does not define a DBP2.0 alignment loader"
+        )
+    observed_files = verify_data_files(manifest, data_directory)
+    raw_settings = loader.get("settings")
+    if not isinstance(raw_settings, dict) or not raw_settings:
+        raise DatasetUnavailable(f"manifest {manifest_path} loader.settings must be an object")
+
+    settings: dict[str, AlignmentDataset] = {}
+    observed_statistics: dict[str, Any] = {}
+    for setting, raw_setting in sorted(raw_settings.items()):
+        if not isinstance(raw_setting, Mapping):
+            raise DatasetUnavailable(
+                f"manifest {manifest_path} setting {setting} must be an object"
+            )
+        relation_one = _resolve_data_file(data_directory, str(raw_setting["rel_triples_1"]))
+        relation_two = _resolve_data_file(data_directory, str(raw_setting["rel_triples_2"]))
+        links_path = _resolve_data_file(data_directory, str(raw_setting["ent_links"]))
+        split_directory = _resolve_data_file(data_directory, str(raw_setting["split_directory"]))
+        links = parse_alignment_links(links_path)
+        split_links: dict[str, tuple[AlignmentLink, ...]] = {}
+        unlinked_left: dict[str, tuple[str, ...]] = {}
+        unlinked_right: dict[str, tuple[str, ...]] = {}
+        left_entities = {left for left, _ in links}
+        right_entities = {right for _, right in links}
+        for split, filename in (("train", "train"), ("validation", "valid"), ("test", "test")):
+            split_links[split] = parse_alignment_links(split_directory / f"{filename}_links")
+            unlinked_left[split] = _parse_entity_list(split_directory / f"{filename}_unlinked_ent1")
+            unlinked_right[split] = _parse_entity_list(
+                split_directory / f"{filename}_unlinked_ent2"
+            )
+            left_entities.update(unlinked_left[split])
+            right_entities.update(unlinked_right[split])
+
+        graph_left = parse_dbp2_graph(
+            relation_one,
+            source_id=f"dbp2:{setting}:left",
+            known_entities=left_entities,
+        )
+        graph_right = parse_dbp2_graph(
+            relation_two,
+            source_id=f"dbp2:{setting}:right",
+            known_entities=right_entities,
+        )
+        fold = AlignmentFold(
+            fold=1,
+            train_links=split_links["train"],
+            validation_links=split_links["validation"],
+            test_links=split_links["test"],
+            unlinked_left_by_split=unlinked_left,
+            unlinked_right_by_split=unlinked_right,
+        )
+        setting_manifest = {
+            **manifest.to_dict(),
+            "setting": setting,
+            "observed_files": observed_files,
+            "observed_statistics": {
+                "left_records": len(graph_left.records),
+                "right_records": len(graph_right.records),
+                "alignment_links": len(links),
+                "relation_triples": {
+                    "left": graph_left.relation_triples,
+                    "right": graph_right.relation_triples,
+                },
+                "splits": {
+                    split: {
+                        "links": len(split_links[split]),
+                        "unlinked_left": len(unlinked_left[split]),
+                        "unlinked_right": len(unlinked_right[split]),
+                    }
+                    for split in ("train", "validation", "test")
+                },
+            },
+        }
+        settings[setting] = AlignmentDataset(
+            name=f"{manifest.name}:{setting}",
+            version=f"{manifest.version}:{setting}",
+            left_records=graph_left.records,
+            right_records=graph_right.records,
+            links=links,
+            folds={1: fold},
+            manifest=setting_manifest,
+        )
+        observed_statistics[setting] = setting_manifest["observed_statistics"]
+
+    return OpenWorldAlignmentDataset(
+        name=manifest.name,
+        version=manifest.version,
+        settings=settings,
+        manifest={
+            **manifest.to_dict(),
+            "observed_files": observed_files,
+            "observed_statistics": observed_statistics,
+        },
+    )
+
+
 def load_named_dataset(
     name: str,
     *,
@@ -944,6 +1066,11 @@ def load_named_dataset(
         )
     if isinstance(loader, dict) and loader.get("kind") == "openea_alignment":
         return load_openea_alignment_dataset(
+            manifest_path,
+            data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
+        )
+    if isinstance(loader, dict) and loader.get("kind") == "dbp2_alignment":
+        return load_dbp2_alignment_dataset(
             manifest_path,
             data_directory or DEFAULT_EXTERNAL_DATA_DIRECTORY / name,
         )
