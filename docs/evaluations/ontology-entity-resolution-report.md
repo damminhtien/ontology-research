@@ -284,9 +284,9 @@ observed file checksums, code commit, ontology fingerprint, and environment.
 
 The reproducible run used `--alignment-max-posting-size 1000`,
 `--alignment-max-candidates 1000`, `--alignment-top-k 10`, and 2,000 bootstrap
-resamples. The runner measured 175.895 seconds wall time and 272.95 MiB peak
+resamples. The runner measured 173.114 seconds wall time and 272.00 MiB peak
 RSS on the recorded macOS arm64 host. The report was generated at commit
-`e22dc361a5cc919525a21798ddc13908fd56cc27` with ontology fingerprint
+`d3cef7609733af273731d8a4c06bcddd8384af8f` with ontology fingerprint
 `fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda` and
 produced these five-fold means:
 
@@ -320,7 +320,7 @@ provides its own runtime and peak RSS for the P0 baseline.
 
 The hard-dataset runs took 78.51 seconds for WDC Products and 78.28 seconds
 for Geographic Settlements on the recorded macOS arm64 host. The OpenEA
-alignment runner measured 175.895 seconds and 272.95 MiB peak RSS, with
+alignment runner measured 173.114 seconds and 272.00 MiB peak RSS, with
 mean candidate generation recall 0.431 and a 1,000-candidate source cap.
 Because O0 is only the B5 control and O1--O7 are not identifiable on this
 release, there is no measured ontology quality gain against which to justify
