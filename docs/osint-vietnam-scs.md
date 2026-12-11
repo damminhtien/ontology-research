@@ -1,10 +1,10 @@
 # Nạp OSINT quanh Việt Nam và Biển Đông
 
-`tools/ingest_osint_region.py` chạy mười adapter theo vùng. Registry có 13
-nguồn từ 13 đầu mối: ba nguồn tham chiếu/định danh chạy qua tool riêng và mười
-nguồn khu vực bên dưới.
+`tools/ingest_osint_region.py` chạy đúng mười adapter theo vùng. Registry còn có
+các nguồn tham chiếu/định danh và lane archive riêng; bảng dưới đây liệt kê các
+nguồn liên quan đến profile Việt Nam–Biển Đông.
 
-## Danh mục 13 nguồn
+## Danh mục nguồn
 
 | Nguồn | Dữ liệu dùng trong MVP | Truy cập |
 | --- | --- | --- |
@@ -67,6 +67,125 @@ AISStream cần WebSocket client tùy chọn:
 ```bash
 .venv/bin/pip install -r requirements-osint.txt
 ```
+
+## Kịch bản hợp nhất 10 nguồn: đánh giá bất thường quanh cảng
+
+### Tình huống và mục tiêu
+
+Giả định một nhóm phân tích nhận được tín hiệu bất thường tại thời điểm `T0`
+trong AOI Việt Nam–Biển Đông: có thể là một trận động đất, một cảnh báo thiên
+tai, một điểm nóng nhiệt hoặc một cụm hoạt động hàng hải/không lưu khác thường.
+Mục tiêu không phải là kết luận ngay nguyên nhân, mà là tạo một hồ sơ bằng chứng
+để trả lời bốn câu hỏi:
+
+1. Khu vực bị ảnh hưởng có cảng hoặc hạ tầng hàng hải nào cần xem xét?
+2. Trong cùng cửa sổ thời gian, có hoạt động tàu, hoạt động đánh bắt hoặc máy
+   bay nào được ghi nhận không?
+3. Có dấu hiệu nhiệt hoặc cảnh báo thiên tai nào được các nhà cung cấp báo cáo không?
+4. Có báo cáo công khai nào giúp đặt các quan sát vào bối cảnh không?
+
+Đây là tình huống giả định để liên kết dữ liệu, không phải khẳng định một sự
+kiện đang xảy ra. Kết quả cuối là một hồ sơ điều tra có provenance; nó không tự
+động biến các báo cáo thành sự kiện đã xác minh, không suy ra thiệt hại và không
+gộp danh tính chỉ vì tên hoặc tọa độ gần nhau.
+
+### Mười nguồn và mục tiêu sử dụng
+
+Bảng dưới đây dùng đúng mười `source_id` trong tuple `requested` của
+`tools/ingest_osint_region.py` khi chạy `--source all`.
+
+| # | Nguồn (`source_id`) | Mục tiêu trong tình huống | Liên kết phân tích |
+|---:|---|---|---|
+| 1 | OpenStreetMap (`openstreetmap`) | Lập lớp bối cảnh: cảng/harbour, tọa độ và locator của feature | Xác định hạ tầng `P` gần vùng quan tâm; tag không chứng minh chủ sở hữu hay operator |
+| 2 | USGS Earthquake Catalog (`usgs-earthquakes`) | Tạo hoặc kiểm tra trigger động đất với magnitude, thời gian và tọa độ do catalog báo cáo | Gợi ý `T0` và vùng ảnh hưởng; không suy ra thiệt hại |
+| 3 | GDACS (`gdacs`) | Bổ sung alert episode, loại sự kiện, mức cảnh báo và centroid | So sánh với trigger USGS theo không gian/thời gian; hai provider vẫn giữ riêng |
+| 4 | NASA FIRMS (`nasa-firms`) | Tìm hotspot VIIRS trong AOI | Kiểm tra dấu hiệu nhiệt gần `P` và quanh `T0`; hotspot không tự xác nhận cháy mặt đất |
+| 5 | AISStream (`aisstream`) | Thu nhận PositionReport trực tiếp của tàu | Tạo lớp hoạt động hàng hải tức thời; timestamp của feed không đủ để dựng valid time tuyệt đối |
+| 6 | Global Fishing Watch (`global-fishing-watch`) | Bổ sung fishing event và metadata tàu từ mô hình AIS | Đánh giá hoạt động đánh bắt trong cửa sổ; đây là model output, không phải ground truth |
+| 7 | OpenSky Network (`opensky`) | Lấy trạng thái aircraft có `icao24`, tọa độ và `time_position` | Tạo location assertion của máy bay trong cửa sổ quan sát |
+| 8 | ADSB.lol (`adsb-lol`) | Lấy một snapshot ADS-B thứ hai trong vùng | Đối chiếu provider cho cùng namespace `icao24`, không xem là xác nhận độc lập |
+| 9 | adsb.fi (`adsb-fi`) | Lấy một snapshot ADS-B thứ ba trong vùng | Bổ sung độ phủ/độ mới của quan sát aircraft, vẫn giữ source record riêng |
+| 10 | GDELT Events (`gdelt-events`) | Lấy event báo chí, ActionGeo và URL nguồn | Đặt các quan sát vào bối cảnh truyền thông; report không phải sự kiện đã xác minh |
+
+Open Waters AIS không nằm trong mười nguồn của kịch bản này. Nó là pipeline
+replay archive riêng (`tools/ingest_openwaters_vessels.py`), phù hợp để bổ sung
+snapshot tàu có thể replay nhưng không thuộc lần chạy `--source all` của
+`ingest_osint_region.py`.
+
+### Luồng liên kết
+
+Gọi `P` là tập feature cảng/harbour từ OpenStreetMap, `H` là các trigger hoặc
+alert từ USGS và GDACS, và `W` là cửa sổ thời gian quanh `T0`. Luồng phân tích
+được tổ chức như sau:
+
+```text
+USGS/GDACS ── trigger H ──┐
+                          ├── P: cảng/harbour từ OpenStreetMap
+NASA FIRMS ── hotspot ────┘             │
+                                       ├── AISStream: tàu trực tiếp
+Global Fishing Watch ── fishing event ──┤
+                                       ├── OpenSky + ADSB.lol + adsb.fi: aircraft
+GDELT ── report/ActionGeo ─────────────┘
+```
+
+Một lần chạy được đọc theo các bước:
+
+1. **Khoanh vùng trigger.** Lấy `H` từ USGS/GDACS, giữ nguyên thời gian, tọa
+   độ, loại sự kiện, magnitude hoặc alert level của từng provider. Nếu hai nguồn
+   cùng chỉ về một khu vực, đó là liên kết bằng chứng theo không gian/thời gian,
+   không phải phép gộp hai event.
+2. **Gắn hạ tầng.** Dùng các feature `P` trong AOI để tạo danh sách cảng/harbour
+   cần kiểm tra. Geometries và OSM locator được giữ làm bối cảnh, không nâng cấp
+   tag thành thuộc tính ownership.
+3. **Đọc hoạt động trên biển.** Đặt các document AISStream và fishing event của
+   GFW vào `P × W`. Hai nguồn có mục tiêu khác nhau và đều giữ source-record
+   identity; không gộp tàu chỉ từ tên, MMSI, vị trí gần nhau hoặc fishing event ID.
+4. **Đọc hoạt động trên không.** Liên kết OpenSky, ADSB.lol và adsb.fi bằng
+   namespace `icao24` khi identifier hợp lệ. Một aircraft có thể xuất hiện ở
+   nhiều provider, nên các bản ghi được đối chiếu và deduplicate theo chính sách
+   identity nhưng không được đếm như ba phép đo độc lập.
+5. **Bổ sung dấu hiệu và bối cảnh.** So khớp hotspot FIRMS với `P × W`; đặt
+   GDELT report và `ActionGeo` cạnh các quan sát để analyst đọc nguồn gốc. Cả hai
+   chỉ là bằng chứng nguồn, không tự tạo assertion về cháy, thiệt hại hoặc danh
+   tính tổ chức.
+6. **Tạo hồ sơ điều tra.** Xuất một bảng kết quả gồm `source_id`, source record
+   key, source-reported time, retrieval time, tọa độ, locator, snapshot/content
+   hash và trạng thái nguồn `complete`, `limited`, `skipped` hoặc `error`; các
+   liên kết phân tích chưa được adjudicate mang trạng thái `candidate` hoặc
+   `review_required`.
+   Raw response, checkpoint, `run-config.json` và `summary.json` vẫn nằm dưới
+   crawl run; các assertion/document hợp lệ đi vào event log chung.
+
+### Chạy kịch bản
+
+```bash
+RUN_ID=osint-port-anomaly-20261211
+.venv/bin/python tools/ingest_osint_region.py \
+  --source all \
+  --run-id "$RUN_ID" \
+  --max-records 200 \
+  --duration-seconds 15
+```
+
+Nguồn cần credential mà môi trường chưa có sẽ được ghi `skipped`; không coi việc
+thiếu một feed là bằng chứng phủ định. Ba biến môi trường tùy chọn là
+`AISSTREAM_API_KEY`, `FIRMS_MAP_KEY` và `GFW_API_ACCESS_TOKEN`. Sau khi chạy,
+analyst kiểm tra `summary.json`, từng checkpoint và event log để biết chính xác
+nguồn nào đã tạo quan sát, nguồn nào bị giới hạn, và nguồn nào chưa chạy.
+
+### Tiêu chí đầu ra
+
+Kịch bản đạt mục tiêu khi hồ sơ có đủ mười source ID, mỗi dòng liên kết được với
+AOI/cửa sổ thời gian và provenance tương ứng, đồng thời trả lời được:
+
+- cảng/harbour nào nằm trong vùng cần xem xét;
+- hoạt động tàu, đánh bắt và aircraft nào được quan sát;
+- trigger, alert hoặc hotspot nào chỉ là tín hiệu cần xác minh;
+- report công khai nào có thể đọc để bổ sung bối cảnh.
+
+Mọi liên kết không có identifier đáng tin cậy phải dừng ở mức candidate hoặc
+`review_required`. Chỉ sau khi identity policy và analyst adjudication chấp nhận
+thì một liên kết mới được promotion thành canonical assertion.
 
 ## Semantics và giới hạn
 
