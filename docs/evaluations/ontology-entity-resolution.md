@@ -22,6 +22,9 @@ Add `--leave-one-out` for the seven O7 leave-one-component-out runs and
 `--robustness` for the nine deterministic perturbation scenarios. The committed
 fixture execution is summarized in
 [`ontology-entity-resolution-report.md`](ontology-entity-resolution-report.md).
+The validated cross-vocabulary fixture that makes O1–O7 identifiable is
+documented in
+[`ontology-cross-vocabulary-benchmark.md`](ontology-cross-vocabulary-benchmark.md).
 
 ## Existing implementation audited
 
@@ -126,6 +129,7 @@ Current local status:
 | DBP2.0 | integrated | official Figshare archive, three settings, explicit linked/unlinked splits, and open-world report |
 | OpenSanctions pairs | access-requires-token | grouped data is monthly and token-gated; no raw data committed |
 | VehicleReference-ER-Bench | offline fixture | 27 source records, 17 independent labels, 19 gold clusters |
+| VehicleReference cross-vocabulary v1 | offline identifiable fixture | 462 records, 300 split-aware labels, 11 accepted mappings, 2-review catalog; engineering validation only |
 | WDC Block | integrated | official small/train_l archive, full-table blocker, checksum-pinned report |
 
 The small vehicle fixture intentionally separates manually verified gold labels
