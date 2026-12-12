@@ -1,0 +1,13 @@
+# Only count this snapshot. Rescue and landing counts cover the same people.
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX qn: <urn:case:quang-nam:2023-10:>
+
+SELECT ?boat ?people WHERE {
+    qn:hostReview ms:usesObservation ?observation .
+    ?observation ms:reportedBy qn:qno ; core:observes/core:name ?boat .
+    ?result tr:resultOf ?observation ;
+        tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue ?people ] .
+}
+ORDER BY ?boat

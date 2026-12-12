@@ -328,6 +328,10 @@ location: AIS quan sát tàu, OpenSky quan sát aircraft, radar/GNSS/space-weath
 phát hiện. `FusionAssessment` nối các quan sát đó quanh cảng Cam Ranh để kiểm
 tra hợp nhất đa miền offline.
 
+[Hồ sơ cứu nạn tháng 10/2023](guides/quang-nam-2023.md) liên kết hai tàu cá
+Quảng Nam gặp nạn với các tàu ứng cứu qua 11 tài liệu từ 10 nguồn. Hồ sơ giữ
+riêng số người được cứu, số người chuyển tàu và số người về bờ.
+
 [Kịch bản TS-17 ngoài khơi đảo Trường Sa](guides/truong-sa.md) dùng riêng mười
 nguồn mô phỏng để đối chiếu hai lần bàn giao nước giữa ba đội tàu dân sự.
 Có thể chạy lại từng ca trực để xem một phiếu đến trễ thay đổi kết quả thế nào.

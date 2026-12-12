@@ -1,0 +1,18 @@
+# Match the two rescues to the corresponding crew report. Do not join on names.
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX qn: <urn:case:quang-nam:2023-10:>
+
+SELECT ?time ?lostBoat ?rescueBoat ?aboard ?rescued ?missing WHERE {
+    ?wreck core:partOf qn:incident ; core:atTime ?time ; core:hasParticipant/core:name ?lostBoat .
+    ?rescue core:partOf ?wreck ; core:hasParticipant/core:name ?rescueBoat .
+    ?crew ms:reportedBy qn:pctt ; core:observes ?wreck .
+    ?crewReport tr:resultOf ?crew ;
+        tr:measurement [ tr:measurementName "aboard" ; tr:measurementValue ?aboard ],
+                       [ tr:measurementName "missing" ; tr:measurementValue ?missing ] .
+    ?assistance ms:reportedBy qn:vtv ; core:observes ?rescue .
+    ?rescueReport tr:resultOf ?assistance ;
+        tr:measurement [ tr:measurementName "rescued" ; tr:measurementValue ?rescued ] .
+}
+ORDER BY ?time

@@ -71,6 +71,7 @@ nav:
       - Mining rule liên kết: guides/entity-linking-rule-mining.md
       - OSINT source adapters: guides/osint-ingestion.md
       - OSINT Vietnam-SCS feeds: osint-vietnam-scs.md
+      - Cứu nạn hai tàu Quảng Nam tháng 10/2023: guides/quang-nam-2023.md
       - TS-17 · Bàn giao nước ngoài khơi Trường Sa: guides/truong-sa.md
       - CLI reference: guides/cli-reference.md
       - Offline RDF export: guides/rdf-export.md

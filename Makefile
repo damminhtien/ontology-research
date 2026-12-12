@@ -12,6 +12,11 @@ validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/core_shapes.ttl \
 		--shapes shapes/domain_shapes.ttl \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/quang_nam_2023/rescue.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/core_shapes.ttl \
+		--shapes shapes/domain_shapes.ttl \
 		--shapes shapes/assertion_shapes.ttl \
 		--shapes shapes/vehicle_reference_shapes.ttl \
 		--data benchmarks/datasets/truong_sa/water_delivery.ttl
