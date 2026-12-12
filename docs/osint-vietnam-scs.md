@@ -187,6 +187,76 @@ Mọi liên kết không có identifier đáng tin cậy phải dừng ở mức
 `review_required`. Chỉ sau khi identity policy và analyst adjudication chấp nhận
 thì một liên kết mới được promotion thành canonical assertion.
 
+## Mở rộng đa cảm biến công khai
+
+Để bổ sung radar, tác chiến điện tử, không gian vũ trụ, ảnh vệ tinh và camera,
+kịch bản có thể thêm các nguồn công khai sau. Phạm vi này chỉ dùng tín hiệu thời
+tiết, GNSS, quỹ đạo, ảnh Trái Đất và ảnh đường phố được công bố; không thu thập
+radar quân sự, intercept RF, dữ liệu chỉ huy hoặc camera riêng tư.
+
+| Nhóm | Nguồn | Trạng thái trong repository | Mục tiêu sử dụng | Quy tắc diễn giải |
+|---|---|---|---|---|
+| Radar thời tiết | [RainViewer Weather Radar API](https://www.rainviewer.com/api.html) (`rainviewer-radar`) | Đề xuất; chưa có adapter | Lấy frame/tile mưa gần `P × W` để phân biệt điều kiện thời tiết, mây mưa và nhiễu quan sát | Coverage phụ thuộc khu vực và provider gốc; lưu frame time, coverage và URL, không coi echo là object hay hoạt động bất thường |
+| Radar hạ tầng số | Cloudflare Radar (`cloudflare-radar`) | Đã có trong `config/worldmonitor_sources.json`; cần token | Bổ sung outage annotation hoặc gián đoạn kết nối quanh vùng điều tra | Đây là radar mạng, không phải radar vật lý và không chứng minh nguyên nhân outage |
+| Tác chiến điện tử — proxy GNSS | GPSJam (`gpsjam`) | Đã có trong `config/worldmonitor_sources.json` | Đánh dấu ô H3 có dấu hiệu suy giảm độ chính xác định vị được suy ra từ báo cáo ADS-B | Chỉ là aggregate về **khả năng** nhiễu GNSS; không định vị emitter, không phân biệt jamming/spoofing và không phải phép đo RF trực tiếp |
+| Không gian — thời tiết vũ trụ | [NOAA SWPC JSON](https://services.swpc.noaa.gov/json/) (`noaa-swpc`) | Đề xuất; chưa có adapter | Ghi Kp, solar-wind và cảnh báo địa từ làm biến ngoại sinh khi đánh giá tín hiệu GNSS | Có thể giải thích điều kiện không gian rộng, nhưng không chứng minh nhiễu cục bộ tại AOI |
+| Không gian — quỹ đạo | [CelesTrak GP data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) (`celestrak-active`) | Đã có trong `config/worldmonitor_sources.json` | Tính cửa sổ pass/footprint của vật thể quỹ đạo để đặt ảnh vệ tinh hoặc quan sát vào bối cảnh | GP/TLE là phần tử quỹ đạo; không phải quan sát tasking, payload, ý định hoặc danh tính hoạt động |
+| Ảnh vệ tinh quang học/radar | [Copernicus Data Space APIs](https://dataspace.copernicus.eu/analyse/apis) (`copernicus-sentinel`) | Đề xuất; cần adapter STAC/Sentinel Hub | Tìm scene Sentinel-1/2 trước–sau `T0`, footprint, acquisition time, cloud metadata và asset URL | Giữ product ID, processing level, footprint, acquisition time, cloud/mask và license; không suy ra thay đổi từ một ảnh chưa kiểm định |
+| Ảnh vệ tinh nhanh | [NASA Worldview/GIBS](https://nasa-gibs.github.io/gibs-api-docs/access-basics/) (`nasa-gibs`) | Đề xuất; cần adapter tile/imagery | Bổ sung lớp ảnh nhanh để xem mây, khói, hotspot hoặc thay đổi bề mặt ở mức bối cảnh | GIBS là visualization/imagery service; lưu layer, projection, thời gian ảnh và URL, không coi quicklook là bằng chứng độ phân giải cao |
+| Camera đường phố | [KartaView](https://kartaview.org/doc) (`kartaview`) | Đề xuất; chưa có adapter | Kiểm tra hình ảnh đường phố công khai gần cảng, tuyến tiếp cận hoặc hạ tầng trên bờ | Ảnh crowdsourced có độ phủ và thời gian không đồng đều; giữ capture time, tọa độ, sequence, contributor/license; không nhận diện người/biển số mặc định |
+| Camera đường phố | [Mapillary API](https://help.mapillary.com/hc/en-us/articles/360010234680-Accessing-imagery-and-data-through-the-Mapillary-API) (`mapillary`) | Đề xuất; cần access token và adapter ảnh | Bổ sung ảnh geotagged và metadata/detection công khai quanh `P` | Chỉ dùng ảnh được công bố trong API và tuân thủ quyền sử dụng/riêng tư; visual similarity chỉ tạo candidate, không tự merge entity |
+
+`nasa-firms` trong mười nguồn ban đầu vẫn có giá trị riêng: nó là dòng hotspot
+VIIRS đã chuẩn hóa, không thay thế cho catalog ảnh vệ tinh. Tương tự, `gpsjam`
+và `noaa-swpc` nên được đọc cùng nhau như một cặp “tín hiệu nhiễu GNSS + điều
+kiện không gian”, không phải bằng chứng kết luận về một hoạt động tác chiến điện
+tử.
+
+### Cách nối các cảm biến mới vào hồ sơ
+
+Với cùng cảng hoặc khu vực quan tâm `P` và cửa sổ `W`, analyst bổ sung các lớp:
+
+```text
+P × W
+├── R: radar thời tiết / radar hạ tầng số
+├── E: GPSJam + NOAA SWPC, chỉ là tín hiệu và điều kiện nền
+├── S: CelesTrak pass context
+├── I: Sentinel / NASA GIBS scene metadata và imagery asset
+└── C: KartaView / Mapillary public street imagery
+```
+
+Một hồ sơ mở rộng nên ghi thêm:
+
+- `modality`: `weather_radar`, `network_radar`, `gnss_interference_proxy`,
+  `space_weather`, `orbital_context`, `satellite_imagery` hoặc `public_camera`;
+- `acquired_at` hoặc `captured_at`, tách khỏi `retrieved_at`;
+- `footprint`/`bbox`, độ phân giải hoặc zoom, cloud/mask nếu nguồn có;
+- `source_record_key`, product/scene/image ID, URL, content hash và license;
+- `interpretation_status`: `context_only`, `candidate`, `review_required` hoặc
+  `corroborated` sau khi có đánh giá độc lập.
+
+Không dùng visual similarity, cùng khung giờ hoặc cùng tọa độ để tự động gộp
+platform/person/vessel. Ảnh vệ tinh, radar và camera chỉ tạo observation/evidence
+source-scoped; canonical assertion cần đi qua identity policy và review như các
+nguồn ban đầu.
+
+### Ranh giới triển khai hiện tại
+
+`tools/crawl_worldmonitor_sources.py` hiện chuẩn hóa `rss`, `json`, `csv` và
+`html`; nó chưa phải binary imagery/radar-tile client. Vì vậy, các nguồn đánh dấu
+“đề xuất” cần một adapter riêng để:
+
+1. lưu raw bytes hoặc STAC/scene metadata content-addressed;
+2. ghi checksum, acquisition/capture time, footprint, attribution và quyền sử
+   dụng;
+3. tạo asset/document evidence trước khi tạo observation;
+4. có fixture offline và test cho thiếu coverage, cloud/mask, token và giới hạn
+   kích thước.
+
+Phần mở rộng này không làm thay đổi mười nguồn chạy bởi
+`tools/ingest_osint_region.py --source all`; nó tạo một lớp bổ sung có thể triển
+khai dần mà không làm lẫn nguồn đã chạy với nguồn mới chỉ có thiết kế.
+
 ## Semantics và giới hạn
 
 - **OpenSky:** Chỉ vector hợp lệ, mới, có ICAO24 và `time_position` tạo
