@@ -328,6 +328,11 @@ location: AIS quan sát tàu, OpenSky quan sát aircraft, radar/GNSS/space-weath
 phát hiện. `FusionAssessment` nối các quan sát đó quanh cảng Cam Ranh để kiểm
 tra hợp nhất đa miền offline.
 
+[Vụ đối đầu tại Scarborough tháng 2/2024](guides/scarborough-2024.md) dùng
+14 nguồn để đối chiếu ảnh hàng rào nổi, lời kể trái ngược của Philippines và
+Trung Quốc về tàu 3002 và kết quả hai chuyến tiếp tế. Hồ sơ ghi rõ vì sao
+dữ liệu radar, GNSS và thời tiết không gian chỉ giúp kiểm tra bối cảnh.
+
 [Hồ sơ cứu nạn tháng 10/2023](guides/quang-nam-2023.md) liên kết hai tàu cá
 Quảng Nam gặp nạn với các tàu ứng cứu qua 11 tài liệu từ 10 nguồn. Hồ sơ giữ
 riêng số người được cứu, số người chuyển tàu và số người về bờ.

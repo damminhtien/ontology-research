@@ -1,0 +1,19 @@
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX sc: <urn:case:scarborough:2024-02:>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+# Read paired figures from the same BFAR account, never across trips.
+SELECT ?trip ?name ?boats ?litres (COUNT(DISTINCT ?source) AS ?reports) WHERE {
+  ?record prov:wasAttributedTo sc:bfar ;
+          (core:describes|tr:resultOf/core:observes) ?trip ;
+          (dcterms:hasPart|tr:measurement) [ tr:measurementName "boats" ; tr:measurementValue ?boats ] ;
+          (dcterms:hasPart|tr:measurement) [ tr:measurementName "dieselLitres" ; tr:measurementValue ?litres ] ;
+          (core:hasSource|tr:resultOf/ms:reportedBy) ?source .
+  ?trip a core:Activity ; core:name ?name .
+  ?source dcterms:issued ?date .
+}
+GROUP BY ?trip ?name ?boats ?litres
+ORDER BY MIN(?date)
