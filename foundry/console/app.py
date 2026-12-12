@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from foundry.console.api import (  # noqa: E402
     admin,
+    case_studies,
     catalog,
     crawler,
     geoserver,
@@ -87,6 +88,7 @@ def create_app(*, semantic_intent_selector: IntentSelector | None = None) -> Fas
 
     for router in (
         overview.router,
+        case_studies.router,
         ontology.router,
         registry.router,
         semantic.router,

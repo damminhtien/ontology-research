@@ -1,0 +1,88 @@
+{
+  "name": "Trường Sa · TS-17",
+  "title": "Tám can nước và phiếu đến muộn",
+  "period": "16–18/09/2025",
+  "zone": "UTC+7",
+  "category": "Bàn giao nước ngọt",
+  "simulated": true,
+  "focus": "handoverB",
+  "summary": "Ba đội tàu, hai lần giao nước và hai tàu cùng được gọi là Hải Âu 2. Một phiếu ký nhận về muộn quyết định đội nào nhận 160 lít cuối cùng.",
+  "limits": "Toàn bộ tên tàu, hoạt động, số liệu và chứng từ TS-17 đều được mô phỏng. Các mốc đối chiếu dựa trên giờ thông tin đến bờ.",
+  "timeline": [
+    {
+      "date": "16/09 · 05:40",
+      "title": "Hai khay nước rời bến",
+      "description": "Camera ghi nhận hai khay gồm 12 và 8 can. Danh bạ ghi sáu tàu thuộc ba đội. Nhãn tàu nhận nằm ngoài phần ảnh đọc được.",
+      "records": [
+        "roster",
+        "load"
+      ]
+    },
+    {
+      "date": "18/09 · 07:39",
+      "title": "Dữ liệu môi trường về bờ",
+      "description": "Ảnh mây bị che phủ 84%. Radar ghi mưa rào, bản tin thời tiết không gian yên tĩnh và mẫu GNSS thưa. Không nguồn nào đọc được tên tàu nhận.",
+      "records": [
+        "cloud",
+        "rain",
+        "bulletin",
+        "quality"
+      ]
+    },
+    {
+      "date": "18/09 · 08:40",
+      "title": "Duyệt lô A cho Bình Minh",
+      "description": "Sổ giao D/17/41 và phiếu PA/61 cùng ghi niêm phong N-431, 12 can. Phiếu đến lúc 08:32. Người duyệt chấp nhận 240 lít cho BM-01 lúc 08:40.",
+      "records": [
+        "outA",
+        "inA",
+        "ais1",
+        "ais2"
+      ]
+    },
+    {
+      "date": "18/09 · 09:19",
+      "title": "Một tên gọi, hai ứng viên",
+      "description": "Sổ giao lô B ghi tám can, mỗi can 20 lít. Nhật ký liên lạc ghi Hải Âu 2 và người trực điền BM-02. Cả BM-02 lẫn LH-02 đều có bản tin trong vùng.",
+      "records": [
+        "outB",
+        "call",
+        "ais3",
+        "ais4",
+        "roster"
+      ]
+    },
+    {
+      "date": "18/09 · 10:00",
+      "title": "Giữ lại 160 lít chờ đối chiếu",
+      "description": "Sổ giao ghi đủ 400 lít. Đến ca sáng mới có 240 lít được duyệt. Chỉ dựa vào tên gọi sẽ có nguy cơ ghi nhầm đội nhận lô B.",
+      "records": [
+        "outA",
+        "inA",
+        "outB",
+        "call"
+      ]
+    },
+    {
+      "date": "18/09 · 13:40",
+      "title": "Phiếu PL/09 về bờ",
+      "description": "Phiếu ký lúc 09:12 ghi LH-02 nhận tám can có niêm phong N-432. Giấy tờ đã khớp nhưng còn chờ duyệt. Tổng số nước được duyệt vẫn là 240 lít.",
+      "records": [
+        "outB",
+        "inB",
+        "call"
+      ]
+    },
+    {
+      "date": "18/09 · 14:05",
+      "title": "Chốt lô B cho Lam Hải",
+      "description": "Người duyệt xác nhận LH-02 nhận 160 lít và giữ nguyên mã BM-02 trong nhật ký để truy vết. Hai đội nhận tổng cộng 400 lít từ Hải Đăng.",
+      "records": [
+        "outB",
+        "inB",
+        "roster",
+        "call"
+      ]
+    }
+  ]
+}

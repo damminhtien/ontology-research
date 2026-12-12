@@ -25,9 +25,11 @@ type ConsoleRoute = {
 };
 
 const OntologyExplorerPage = lazy(() => import("./OntologyExplorerPage"));
+const CaseStudiesPage = lazy(() => import("./CaseStudiesPage"));
 
 const consoleRoutes: ConsoleRoute[] = [
   { path: "dashboard", section: "Overview", label: "Dashboard", title: "Dashboard", load: () => import("../../static/views/dashboard.js"), renderer: "renderDashboard" },
+  { path: "case-studies", section: "Overview", label: "Hồ sơ tình huống", title: "Hồ sơ tình huống", component: CaseStudiesPage },
   { path: "catalog", section: "Data Management", label: "📦 Data Catalog", title: "Data Catalog & Lake Explorer", load: () => import("../../static/views/catalog.js"), renderer: "renderCatalog" },
   { path: "quality", section: "Data Management", label: "🩺 Data Quality", title: "Data Quality Center", load: () => import("../../static/views/quality.js"), renderer: "renderQuality" },
   { path: "lineage", section: "Data Management", label: "🧬 Data Lineage", title: "Data Lineage Explorer", load: () => import("../../static/views/lineage.js"), renderer: "renderLineage" },

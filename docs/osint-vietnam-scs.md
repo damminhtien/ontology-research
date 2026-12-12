@@ -328,6 +328,26 @@ location: AIS quan sát tàu, OpenSky quan sát aircraft, radar/GNSS/space-weath
 phát hiện. `FusionAssessment` nối các quan sát đó quanh cảng Cam Ranh để kiểm
 tra hợp nhất đa miền offline.
 
+### Xem ba hồ sơ trên console {#case-studies}
+
+Sau khi chạy `make console`, mở [Hồ sơ tình huống](http://127.0.0.1:8787/#/case-studies).
+Chọn một mốc trong **Diễn biến** và mở từng bản ghi để xem thời điểm, số liệu,
+chủ thể phát ngôn và tài liệu gốc. **Đối chiếu** dùng các truy vấn SPARQL của
+từng hồ sơ. **Thực thể** cho phép đi theo quan hệ hai chiều. **Nguồn dữ liệu**
+hỗ trợ tìm kiếm tiếng Việt không dấu, mã phiếu và giá trị quan sát.
+
+| API chỉ đọc | Dữ liệu trả về |
+|---|---|
+| `GET /api/case-studies` | Danh sách hồ sơ và cờ mô phỏng |
+| `GET /api/case-studies/{id}` | Diễn biến, bằng chứng, quan hệ, đánh giá và bảng số liệu |
+| `GET /api/case-studies/{id}/rdf` | Tệp Turtle gốc của hồ sơ |
+
+Các mã hồ sơ là `scarborough-2024`, `quang-nam-2023` và `ts-17`. Mỗi thư mục
+dữ liệu có tệp `story.json` nối từng mốc diễn biến với mã bản ghi cục bộ.
+Bốn tài liệu đọc thêm ở hai vụ việc có thật nằm ngoài số nguồn trong đồ thị
+và ngoài tệp RDF tải xuống. API lưu chi tiết trong bộ nhớ đến khi khởi động
+lại console. Việc xem hồ sơ không ghi vào nhật ký vận hành.
+
 [Vụ đối đầu tại Scarborough tháng 2/2024](guides/scarborough-2024.md) dùng
 14 nguồn để đối chiếu ảnh hàng rào nổi, lời kể trái ngược của Philippines và
 Trung Quốc về tàu 3002 và kết quả hai chuyến tiếp tế. Hồ sơ ghi rõ vì sao
