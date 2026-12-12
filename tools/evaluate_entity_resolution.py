@@ -63,7 +63,7 @@ def _write_csv(report: dict, output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for method, payload in sorted(report["results"].items()):
-        for metric, estimate in sorted(payload["aggregate"].items()):
+        for metric, estimate in sorted(payload.get("aggregate", {}).items()):
             interval = estimate["confidence_interval_95"] or (None, None)
             rows.append(
                 {
@@ -129,6 +129,17 @@ def _main() -> int:
         help="omit repeated per-pair payloads and sample dense curves in JSON",
     )
     parser.add_argument("--baseline-method", choices=("B2", "B5"), default="B2")
+    parser.add_argument(
+        "--candidate-mode",
+        choices=("shared", "end_to_end"),
+        default="end_to_end",
+        help="share candidates for matching-only comparisons or measure end-to-end generation",
+    )
+    parser.add_argument(
+        "--feature-matched-control",
+        action="store_true",
+        help="run FM0 with ontology inputs encoded as ordinary structured features",
+    )
     parser.add_argument(
         "--leave-one-out",
         action="store_true",
@@ -267,6 +278,8 @@ def _main() -> int:
         precision_target=args.precision_target,
         bootstrap_resamples=args.bootstrap_resamples,
         include_leave_one_out=args.leave_one_out,
+        candidate_mode=args.candidate_mode,
+        feature_matched_control=args.feature_matched_control,
     )
     try:
         report = run_named_experiment(
@@ -296,6 +309,9 @@ def _main() -> int:
     write_pr_svg(report, pr_svg)
     print(f"wrote {output}")
     for method, payload in sorted(report["results"].items()):
+        if payload.get("status") != "executed" and not payload.get("runs"):
+            print(f"{method}: status={payload.get('status', 'unknown')}")
+            continue
         run = payload["runs"][-1]
         pairwise = run["test"]["pairwise"]
         clustering = run["test"]["clustering"]

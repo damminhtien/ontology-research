@@ -9,6 +9,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
+from foundry.evaluation.entity_resolution.mappings import ValidatedMappingCatalog
+
 type PairKey = tuple[str, str]
 
 
@@ -196,6 +198,7 @@ class EvaluationDataset:
     manifest: Mapping[str, Any] = field(default_factory=dict)
     pair_universe: Mapping[str, Iterable[PairKey]] = field(default_factory=dict)
     split_record_ids: Mapping[str, Iterable[str]] = field(default_factory=dict)
+    mapping_catalog: ValidatedMappingCatalog | None = None
 
     def __post_init__(self) -> None:
         """Check record, label, and cluster references at load time."""

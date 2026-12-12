@@ -24,12 +24,15 @@ from foundry.evaluation.entity_resolution.baselines import (
 )
 from foundry.evaluation.entity_resolution.clustering import build_clusters
 from foundry.evaluation.entity_resolution.constraints import (
+    ConstraintEvidence,
     ConstraintSet,
-    constraints_from_labels,
 )
 from foundry.evaluation.entity_resolution.datasets import (
     load_named_dataset,
 )
+from foundry.evaluation.entity_resolution.identifiability import assess_identifiability
+from foundry.evaluation.entity_resolution.mapping_context import build_ontology_context
+from foundry.evaluation.entity_resolution.mappings import ValidatedMappingCatalog
 from foundry.evaluation.entity_resolution.metrics import (
     candidate_metrics,
     clustering_metrics,
@@ -41,6 +44,7 @@ from foundry.evaluation.entity_resolution.ontology_features import (
     OntologyContext,
     active_features,
     compute_ontology_features,
+    feature_matched_signal,
     is_hard_incompatibility,
     weighted_score,
 )
@@ -60,6 +64,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MANIFEST_DIRECTORY = REPO_ROOT / "benchmarks" / "entity_resolution" / "manifests"
 DEFAULT_FEBRL4_DIRECTORY = REPO_ROOT / "build" / "splink-evaluation" / "datasets"
 DEFAULT_SEEDS = (42, 43, 44, 45, 46)
+_LEVEL_INDEX = {level: index for index, level in enumerate(AblationLevel)}
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,9 @@ class EvaluationConfig:
     max_exact_universe_pairs: int = 1_000_000
     bootstrap_resamples: int = 2_000
     include_leave_one_out: bool = False
+    candidate_mode: str = "end_to_end"
+    feature_matched_control: bool = False
+    require_identifiability: bool = False
 
     def __post_init__(self) -> None:
         """Validate precision-first operating constraints."""
@@ -81,6 +89,8 @@ class EvaluationConfig:
             raise ValueError("precision_target must be in (0, 1]")
         if self.max_candidate_pairs < 1 or self.max_exact_universe_pairs < 1:
             raise ValueError("pair limits must be positive")
+        if self.candidate_mode not in {"shared", "end_to_end"}:
+            raise ValueError("candidate_mode must be shared or end_to_end")
 
 
 def default_ontology_context(dataset: EvaluationDataset) -> OntologyContext:
@@ -135,6 +145,28 @@ def _ontology_fingerprint() -> str:
         digest.update(path.relative_to(REPO_ROOT).as_posix().encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()
+
+
+def _constraints_from_catalog(
+    catalog: ValidatedMappingCatalog | None,
+    record_ids: set[str] | None = None,
+) -> ConstraintSet:
+    """Build hard constraints only from independently evidenced catalog inputs."""
+    result = ConstraintSet()
+    if catalog is None:
+        return result
+    for constraint in catalog.semantic_constraints:
+        if record_ids is not None and not set(constraint.pair) <= record_ids:
+            continue
+        result.add_cannot_link(
+            constraint.pair,
+            ConstraintEvidence(
+                evidence_ref="|".join(constraint.evidence_refs),
+                basis=constraint.basis,
+                source=constraint.source,
+            ),
+        )
+    return result
 
 
 def _package_versions() -> dict[str, str]:
@@ -402,6 +434,28 @@ def _score_ontology_candidate(
     )
 
 
+def _score_feature_matched_candidate(
+    candidate: Candidate,
+    records: Mapping[str, EntityRecord],
+    context: OntologyContext,
+) -> Candidate:
+    """Score mapped inputs as ordinary structured features without reasoning."""
+    left = records[candidate.pair[0]]
+    right = records[candidate.pair[1]]
+    signal = feature_matched_signal(left, right, context)
+    score = max(0.0, min(1.0, 0.85 * candidate.score + 0.15 * signal))
+    features = dict(candidate.features)
+    features["feature_matched_semantic_signal"] = signal
+    return Candidate(
+        candidate.left_record_id,
+        candidate.right_record_id,
+        score,
+        "FM0",
+        features=features,
+        evidence=(*candidate.evidence, "feature_matched_structured_inputs"),
+    )
+
+
 def _run_method(
     dataset: EvaluationDataset,
     *,
@@ -425,9 +479,10 @@ def _run_method(
         dataset, test_records, "test"
     )
     record_index = dataset.record_index
-    constraints = constraints_from_labels(dataset.labels)
+    constraints = _constraints_from_catalog(dataset.mapping_catalog)
     constraints.disjoint_types.update(ontology_context.disjoint_types)
-    candidate_method = config.baseline_method if level is not None else method_id
+    feature_matched = method_id == "FM0"
+    candidate_method = config.baseline_method if level is not None or feature_matched else method_id
 
     validation_start = time.perf_counter()
     validation_candidates = generate_candidates(
@@ -435,7 +490,8 @@ def _run_method(
         method_id=candidate_method,
         record_ids=[record.record_id for record in validation_records],
         max_pairs=config.max_candidate_pairs,
-        type_filter=level is not None
+        type_filter=config.candidate_mode == "end_to_end"
+        and level is not None
         and level
         in {
             AblationLevel.O1,
@@ -450,7 +506,12 @@ def _run_method(
         allowed_pairs=validation_pair_universe,
         cross_source_only=validation_cross_source,
     )
-    if level is not None:
+    if feature_matched:
+        validation_candidates = tuple(
+            _score_feature_matched_candidate(candidate, record_index, ontology_context)
+            for candidate in validation_candidates
+        )
+    elif level is not None:
         validation_candidates = tuple(
             _score_ontology_candidate(
                 candidate,
@@ -483,7 +544,8 @@ def _run_method(
         method_id=candidate_method,
         record_ids=[record.record_id for record in test_records],
         max_pairs=config.max_candidate_pairs,
-        type_filter=level is not None
+        type_filter=config.candidate_mode == "end_to_end"
+        and level is not None
         and level
         in {
             AblationLevel.O1,
@@ -498,7 +560,12 @@ def _run_method(
         allowed_pairs=test_pair_universe,
         cross_source_only=test_cross_source,
     )
-    if level is not None:
+    if feature_matched:
+        test_candidates = tuple(
+            _score_feature_matched_candidate(candidate, record_index, ontology_context)
+            for candidate in test_candidates
+        )
+    elif level is not None:
         test_candidates = tuple(
             _score_ontology_candidate(
                 candidate,
@@ -524,7 +591,7 @@ def _run_method(
         test_candidates,
         threshold,
         test_records_by_id,
-        constraints=constraints,
+        constraints=test_constraints,
         ontology_context=ontology_context,
         method_id=method_name,
         constraint_aware=level in {AblationLevel.O6, AblationLevel.O7},
@@ -553,6 +620,7 @@ def _run_method(
         "method": method_name,
         "baseline_method": candidate_method,
         "ontology_level": level.value if level is not None else None,
+        "feature_matched_control": feature_matched,
         "excluded_ontology_features": list(excluded_features),
         "active_ontology_features": (
             list(active_features(level, excluded_features)) if level is not None else []
@@ -644,9 +712,18 @@ def run_experiment(
     if not seeds:
         raise ValueError("at least one random seed is required")
     leakage = validate_no_leakage(dataset)
-    context = ontology_context or default_ontology_context(dataset)
+    catalog = dataset.mapping_catalog
+    require_identifiability = resolved_config.require_identifiability or catalog is not None
+    context = ontology_context or (
+        build_ontology_context(dataset.record_index, catalog)
+        if catalog is not None
+        else default_ontology_context(dataset)
+    )
+    identifiability = assess_identifiability(dataset, context, catalog)
     methods = [spec.method_id for spec in BASELINE_SPECS if spec.status == "implemented"]
     methods.append("O0")
+    if resolved_config.feature_matched_control and catalog is not None:
+        methods.append("FM0")
     methods.extend(
         level.value for level in resolved_config.ontology_levels if level != AblationLevel.O0
     )
@@ -657,6 +734,22 @@ def run_experiment(
         level: AblationLevel | None,
         excluded_features: Sequence[str] = (),
     ) -> None:
+        if level is not None and level != AblationLevel.O0 and require_identifiability:
+            component_levels = tuple(AblationLevel)[1 : _LEVEL_INDEX[level] + 1]
+            component_status = {item.level: item for item in identifiability.components}
+            failing = [
+                component_status[item.value].to_dict()
+                for item in component_levels
+                if not component_status[item.value].identifiable
+            ]
+            if failing:
+                results[method] = {
+                    "status": "not_identifiable",
+                    "reason": "identifiability gate failed",
+                    "components": failing,
+                    "ontology_level": level.value,
+                }
+                return
         method_seed_results = [
             _run_method(
                 dataset,
@@ -694,6 +787,7 @@ def run_experiment(
             "ontology_contract_sha256": _ontology_fingerprint(),
             "dataset_manifest": dict(dataset.manifest),
             "environment": _environment(),
+            "mapping_catalog_fingerprint": (catalog.fingerprint() if catalog is not None else None),
         },
         "protocol": {
             "precision_first": True,
@@ -704,6 +798,9 @@ def run_experiment(
             "max_exact_universe_pairs": resolved_config.max_exact_universe_pairs,
             "bootstrap_resamples": resolved_config.bootstrap_resamples,
             "include_leave_one_out": resolved_config.include_leave_one_out,
+            "candidate_mode": resolved_config.candidate_mode,
+            "feature_matched_control": resolved_config.feature_matched_control,
+            "require_identifiability": require_identifiability,
             "threshold_tuning": "validation only; maximize recall subject to target precision",
             "seeds": list(seeds),
             "ontology_levels": [level.value for level in resolved_config.ontology_levels],
@@ -724,6 +821,7 @@ def run_experiment(
             "label_sources": sorted({label.source.value for label in dataset.labels}),
         },
         "leakage_check": leakage.to_dict(),
+        "identifiability": identifiability.to_dict(),
         "results": results,
     }
 

@@ -1,0 +1,130 @@
+{
+  "dataset": "vehicle_reference_cross_vocab_v1",
+  "identifiability": {
+    "constraint_compatibility": {
+      "accepted_mappings": 0,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    },
+    "domain_range_compatibility": {
+      "accepted_mappings": 1,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    },
+    "evidence_quality": {
+      "accepted_mappings": 0,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    },
+    "relational_consistency": {
+      "accepted_mappings": 1,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    },
+    "taxonomic_similarity": {
+      "accepted_mappings": 5,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    },
+    "temporal_compatibility": {
+      "accepted_mappings": 0,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    },
+    "type_compatibility": {
+      "accepted_mappings": 0,
+      "class_contrast": 0.05,
+      "negative_cases": 15,
+      "non_neutral_cases": 15,
+      "positive_cases": 15,
+      "test_cases": 30
+    }
+  },
+  "known_limitations": [
+    "Synthetic fixture mappings are engineering validation and require real blind adjudication before publication claims.",
+    "The fixture is not representative of global maritime or aviation source populations."
+  ],
+  "leakage_policy": {
+    "derived_from_gold_labels": false,
+    "identity_links_used": false
+  },
+  "license": {
+    "id": "repository-fixture",
+    "text": "Synthetic offline fixture; mapping consensus is engineering validation, not publication-grade domain adjudication."
+  },
+  "loader": {
+    "clusters": "../fixtures/vehicle_reference_cross_vocab_v1/clusters.json",
+    "files": {
+      "../fixtures/vehicle_reference_cross_vocab_v1/clusters.json": "6bdadea7455d735eb2acef7080ce43e91320a3156b59fc0b39d67e50cbae15f7",
+      "../fixtures/vehicle_reference_cross_vocab_v1/mapping_evidence.jsonl": "094b8dc865f11903979c84782f86dbc225c55c07d3d53349d728a152188746fb",
+      "../fixtures/vehicle_reference_cross_vocab_v1/mapping_reviews.jsonl": "49bfde35ce5b68c88aea99f766e3bfe93fc3616c6bf4ad066d6e8687c8d4cfaa",
+      "../fixtures/vehicle_reference_cross_vocab_v1/mappings.jsonl": "902df9505e73e26e1751a2f07ab1e30dddb580a66e8190d7618f620b28d4e953",
+      "../fixtures/vehicle_reference_cross_vocab_v1/pairs.jsonl": "65afcfaf6819d8755c2fdfd776b5447f4ff24d4d34e39b369d7293f1e66d2756",
+      "../fixtures/vehicle_reference_cross_vocab_v1/records.jsonl": "f64b87d43f5ffbe7ad867afd307b66f48eb516f07f58c633d7dd319107370920",
+      "../fixtures/vehicle_reference_cross_vocab_v1/schema_assertions.jsonl": "4ed49bc89560598a79e84c55c3ca391f6bbd4ea8bc45a2deabd1b45efa862ee6",
+      "../fixtures/vehicle_reference_cross_vocab_v1/semantic_constraints.jsonl": "9ff714f95c5ebcaf27a4234a49dda4e197d407120b48b8b47eaa735b85437081",
+      "../fixtures/vehicle_reference_cross_vocab_v1/splits.json": "b1eab90d176ce7f1475b3b2158cb2ac469768789479c85cfe73332a6c88d7f8e"
+    },
+    "kind": "jsonl",
+    "labels": "../fixtures/vehicle_reference_cross_vocab_v1/pairs.jsonl",
+    "mapping_catalog": {
+      "evidence": "../fixtures/vehicle_reference_cross_vocab_v1/mapping_evidence.jsonl",
+      "mappings": "../fixtures/vehicle_reference_cross_vocab_v1/mappings.jsonl",
+      "metadata": {
+        "derived_from_gold_labels": false,
+        "identity_links_used": false
+      },
+      "reviews": "../fixtures/vehicle_reference_cross_vocab_v1/mapping_reviews.jsonl",
+      "schema_assertions": "../fixtures/vehicle_reference_cross_vocab_v1/schema_assertions.jsonl",
+      "semantic_constraints": "../fixtures/vehicle_reference_cross_vocab_v1/semantic_constraints.jsonl"
+    },
+    "records": "../fixtures/vehicle_reference_cross_vocab_v1/records.jsonl"
+  },
+  "official_splits": {
+    "entity_disjoint": true,
+    "source": "fixture protocol"
+  },
+  "preprocessing": [
+    "Gold clusters and pair labels are never exposed as record features.",
+    "Mapping evidence is separate from identity labels and semantic constraints.",
+    "Unresolved mappings remain unknown and are excluded from runtime context."
+  ],
+  "schema": {
+    "ground_truth": "independent pair labels and cluster map",
+    "mapping_catalog": "two-reviewer cross-vocabulary catalog with separate evidence",
+    "records": "JSONL source records"
+  },
+  "source": {
+    "publisher": "Semantic Foundry evaluation fixture",
+    "retrieved_at": "2026-12-10T00:00:00Z",
+    "url": "repository://benchmarks/entity_resolution/fixtures/vehicle_reference_cross_vocab_v1"
+  },
+  "statistics": {
+    "accepted_mappings": 11,
+    "gold_clusters": 312,
+    "labeled_pairs": 300,
+    "mapping_evidence": 177,
+    "mappings": 13,
+    "records": 462
+  },
+  "status": "offline_fixture",
+  "version": "vehicle-reference-cross-vocab-v1"
+}

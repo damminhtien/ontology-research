@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval entity-resolution-eval rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference global-equipment-ingest global-equipment-documents global-equipment-diff global-equipment-entity-review postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval entity-resolution-eval entity-resolution-cross-vocab rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference global-equipment-ingest global-equipment-documents global-equipment-diff global-equipment-entity-review postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -159,6 +159,20 @@ splink-eval:
 
 entity-resolution-eval:
 	$(PY) tools/evaluate_entity_resolution.py $(ENTITY_RESOLUTION_ARGS)
+
+entity-resolution-cross-vocab:
+	$(PY) tools/build_entity_resolution_cross_vocab_fixture.py
+	$(PY) tools/evaluate_entity_resolution.py \
+		--dataset vehicle_reference_cross_vocab_v1 \
+		--candidate-mode shared \
+		--feature-matched-control \
+		--leave-one-out \
+		--compact-report \
+		--output benchmarks/entity_resolution/reports/vehicle-reference-cross-vocab-v1.json \
+		--csv-output benchmarks/entity_resolution/reports/vehicle-reference-cross-vocab-v1.csv \
+		--pareto-svg docs/evaluations/figures/vehicle-reference-cross-vocab-v1-pareto.svg \
+		--pr-svg docs/evaluations/figures/vehicle-reference-cross-vocab-v1-pr.svg \
+		$(ENTITY_RESOLUTION_CROSS_VOCAB_ARGS)
 
 rdf-export-eval:
 	$(PY) tools/benchmark_rdf_export.py \

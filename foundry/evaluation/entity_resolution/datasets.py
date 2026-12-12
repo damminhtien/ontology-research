@@ -23,6 +23,18 @@ from foundry.evaluation.entity_resolution.alignment import (
     parse_dbp2_graph,
     parse_openea_graph,
 )
+from foundry.evaluation.entity_resolution.mappings import (
+    CrossVocabularyMapping,
+    MappingEvidence,
+    MappingKind,
+    MappingRelation,
+    MappingReview,
+    MappingStatus,
+    ReviewRole,
+    SchemaAssertion,
+    SemanticConstraint,
+    ValidatedMappingCatalog,
+)
 from foundry.evaluation.entity_resolution.protocols import (
     EntityRecord,
     EvaluationDataset,
@@ -203,6 +215,106 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _optional_mapping_relation(value: Any) -> MappingRelation | None:
+    """Parse an optional relation while preserving unresolved mappings."""
+    return None if value in (None, "") else MappingRelation(str(value))
+
+
+def _load_mapping_catalog(
+    manifest: DatasetManifest,
+    mapping_config: Mapping[str, Any],
+) -> ValidatedMappingCatalog:
+    """Load and validate a mapping catalog declared by one dataset manifest."""
+    required_paths = (
+        "mappings",
+        "evidence",
+        "reviews",
+        "schema_assertions",
+        "semantic_constraints",
+    )
+    missing = [name for name in required_paths if not mapping_config.get(name)]
+    if missing:
+        raise DatasetUnavailable(f"mapping catalog is missing files: {missing}")
+    mappings = tuple(
+        CrossVocabularyMapping(
+            mapping_id=str(row["mapping_id"]),
+            kind=MappingKind(str(row["kind"])),
+            source_vocabulary=str(row["source_vocabulary"]),
+            source_term=str(row["source_term"]),
+            target_vocabulary=str(row["target_vocabulary"]),
+            target_term=str(row["target_term"]),
+            relation=_optional_mapping_relation(row.get("relation")),
+            validation_status=MappingStatus(str(row["validation_status"])),
+            split=str(row["split"]),
+            evidence_refs=tuple(str(value) for value in row.get("evidence_refs") or ()),
+            reviewer_refs=tuple(str(value) for value in row.get("reviewer_refs") or ()),
+            rationale=str(row["rationale"]),
+        )
+        for row in _read_jsonl(_resolve_manifest_file(manifest, str(mapping_config["mappings"])))
+    )
+    evidence = {}
+    for row in _read_jsonl(_resolve_manifest_file(manifest, str(mapping_config["evidence"]))):
+        item = MappingEvidence(
+            evidence_id=str(row["evidence_id"]),
+            side=str(row["side"]),
+            source_id=str(row["source_id"]),
+            source_version=str(row["source_version"]),
+            license_id=str(row["license_id"]),
+            source_url=str(row["source_url"]),
+            locator=str(row["locator"]),
+            retrieved_at=str(row["retrieved_at"]),
+            content_sha256=str(row["content_sha256"]),
+        )
+        evidence[item.evidence_id] = item
+    reviews = tuple(
+        MappingReview(
+            review_id=str(row["review_id"]),
+            mapping_id=str(row["mapping_id"]),
+            reviewer_id=str(row["reviewer_id"]),
+            role=ReviewRole(str(row["role"])),
+            decision=MappingStatus(str(row["decision"])),
+            relation=_optional_mapping_relation(row.get("relation")),
+            evidence_refs=tuple(str(value) for value in row.get("evidence_refs") or ()),
+            rationale=str(row["rationale"]),
+        )
+        for row in _read_jsonl(_resolve_manifest_file(manifest, str(mapping_config["reviews"])))
+    )
+    schema_assertions = tuple(
+        SchemaAssertion(
+            vocabulary=str(row["vocabulary"]),
+            subject=str(row["subject"]),
+            relation=str(row["relation"]),
+            object_term=str(row["object_term"]),
+            evidence_refs=tuple(str(value) for value in row.get("evidence_refs") or ()),
+        )
+        for row in _read_jsonl(
+            _resolve_manifest_file(manifest, str(mapping_config["schema_assertions"]))
+        )
+    )
+    semantic_constraints = tuple(
+        SemanticConstraint(
+            left_record_id=str(row["left_record_id"]),
+            right_record_id=str(row["right_record_id"]),
+            evidence_refs=tuple(str(value) for value in row.get("evidence_refs") or ()),
+            basis=str(row["basis"]),
+            source=str(row["source"]),
+        )
+        for row in _read_jsonl(
+            _resolve_manifest_file(manifest, str(mapping_config["semantic_constraints"]))
+        )
+    )
+    return ValidatedMappingCatalog(
+        mappings=tuple(sorted(mappings, key=lambda item: item.mapping_id)),
+        evidence=evidence,
+        reviews=tuple(sorted(reviews, key=lambda item: item.review_id)),
+        schema_assertions=tuple(
+            sorted(schema_assertions, key=lambda item: (item.vocabulary, item.subject))
+        ),
+        semantic_constraints=tuple(sorted(semantic_constraints, key=lambda item: item.pair)),
+        metadata=dict(mapping_config.get("metadata") or {}),
+    )
+
+
 def _read_gzip_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read gzip-compressed JSON Lines with the same strict contract as JSONL."""
     rows: list[dict[str, Any]] = []
@@ -266,6 +378,12 @@ def load_jsonl_dataset(manifest_path: Path) -> EvaluationDataset:
     )
     clusters = _load_json(clusters_path)
     gold_clusters = {str(record_id): str(cluster_id) for record_id, cluster_id in clusters.items()}
+    mapping_config = loader.get("mapping_catalog")
+    mapping_catalog = (
+        _load_mapping_catalog(manifest, mapping_config)
+        if isinstance(mapping_config, Mapping)
+        else None
+    )
     return EvaluationDataset(
         name=manifest.name,
         version=manifest.version,
@@ -273,6 +391,7 @@ def load_jsonl_dataset(manifest_path: Path) -> EvaluationDataset:
         labels=labels,
         gold_clusters=gold_clusters,
         manifest=manifest.to_dict(),
+        mapping_catalog=mapping_catalog,
     )
 
 

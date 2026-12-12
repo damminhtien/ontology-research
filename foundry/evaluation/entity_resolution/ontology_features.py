@@ -35,6 +35,7 @@ class OntologyContext:
 
     subclass_of: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     concept_alignments: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    predicate_alignments: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     disjoint_types: frozenset[frozenset[str]] = frozenset()
     property_domains: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     property_ranges: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -55,6 +56,10 @@ class OntologyContext:
     def mapped_terms(self, term: str) -> frozenset[str]:
         """Return aligned concepts, retaining the source term itself."""
         return frozenset((term, *self.concept_alignments.get(term, ())))
+
+    def mapped_predicates(self, predicate: str) -> frozenset[str]:
+        """Return aligned predicates, retaining the source predicate itself."""
+        return frozenset((predicate, *self.predicate_alignments.get(predicate, ())))
 
     def type_is_disjoint(self, left_type: str, right_type: str) -> bool:
         """Return true only for an explicit disjointness assertion."""
@@ -202,15 +207,17 @@ def _domain_range_compatibility(
     scores: list[float] = []
     for record in (left, right):
         for predicate, targets in record.relationships.items():
-            domain_score = _expected_type_match(
-                record, context.property_domains.get(predicate, ()), context
-            )
+            domain_types = set()
+            range_types = set()
+            for mapped_predicate in context.mapped_predicates(predicate):
+                domain_types.update(context.property_domains.get(mapped_predicate, ()))
+                range_types.update(context.property_ranges.get(mapped_predicate, ()))
+            domain_score = _expected_type_match(record, domain_types, context)
             scores.append(domain_score)
-            expected_range = context.property_ranges.get(predicate, ())
             for target_id in targets:
                 target = context.record_index.get(target_id)
                 scores.append(
-                    _expected_type_match(target, expected_range, context)
+                    _expected_type_match(target, range_types, context)
                     if target is not None
                     else 0.5
                 )
@@ -223,9 +230,8 @@ def _relational_consistency(
     context: OntologyContext,
 ) -> float:
     """Compare explicit relationship predicates and source-record targets."""
-    del context
-    left_predicates = set(left.relationships)
-    right_predicates = set(right.relationships)
+    left_predicates = set().union(*(context.mapped_predicates(key) for key in left.relationships))
+    right_predicates = set().union(*(context.mapped_predicates(key) for key in right.relationships))
     if not left_predicates or not right_predicates:
         return 0.5
     predicate_overlap = len(left_predicates & right_predicates) / len(
@@ -233,8 +239,8 @@ def _relational_consistency(
     )
     target_overlap_scores = []
     for predicate in left_predicates & right_predicates:
-        left_targets = set(left.relationships[predicate])
-        right_targets = set(right.relationships[predicate])
+        left_targets = _mapped_targets(left, predicate, context)
+        right_targets = _mapped_targets(right, predicate, context)
         if left_targets and right_targets:
             target_overlap_scores.append(
                 len(left_targets & right_targets) / len(left_targets | right_targets)
@@ -243,6 +249,20 @@ def _relational_consistency(
         sum(target_overlap_scores) / len(target_overlap_scores) if target_overlap_scores else 0.5
     )
     return 0.7 * predicate_overlap + 0.3 * target_score
+
+
+def _mapped_targets(
+    record: EntityRecord,
+    predicate: str,
+    context: OntologyContext,
+) -> set[str]:
+    """Collect targets from source predicates aligned with one canonical predicate."""
+    targets: set[str] = set()
+    for source_predicate, values in record.relationships.items():
+        if predicate not in context.mapped_predicates(source_predicate):
+            continue
+        targets.update(values)
+    return targets
 
 
 def _temporal_compatibility(left: EntityRecord, right: EntityRecord) -> float:
@@ -296,6 +316,33 @@ def compute_ontology_features(
     if base_features:
         features.update(base_features)
     return features
+
+
+def feature_matched_signal(
+    left: EntityRecord,
+    right: EntityRecord,
+    context: OntologyContext,
+) -> float:
+    """Use the same mapped inputs as an opaque structured feature, without closure."""
+    left_terms = set().union(*(context.mapped_terms(term) for term in left.ontology_types))
+    right_terms = set().union(*(context.mapped_terms(term) for term in right.ontology_types))
+    type_overlap = (
+        len(left_terms & right_terms) / len(left_terms | right_terms)
+        if left_terms | right_terms
+        else 0.5
+    )
+    left_predicates = set().union(
+        *(context.mapped_predicates(predicate) for predicate in left.relationships)
+    )
+    right_predicates = set().union(
+        *(context.mapped_predicates(predicate) for predicate in right.relationships)
+    )
+    relation_overlap = (
+        len(left_predicates & right_predicates) / len(left_predicates | right_predicates)
+        if left_predicates | right_predicates
+        else 0.5
+    )
+    return 0.5 * type_overlap + 0.5 * relation_overlap
 
 
 def weighted_score(
