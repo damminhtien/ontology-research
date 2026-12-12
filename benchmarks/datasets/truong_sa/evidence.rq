@@ -1,0 +1,24 @@
+# The reference roster has a publication time, no observation time.
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX ts: <https://data.example/truong-sa/ts17/>
+
+SELECT ?available ?observed ?source ?key ?note WHERE {
+    {
+        ts:roster core:name ?source ; core:externalId ?key ; core:recordedAt ?available .
+    } UNION {
+        ?observation ms:reportedBy/core:name ?source ; ms:sourceRecordKey ?key ;
+            core:atTime ?observed ; core:observes ?subject .
+        ?result tr:resultOf ?observation ; core:recordedAt ?available .
+        OPTIONAL { ?observation ms:hasAsset?/rdfs:comment ?comment }
+        OPTIONAL { ?subject core:externalId ?code }
+        OPTIONAL {
+            ?result tr:measurement [ tr:measurementName "recipientCode" ; tr:measurementValue ?receiver ] .
+        }
+        BIND(COALESCE(?comment, ?receiver, ?code, "") AS ?note)
+    }
+    FILTER (?available <= ?cutoff)
+}
+ORDER BY ?available ?key

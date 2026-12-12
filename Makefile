@@ -11,6 +11,12 @@ setup:
 validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/core_shapes.ttl \
+		--shapes shapes/domain_shapes.ttl \
+		--shapes shapes/assertion_shapes.ttl \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/truong_sa/water_delivery.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/core_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
 		--data benchmarks/datasets/domain_tracking.ttl \
 		--data benchmarks/datasets/multisensor_fusion.ttl

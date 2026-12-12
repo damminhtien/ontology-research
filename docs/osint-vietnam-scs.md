@@ -328,6 +328,10 @@ location: AIS quan sát tàu, OpenSky quan sát aircraft, radar/GNSS/space-weath
 phát hiện. `FusionAssessment` nối các quan sát đó quanh cảng Cam Ranh để kiểm
 tra hợp nhất đa miền offline.
 
+[Kịch bản TS-17 ngoài khơi đảo Trường Sa](guides/truong-sa.md) dùng riêng mười
+nguồn mô phỏng để đối chiếu hai lần bàn giao nước giữa ba đội tàu dân sự.
+Có thể chạy lại từng ca trực để xem một phiếu đến trễ thay đổi kết quả thế nào.
+
 Các ràng buộc SHACL trong `shapes/domain_shapes.ttl` bắt buộc source ID/URI,
 observation time, source record key, footprint, asset hash/license và tối thiểu
 hai observation cùng hai source cho một fusion assessment. Vì vậy lớp trừu tượng có

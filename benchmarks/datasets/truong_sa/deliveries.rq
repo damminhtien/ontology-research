@@ -1,0 +1,54 @@
+# Bind ?cutoff to an xsd:dateTime. No receipt or review from a later shift.
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX claim: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#>
+PREFIX ts: <https://data.example/truong-sa/ts17/>
+
+SELECT ?lot ?senderTeam ?sender ?cans (?cans * ?volume AS ?litres) ?receipt ?recipient ?team ?status WHERE {
+    ?event core:partOf ts:run ; core:externalId ?lot ; core:hasParticipant ?donor .
+    ?provider core:operates ?donor ; core:name ?senderTeam .
+    ?donor core:externalId ?sender .
+    ?out ms:reportedBy ts:dispatch ; core:observes ?event .
+    ?sent tr:resultOf ?out ; core:recordedAt ?entered ;
+        tr:measurement [ tr:measurementName "seal" ; tr:measurementValue ?seal ],
+                       [ tr:measurementName "litresPerCan" ; tr:measurementValue ?volume ; tr:measurementUnit "L" ],
+                       [ tr:measurementName "canCount" ; tr:measurementValue ?cans ] .
+    ts:roster core:recordedAt ?listed .
+    FILTER (?entered <= ?cutoff && ?listed <= ?cutoff)
+
+    # Join the sender and receiver records. A non-unique roster code or a second
+    # receipt for the seal must leave the delivery unresolved.
+    OPTIONAL {
+        ?in ms:reportedBy ts:receipts ; core:observes ts:run ; ms:sourceRecordKey ?receipt .
+        ?signed tr:resultOf ?in ; core:recordedAt ?received ;
+            tr:measurement [ tr:measurementName "seal" ; tr:measurementValue ?seal ],
+                           [ tr:measurementName "canCount" ; tr:measurementValue ?cans ],
+                           [ tr:measurementName "recipientCode" ; tr:measurementValue ?recipient ] .
+        FILTER (?received <= ?cutoff)
+        ?ship a maritime:Vessel ; core:hasSource ts:roster ; core:externalId ?recipient .
+        ?operator core:operates ?ship ; core:name ?team .
+        FILTER NOT EXISTS {
+            ?other a maritime:Vessel ; core:hasSource ts:roster ; core:externalId ?recipient .
+            FILTER (?other != ?ship)
+        }
+        FILTER NOT EXISTS {
+            ?second ms:reportedBy ts:receipts ; core:observes ts:run .
+            ?duplicate tr:resultOf ?second ; core:recordedAt ?seen ;
+                tr:measurement [ tr:measurementName "seal" ; tr:measurementValue ?seal ] .
+            FILTER (?second != ?in && ?seen <= ?cutoff)
+        }
+    }
+
+    BIND(IF(!BOUND(?ship), "unmatched", IF(EXISTS {
+        ?review a ms:FusionAssessment ; ms:assessmentStatus "corroborated"^^xsd:string ;
+            ms:aboutEntity ?event, ?ship ;
+            ms:usesObservation ?out, ?in ; ms:supportsAssertion ?claim ; core:recordedAt ?reviewed .
+        ?claim core:describes ?ship ; claim:predicate core:participatesIn ; claim:hasObject ?event ;
+            claim:status "asserted"^^xsd:string ; core:recordedAt ?filed .
+        FILTER (?entered <= ?reviewed && ?received <= ?reviewed && ?reviewed <= ?filed && ?filed <= ?cutoff)
+    }, "corroborated", "review_required")) AS ?status)
+}
+ORDER BY ?lot
