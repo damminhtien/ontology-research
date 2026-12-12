@@ -196,15 +196,15 @@ radar quân sự, intercept RF, dữ liệu chỉ huy hoặc camera riêng tư.
 
 | Nhóm | Nguồn | Trạng thái trong repository | Mục tiêu sử dụng | Quy tắc diễn giải |
 |---|---|---|---|---|
-| Radar thời tiết | [RainViewer Weather Radar API](https://www.rainviewer.com/api.html) (`rainviewer-radar`) | Đề xuất; chưa có adapter | Lấy frame/tile mưa gần `P × W` để phân biệt điều kiện thời tiết, mây mưa và nhiễu quan sát | Coverage phụ thuộc khu vực và provider gốc; lưu frame time, coverage và URL, không coi echo là object hay hoạt động bất thường |
-| Radar hạ tầng số | Cloudflare Radar (`cloudflare-radar`) | Đã có trong `config/worldmonitor_sources.json`; cần token | Bổ sung outage annotation hoặc gián đoạn kết nối quanh vùng điều tra | Đây là radar mạng, không phải radar vật lý và không chứng minh nguyên nhân outage |
-| Tác chiến điện tử — proxy GNSS | GPSJam (`gpsjam`) | Đã có trong `config/worldmonitor_sources.json` | Đánh dấu ô H3 có dấu hiệu suy giảm độ chính xác định vị được suy ra từ báo cáo ADS-B | Chỉ là aggregate về **khả năng** nhiễu GNSS; không định vị emitter, không phân biệt jamming/spoofing và không phải phép đo RF trực tiếp |
-| Không gian — thời tiết vũ trụ | [NOAA SWPC JSON](https://services.swpc.noaa.gov/json/) (`noaa-swpc`) | Đề xuất; chưa có adapter | Ghi Kp, solar-wind và cảnh báo địa từ làm biến ngoại sinh khi đánh giá tín hiệu GNSS | Có thể giải thích điều kiện không gian rộng, nhưng không chứng minh nhiễu cục bộ tại AOI |
-| Không gian — quỹ đạo | [CelesTrak GP data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) (`celestrak-active`) | Đã có trong `config/worldmonitor_sources.json` | Tính cửa sổ pass/footprint của vật thể quỹ đạo để đặt ảnh vệ tinh hoặc quan sát vào bối cảnh | GP/TLE là phần tử quỹ đạo; không phải quan sát tasking, payload, ý định hoặc danh tính hoạt động |
-| Ảnh vệ tinh quang học/radar | [Copernicus Data Space APIs](https://dataspace.copernicus.eu/analyse/apis) (`copernicus-sentinel`) | Đề xuất; cần adapter STAC/Sentinel Hub | Tìm scene Sentinel-1/2 trước–sau `T0`, footprint, acquisition time, cloud metadata và asset URL | Giữ product ID, processing level, footprint, acquisition time, cloud/mask và license; không suy ra thay đổi từ một ảnh chưa kiểm định |
-| Ảnh vệ tinh nhanh | [NASA Worldview/GIBS](https://nasa-gibs.github.io/gibs-api-docs/access-basics/) (`nasa-gibs`) | Đề xuất; cần adapter tile/imagery | Bổ sung lớp ảnh nhanh để xem mây, khói, hotspot hoặc thay đổi bề mặt ở mức bối cảnh | GIBS là visualization/imagery service; lưu layer, projection, thời gian ảnh và URL, không coi quicklook là bằng chứng độ phân giải cao |
-| Camera đường phố | [KartaView](https://kartaview.org/doc) (`kartaview`) | Đề xuất; chưa có adapter | Kiểm tra hình ảnh đường phố công khai gần cảng, tuyến tiếp cận hoặc hạ tầng trên bờ | Ảnh crowdsourced có độ phủ và thời gian không đồng đều; giữ capture time, tọa độ, sequence, contributor/license; không nhận diện người/biển số mặc định |
-| Camera đường phố | [Mapillary API](https://help.mapillary.com/hc/en-us/articles/360010234680-Accessing-imagery-and-data-through-the-Mapillary-API) (`mapillary`) | Đề xuất; cần access token và adapter ảnh | Bổ sung ảnh geotagged và metadata/detection công khai quanh `P` | Chỉ dùng ảnh được công bố trong API và tuân thủ quyền sử dụng/riêng tư; visual similarity chỉ tạo candidate, không tự merge entity |
+| Radar thời tiết | [RainViewer Weather Radar API](https://www.rainviewer.com/api.html) (`rainviewer-radar`) | Đã có lớp ontology + fixture; chưa có adapter runtime | Lấy frame/tile mưa gần `P × W` để phân biệt điều kiện thời tiết, mây mưa và nhiễu quan sát | Coverage phụ thuộc khu vực và provider gốc; lưu frame time, coverage và URL, không coi echo là object hay hoạt động bất thường |
+| Radar hạ tầng số | Cloudflare Radar (`cloudflare-radar`) | Đã có lớp ontology và `config/worldmonitor_sources.json`; cần token | Bổ sung outage annotation hoặc gián đoạn kết nối quanh vùng điều tra | Đây là radar mạng, không phải radar vật lý và không chứng minh nguyên nhân outage |
+| Tác chiến điện tử — proxy GNSS | GPSJam (`gpsjam`) | Đã có lớp ontology và `config/worldmonitor_sources.json` | Đánh dấu ô H3 có dấu hiệu suy giảm độ chính xác định vị được suy ra từ báo cáo ADS-B | Chỉ là aggregate về **khả năng** nhiễu GNSS; không định vị emitter, không phân biệt jamming/spoofing và không phải phép đo RF trực tiếp |
+| Không gian — thời tiết vũ trụ | [NOAA SWPC JSON](https://services.swpc.noaa.gov/json/) (`noaa-swpc`) | Đã có lớp ontology + fixture; chưa có adapter runtime | Ghi Kp, solar-wind và cảnh báo địa từ làm biến ngoại sinh khi đánh giá tín hiệu GNSS | Có thể giải thích điều kiện không gian rộng, nhưng không chứng minh nhiễu cục bộ tại AOI |
+| Không gian — quỹ đạo | [CelesTrak GP data](https://celestrak.org/NORAD/documentation/gp-data-formats.php) (`celestrak-active`) | Đã có lớp ontology và `config/worldmonitor_sources.json` | Tính cửa sổ pass/footprint của vật thể quỹ đạo để đặt ảnh vệ tinh hoặc quan sát vào bối cảnh | GP/TLE là phần tử quỹ đạo; không phải quan sát tasking, payload, ý định hoặc danh tính hoạt động |
+| Ảnh vệ tinh quang học/radar | [Copernicus Data Space APIs](https://dataspace.copernicus.eu/analyse/apis) (`copernicus-sentinel`) | Đã có lớp ontology + fixture; cần adapter STAC/Sentinel Hub | Tìm scene Sentinel-1/2 trước–sau `T0`, footprint, acquisition time, cloud metadata và asset URL | Giữ product ID, processing level, footprint, acquisition time, cloud/mask và license; không suy ra thay đổi từ một ảnh chưa kiểm định |
+| Ảnh vệ tinh nhanh | [NASA Worldview/GIBS](https://nasa-gibs.github.io/gibs-api-docs/access-basics/) (`nasa-gibs`) | Đã có lớp ontology + fixture; cần adapter tile/imagery | Bổ sung lớp ảnh nhanh để xem mây, khói, hotspot hoặc thay đổi bề mặt ở mức bối cảnh | GIBS là visualization/imagery service; lưu layer, projection, thời gian ảnh và URL, không coi quicklook là bằng chứng độ phân giải cao |
+| Camera đường phố | [KartaView](https://kartaview.org/doc) (`kartaview`) | Đã có lớp ontology + fixture; chưa có adapter runtime | Kiểm tra hình ảnh đường phố công khai gần cảng, tuyến tiếp cận hoặc hạ tầng trên bờ | Ảnh crowdsourced có độ phủ và thời gian không đồng đều; giữ capture time, tọa độ, sequence, contributor/license; không nhận diện người/biển số mặc định |
+| Camera đường phố | [Mapillary API](https://help.mapillary.com/hc/en-us/articles/360010234680-Accessing-imagery-and-data-through-the-Mapillary-API) (`mapillary`) | Đã có lớp ontology + fixture; cần access token và adapter ảnh | Bổ sung ảnh geotagged và metadata/detection công khai quanh `P` | Chỉ dùng ảnh được công bố trong API và tuân thủ quyền sử dụng/riêng tư; visual similarity chỉ tạo candidate, không tự merge entity |
 
 `nasa-firms` trong mười nguồn ban đầu vẫn có giá trị riêng: nó là dòng hotspot
 VIIRS đã chuẩn hóa, không thay thế cho catalog ảnh vệ tinh. Tương tự, `gpsjam`
@@ -256,6 +256,83 @@ nguồn ban đầu.
 Phần mở rộng này không làm thay đổi mười nguồn chạy bởi
 `tools/ingest_osint_region.py --source all`; nó tạo một lớp bổ sung có thể triển
 khai dần mà không làm lẫn nguồn đã chạy với nguồn mới chỉ có thiết kế.
+
+## Mô hình ontology cho hợp nhất đa miền
+
+Vocabulary đã được triển khai trong `ontology/domain/multisensor.ttl`. Module này
+import `core`, `sensor`, `tracking` và `assertion`, nhưng không sửa semantic
+kernel. Fixture offline tương ứng là `benchmarks/datasets/multisensor_fusion.ttl`.
+
+### Các lớp trừu tượng và lớp kế thừa
+
+Các nguồn tương đồng dùng chung một cây lớp để adapter mới chỉ cần khai báo lớp
+con và giữ cùng hợp đồng provenance:
+
+```text
+ObservationSource
+├── TelemetrySource
+│   ├── MaritimeTelemetrySource
+│   └── AviationTelemetrySource
+├── RadarSource
+│   ├── WeatherRadarSource
+│   └── NetworkRadarSource
+├── ContextSource
+│   ├── GnssInterferenceProxySource
+│   └── SpaceSource
+│       ├── SpaceWeatherSource
+│       └── OrbitalDataSource
+└── ImageSource
+    ├── SatelliteSource
+    │   ├── SatelliteImagerySource
+    │   └── SatelliteDetectionSource
+    └── PublicCameraSource
+```
+
+Các quan sát dùng cây tương ứng: `MultisensorObservation` là lớp chung của
+`TelemetryObservation`, `RadarObservation`, `ContextObservation` và
+`ImageObservation`. `SpaceContextObservation` gom các quan sát
+`SpaceWeatherObservation` và `OrbitalObservation`; các lớp lá gồm
+`MaritimePositionObservation`,
+`AviationPositionObservation`, `WeatherRadarObservation`,
+`NetworkRadarObservation`, `GnssInterferenceObservation`,
+`SpaceWeatherObservation`, `OrbitalObservation`,
+`SatelliteImageryObservation`, `SatelliteDetectionObservation` và
+`PublicCameraObservation`.
+
+### Quan hệ với thực thể và sản phẩm hợp nhất
+
+- `MultisensorObservation` kế thừa `core:Observation`, dùng `core:observes` để
+  trỏ tới `core:Entity` như cảng, tàu, aircraft hoặc AOI. `core:atTime` là thời
+  gian quan sát; `multisensor:hasFootprint` là footprint của nguồn và không
+  thay thế thực thể được quan sát.
+- `multisensor:reportedBy` nối observation với `ObservationSource`, còn
+  `core:hasSource` giữ provenance generic. `sourceId`, `sourceUri` và
+  `sourceRecordKey` giữ định danh source-scoped; không dùng tên hoặc tọa độ để
+  tự tạo canonical identity.
+- `ObservationAsset` có các lớp con `RadarTileAsset`, `SatelliteSceneAsset` và
+  `CameraImageAsset`. `capturedAt`/`retrievedAt`, `contentHash`, license và
+  `assetSource` được lưu riêng, tránh nhầm thời gian lấy dữ liệu với thời gian
+  thế giới được quan sát.
+- `FusionAssessment` là `core:InformationObject`, nối tối thiểu hai
+  observation qua `usesObservation`, tối thiểu hai source qua `usesSource`, và
+  một hoặc nhiều thực thể qua `aboutEntity`. Đây là sản phẩm phân tích có thể
+  review; nó không phải entity và không tự thực hiện merge.
+- Sau review, `supportsAssertion` có thể nối assessment với
+  `assertion:Assertion`. Assertion vẫn giữ valid-time, recorded-time và
+  provenance riêng; observation/asset không biến thành bằng chứng độc lập chỉ
+  vì cùng thời gian hoặc cùng vị trí.
+
+Fixture đã thể hiện cùng lúc các miền maritime, aviation và infrastructure/
+location: AIS quan sát tàu, OpenSky quan sát aircraft, radar/GNSS/space-weather
+đặt bối cảnh, còn Sentinel/GIBS/FIRMS/KartaView/Mapillary bổ sung lớp ảnh hoặc
+phát hiện. `FusionAssessment` nối các quan sát đó quanh cảng Cam Ranh để kiểm
+tra hợp nhất đa miền offline.
+
+Các ràng buộc SHACL trong `shapes/domain_shapes.ttl` bắt buộc source ID/URI,
+observation time, source record key, footprint, asset hash/license và tối thiểu
+hai observation cùng hai source cho một fusion assessment. Vì vậy lớp trừu tượng có
+thể mở rộng cho adapter mới nhưng không làm mất provenance hoặc biến proxy EW
+thành kết luận tác chiến điện tử.
 
 ## Semantics và giới hạn
 

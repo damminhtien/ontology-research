@@ -12,11 +12,13 @@ validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/core_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
-		--data benchmarks/datasets/domain_tracking.ttl
+		--data benchmarks/datasets/domain_tracking.ttl \
+		--data benchmarks/datasets/multisensor_fusion.ttl
 	$(PY) tools/validate.py \
 		--shapes shapes/domain_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
-		--data benchmarks/datasets/domain_tracking.ttl
+		--data benchmarks/datasets/domain_tracking.ttl \
+		--data benchmarks/datasets/multisensor_fusion.ttl
 	$(PY) tools/validate.py \
 		--shapes shapes/identity_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \

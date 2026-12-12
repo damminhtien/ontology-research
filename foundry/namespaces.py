@@ -27,6 +27,7 @@ VEHICLE_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/vehicle#"
 TRACKING_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/tracking#"
 MARITIME_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/maritime#"
 AVIATION_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/aviation#"
+MULTISENSOR_DOMAIN_NS = f"{ONTOLOGY_BASE}/domain/multisensor#"
 IDENTITY_MIDDLE_NS = f"{ONTOLOGY_BASE}/middle/identity#"
 
 # ---------------------------------------------------------------------------

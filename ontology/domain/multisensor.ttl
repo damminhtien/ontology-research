@@ -1,0 +1,334 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix sensor: <https://damminhtien.github.io/ontology-research/ontology/domain/sensor#> .
+@prefix tracking: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#> .
+@prefix assertion: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#> .
+@prefix multisensor: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#> .
+
+<https://damminhtien.github.io/ontology-research/ontology/domain/multisensor> a owl:Ontology ;
+    dcterms:title "Domain Layer: Multisensor source fusion"@en ;
+    dcterms:description "Reusable source, observation, asset, and fusion vocabulary for heterogeneous public sensing feeds. Source families and observation families are abstract integration classes; source provenance and entity identity remain separate."@en ;
+    dcterms:version "0.1.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/domain/sensor> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/domain/tracking> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/assertion> ;
+    vann:preferredNamespacePrefix "multisensor" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#" .
+
+#################################################################
+# Abstract source families
+#################################################################
+
+multisensor:ObservationSource a owl:Class ;
+    rdfs:subClassOf core:Source ;
+    rdfs:label "Observation source"@en ;
+    rdfs:comment "Abstract source family for a provider, feed, catalog, or service that produces source-scoped observations."@en .
+
+multisensor:TelemetrySource a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationSource ;
+    rdfs:label "Telemetry source"@en ;
+    rdfs:comment "Abstract source family for position or status telemetry."@en .
+
+multisensor:MaritimeTelemetrySource a owl:Class ;
+    rdfs:subClassOf multisensor:TelemetrySource ;
+    rdfs:label "Maritime telemetry source"@en .
+
+multisensor:AviationTelemetrySource a owl:Class ;
+    rdfs:subClassOf multisensor:TelemetrySource ;
+    rdfs:label "Aviation telemetry source"@en .
+
+multisensor:RadarSource a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationSource ;
+    rdfs:label "Radar source"@en ;
+    rdfs:comment "Abstract source family for radar-derived or radar-like situational layers."@en .
+
+multisensor:WeatherRadarSource a owl:Class ;
+    rdfs:subClassOf multisensor:RadarSource ;
+    rdfs:label "Weather radar source"@en .
+
+multisensor:NetworkRadarSource a owl:Class ;
+    rdfs:subClassOf multisensor:RadarSource ;
+    rdfs:label "Network radar source"@en ;
+    rdfs:comment "A network outage or internet observability source. It is not a physical radar."@en .
+
+multisensor:ContextSource a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationSource ;
+    rdfs:label "Context source"@en ;
+    rdfs:comment "Abstract source family for environmental, spectrum-proxy, space-weather, or orbital context."@en .
+
+multisensor:SpaceSource a owl:Class ;
+    rdfs:subClassOf multisensor:ContextSource ;
+    rdfs:label "Space source"@en ;
+    rdfs:comment "Abstract source family for space-weather and orbital context."@en .
+
+multisensor:GnssInterferenceProxySource a owl:Class ;
+    rdfs:subClassOf multisensor:ContextSource ;
+    rdfs:label "GNSS interference proxy source"@en ;
+    rdfs:comment "A source reporting an aggregate or proxy signal that may be consistent with GNSS interference; it is not direct RF evidence."@en .
+
+multisensor:SpaceWeatherSource a owl:Class ;
+    rdfs:subClassOf multisensor:SpaceSource ;
+    rdfs:label "Space-weather source"@en .
+
+multisensor:OrbitalDataSource a owl:Class ;
+    rdfs:subClassOf multisensor:SpaceSource ;
+    rdfs:label "Orbital data source"@en ;
+    rdfs:comment "A source of orbital elements or pass context, not a source of tasking or intent."@en .
+
+multisensor:ImageSource a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationSource ;
+    rdfs:label "Image source"@en ;
+    rdfs:comment "Abstract source family for image or image-derived observations."@en .
+
+multisensor:SatelliteSource a owl:Class ;
+    rdfs:subClassOf multisensor:ImageSource ;
+    rdfs:label "Satellite source"@en .
+
+multisensor:SatelliteImagerySource a owl:Class ;
+    rdfs:subClassOf multisensor:SatelliteSource ;
+    rdfs:label "Satellite imagery source"@en .
+
+multisensor:SatelliteDetectionSource a owl:Class ;
+    rdfs:subClassOf multisensor:SatelliteSource ;
+    rdfs:label "Satellite detection source"@en ;
+    rdfs:comment "A satellite-derived detection feed such as a hotspot product, distinct from an image catalog."@en .
+
+multisensor:PublicCameraSource a owl:Class ;
+    rdfs:subClassOf multisensor:ImageSource ;
+    rdfs:label "Public camera source"@en ;
+    rdfs:comment "A public or crowdsourced street-level imagery source."@en .
+
+#################################################################
+# Observation families
+#################################################################
+
+multisensor:MultisensorObservation a owl:Class ;
+    rdfs:subClassOf core:Observation ;
+    rdfs:label "Multisensor observation"@en ;
+    rdfs:comment "A source-scoped observation that can participate in cross-domain fusion without asserting canonical identity by itself."@en .
+
+multisensor:TelemetryObservation a owl:Class ;
+    rdfs:subClassOf multisensor:MultisensorObservation ;
+    rdfs:label "Telemetry observation"@en .
+
+multisensor:MaritimePositionObservation a owl:Class ;
+    rdfs:subClassOf multisensor:TelemetryObservation ;
+    rdfs:label "Maritime position observation"@en .
+
+multisensor:AviationPositionObservation a owl:Class ;
+    rdfs:subClassOf multisensor:TelemetryObservation ;
+    rdfs:label "Aviation position observation"@en .
+
+multisensor:RadarObservation a owl:Class ;
+    rdfs:subClassOf multisensor:MultisensorObservation ;
+    rdfs:label "Radar observation"@en .
+
+multisensor:WeatherRadarObservation a owl:Class ;
+    rdfs:subClassOf multisensor:RadarObservation ;
+    rdfs:label "Weather radar observation"@en .
+
+multisensor:NetworkRadarObservation a owl:Class ;
+    rdfs:subClassOf multisensor:RadarObservation ;
+    rdfs:label "Network radar observation"@en .
+
+multisensor:ContextObservation a owl:Class ;
+    rdfs:subClassOf multisensor:MultisensorObservation ;
+    rdfs:label "Context observation"@en .
+
+multisensor:SpaceContextObservation a owl:Class ;
+    rdfs:subClassOf multisensor:ContextObservation ;
+    rdfs:label "Space context observation"@en .
+
+multisensor:GnssInterferenceObservation a owl:Class ;
+    rdfs:subClassOf multisensor:ContextObservation ;
+    rdfs:label "GNSS interference proxy observation"@en .
+
+multisensor:SpaceWeatherObservation a owl:Class ;
+    rdfs:subClassOf multisensor:SpaceContextObservation ;
+    rdfs:label "Space-weather observation"@en .
+
+multisensor:OrbitalObservation a owl:Class ;
+    rdfs:subClassOf multisensor:SpaceContextObservation ;
+    rdfs:label "Orbital context observation"@en .
+
+multisensor:ImageObservation a owl:Class ;
+    rdfs:subClassOf multisensor:MultisensorObservation ;
+    rdfs:label "Image observation"@en .
+
+multisensor:SatelliteObservation a owl:Class ;
+    rdfs:subClassOf multisensor:ImageObservation ;
+    rdfs:label "Satellite observation"@en .
+
+multisensor:SatelliteImageryObservation a owl:Class ;
+    rdfs:subClassOf multisensor:SatelliteObservation ;
+    rdfs:label "Satellite imagery observation"@en .
+
+multisensor:SatelliteDetectionObservation a owl:Class ;
+    rdfs:subClassOf multisensor:SatelliteObservation ;
+    rdfs:label "Satellite detection observation"@en .
+
+multisensor:PublicCameraObservation a owl:Class ;
+    rdfs:subClassOf multisensor:ImageObservation ;
+    rdfs:label "Public camera observation"@en .
+
+#################################################################
+# Source assets and cross-domain fusion products
+#################################################################
+
+multisensor:ObservationAsset a owl:Class ;
+    rdfs:subClassOf core:InformationObject ;
+    rdfs:label "Observation asset"@en ;
+    rdfs:comment "An immutable raw or derived asset attached to a source-scoped observation, such as a radar tile, satellite scene, or public image."@en .
+
+multisensor:RadarTileAsset a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationAsset ;
+    rdfs:label "Radar tile asset"@en .
+
+multisensor:SatelliteSceneAsset a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationAsset ;
+    rdfs:label "Satellite scene asset"@en .
+
+multisensor:CameraImageAsset a owl:Class ;
+    rdfs:subClassOf multisensor:ObservationAsset ;
+    rdfs:label "Camera image asset"@en .
+
+multisensor:FusionAssessment a owl:Class ;
+    rdfs:subClassOf core:InformationObject ;
+    rdfs:label "Multisensor fusion assessment"@en ;
+    rdfs:comment "A derived, reviewable information product that connects observations from multiple source families to one or more domain entities. It is not a canonical entity or an automatic identity merge."@en .
+
+#################################################################
+# Relationships
+#################################################################
+
+multisensor:reportedBy a owl:ObjectProperty ;
+    rdfs:subPropertyOf core:hasSource ;
+    rdfs:domain multisensor:MultisensorObservation ;
+    rdfs:range multisensor:ObservationSource ;
+    rdfs:label "reported by"@en ;
+    rdfs:comment "The source family/provider that reported the observation. Keep core:hasSource as the generic provenance link as well."@en .
+
+multisensor:hasAsset a owl:ObjectProperty ;
+    rdfs:domain multisensor:MultisensorObservation ;
+    rdfs:range multisensor:ObservationAsset ;
+    owl:inverseOf multisensor:assetOf ;
+    rdfs:label "has observation asset"@en .
+
+multisensor:assetOf a owl:ObjectProperty ;
+    rdfs:domain multisensor:ObservationAsset ;
+    rdfs:range multisensor:MultisensorObservation ;
+    rdfs:label "asset of observation"@en .
+
+multisensor:assetSource a owl:ObjectProperty ;
+    rdfs:subPropertyOf core:hasSource ;
+    rdfs:domain multisensor:ObservationAsset ;
+    rdfs:range multisensor:ObservationSource ;
+    rdfs:label "asset source"@en .
+
+multisensor:hasFootprint a owl:ObjectProperty ;
+    rdfs:domain multisensor:MultisensorObservation ;
+    rdfs:range core:Location ;
+    rdfs:label "has footprint"@en ;
+    rdfs:comment "The reported spatial footprint or area of the source observation, distinct from the entity observed."@en .
+
+multisensor:sourceRecord a owl:ObjectProperty ;
+    rdfs:domain multisensor:MultisensorObservation ;
+    rdfs:range assertion:Document ;
+    rdfs:label "source record"@en ;
+    rdfs:comment "The immutable source record or response version from which the observation was mapped."@en .
+
+multisensor:usesObservation a owl:ObjectProperty ;
+    rdfs:domain multisensor:FusionAssessment ;
+    rdfs:range core:Observation ;
+    owl:inverseOf multisensor:usedInAssessment ;
+    rdfs:label "uses observation"@en .
+
+multisensor:usedInAssessment a owl:ObjectProperty ;
+    rdfs:domain core:Observation ;
+    rdfs:range multisensor:FusionAssessment ;
+    rdfs:label "used in fusion assessment"@en .
+
+multisensor:aboutEntity a owl:ObjectProperty ;
+    rdfs:domain multisensor:FusionAssessment ;
+    rdfs:range core:Entity ;
+    owl:inverseOf multisensor:assessedBy ;
+    rdfs:label "about entity"@en .
+
+multisensor:assessedBy a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range multisensor:FusionAssessment ;
+    rdfs:label "assessed by"@en .
+
+multisensor:usesSource a owl:ObjectProperty ;
+    rdfs:subPropertyOf core:hasSource ;
+    rdfs:domain multisensor:FusionAssessment ;
+    rdfs:range multisensor:ObservationSource ;
+    rdfs:label "uses source"@en .
+
+multisensor:supportsAssertion a owl:ObjectProperty ;
+    rdfs:domain multisensor:FusionAssessment ;
+    rdfs:range assertion:Assertion ;
+    rdfs:label "supports assertion"@en ;
+    rdfs:comment "A reviewed assessment may support an assertion, but the link does not itself promote a candidate identity or claim to canonical truth."@en .
+
+#################################################################
+# Provenance and interpretation metadata
+#################################################################
+
+multisensor:sourceId a owl:DatatypeProperty ;
+    rdfs:domain multisensor:ObservationSource ;
+    rdfs:range xsd:string ;
+    rdfs:label "source identifier"@en .
+
+multisensor:sourceUri a owl:DatatypeProperty ;
+    rdfs:domain multisensor:ObservationSource ;
+    rdfs:range xsd:anyURI ;
+    rdfs:label "source URI"@en .
+
+multisensor:sourceRecordKey a owl:DatatypeProperty ;
+    rdfs:domain multisensor:MultisensorObservation ;
+    rdfs:range xsd:string ;
+    rdfs:label "source record key"@en .
+
+multisensor:capturedAt a owl:DatatypeProperty ;
+    rdfs:domain multisensor:ObservationAsset ;
+    rdfs:range xsd:dateTime ;
+    rdfs:label "captured at"@en ;
+    rdfs:comment "World or acquisition time of the asset, distinct from retrieval time."@en .
+
+multisensor:retrievedAt a owl:DatatypeProperty ;
+    rdfs:domain multisensor:ObservationAsset ;
+    rdfs:range xsd:dateTime ;
+    rdfs:label "retrieved at"@en ;
+    rdfs:comment "Time the asset was retrieved by the system."@en .
+
+multisensor:contentHash a owl:DatatypeProperty ;
+    rdfs:domain multisensor:ObservationAsset ;
+    rdfs:range xsd:string ;
+    rdfs:label "content hash"@en .
+
+multisensor:licenseUri a owl:DatatypeProperty ;
+    rdfs:domain multisensor:ObservationAsset ;
+    rdfs:range xsd:anyURI ;
+    rdfs:label "license URI"@en .
+
+multisensor:interpretationStatus a owl:DatatypeProperty ;
+    rdfs:domain multisensor:MultisensorObservation ;
+    rdfs:range xsd:string ;
+    rdfs:label "interpretation status"@en ;
+    rdfs:comment "Source-scoped interpretation state; it is not a probability and does not authorize identity promotion."@en .
+
+multisensor:fusionMethod a owl:DatatypeProperty ;
+    rdfs:domain multisensor:FusionAssessment ;
+    rdfs:range xsd:string ;
+    rdfs:label "fusion method"@en .
+
+multisensor:assessmentStatus a owl:DatatypeProperty ;
+    rdfs:domain multisensor:FusionAssessment ;
+    rdfs:range xsd:string ;
+    rdfs:label "assessment status"@en .

@@ -1,0 +1,280 @@
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix aviation: <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+@prefix multisensor: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#> .
+@prefix ex: <https://data.example/multisensor/> .
+
+# Offline contract fixture for the public multisensor profile. These are
+# source-scoped observations and a reviewable fusion product, not live facts.
+
+#################################################################
+# Cross-domain entities and area of interest
+#################################################################
+
+ex:cam-ranh-aoi a core:Location ;
+    core:name "Cam Ranh area of interest" .
+
+ex:cam-ranh-port a core:Facility ;
+    core:name "Cam Ranh port" ;
+    core:locatedAt ex:cam-ranh-aoi .
+
+ex:vessel-aurora a maritime:Vessel ;
+    core:name "Aurora research vessel" ;
+    core:locatedAt ex:cam-ranh-aoi ;
+    core:hasSource ex:source-aisstream .
+
+ex:aircraft-echo a aviation:Aircraft ;
+    core:name "Echo aircraft" ;
+    core:locatedAt ex:cam-ranh-aoi ;
+    core:hasSource ex:source-opensky .
+
+#################################################################
+# Source instances
+#################################################################
+
+ex:source-rainviewer a multisensor:WeatherRadarSource ;
+    core:name "RainViewer Weather Radar API" ;
+    core:externalId "rainviewer-radar" ;
+    multisensor:sourceId "rainviewer-radar" ;
+    multisensor:sourceUri "https://www.rainviewer.com/api.html"^^xsd:anyURI .
+
+ex:source-cloudflare a multisensor:NetworkRadarSource ;
+    core:name "Cloudflare Radar" ;
+    core:externalId "cloudflare-radar" ;
+    multisensor:sourceId "cloudflare-radar" ;
+    multisensor:sourceUri "https://radar.cloudflare.com/"^^xsd:anyURI .
+
+ex:source-gpsjam a multisensor:GnssInterferenceProxySource ;
+    core:name "GPSJam" ;
+    core:externalId "gpsjam" ;
+    multisensor:sourceId "gpsjam" ;
+    multisensor:sourceUri "https://gpsjam.org/"^^xsd:anyURI .
+
+ex:source-noaa-swpc a multisensor:SpaceWeatherSource ;
+    core:name "NOAA Space Weather Prediction Center" ;
+    core:externalId "noaa-swpc" ;
+    multisensor:sourceId "noaa-swpc" ;
+    multisensor:sourceUri "https://services.swpc.noaa.gov/json/"^^xsd:anyURI .
+
+ex:source-celestrak a multisensor:OrbitalDataSource ;
+    core:name "CelesTrak active GP data" ;
+    core:externalId "celestrak-active" ;
+    multisensor:sourceId "celestrak-active" ;
+    multisensor:sourceUri "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json"^^xsd:anyURI .
+
+ex:source-copernicus a multisensor:SatelliteImagerySource ;
+    core:name "Copernicus Data Space" ;
+    core:externalId "copernicus-sentinel" ;
+    multisensor:sourceId "copernicus-sentinel" ;
+    multisensor:sourceUri "https://dataspace.copernicus.eu/analyse/apis"^^xsd:anyURI .
+
+ex:source-nasa-gibs a multisensor:SatelliteImagerySource ;
+    core:name "NASA Worldview GIBS" ;
+    core:externalId "nasa-gibs" ;
+    multisensor:sourceId "nasa-gibs" ;
+    multisensor:sourceUri "https://nasa-gibs.github.io/gibs-api-docs/access-basics/"^^xsd:anyURI .
+
+ex:source-nasa-firms a multisensor:SatelliteDetectionSource ;
+    core:name "NASA FIRMS VIIRS" ;
+    core:externalId "nasa-firms" ;
+    multisensor:sourceId "nasa-firms" ;
+    multisensor:sourceUri "https://firms.modaps.eosdis.nasa.gov/api/area"^^xsd:anyURI .
+
+ex:source-kartaview a multisensor:PublicCameraSource ;
+    core:name "KartaView" ;
+    core:externalId "kartaview" ;
+    multisensor:sourceId "kartaview" ;
+    multisensor:sourceUri "https://kartaview.org/doc"^^xsd:anyURI .
+
+ex:source-mapillary a multisensor:PublicCameraSource ;
+    core:name "Mapillary API" ;
+    core:externalId "mapillary" ;
+    multisensor:sourceId "mapillary" ;
+    multisensor:sourceUri "https://www.mapillary.com/app/"^^xsd:anyURI .
+
+ex:source-aisstream a multisensor:MaritimeTelemetrySource ;
+    core:name "AISStream" ;
+    core:externalId "aisstream" ;
+    multisensor:sourceId "aisstream" ;
+    multisensor:sourceUri "https://aisstream.io/documentation"^^xsd:anyURI .
+
+ex:source-opensky a multisensor:AviationTelemetrySource ;
+    core:name "OpenSky Network" ;
+    core:externalId "opensky" ;
+    multisensor:sourceId "opensky" ;
+    multisensor:sourceUri "https://opensky-network.org/data/api"^^xsd:anyURI .
+
+#################################################################
+# Source-scoped observations
+#################################################################
+
+ex:obs-ais-vessel a multisensor:MaritimePositionObservation ;
+    core:atTime "2026-12-12T03:10:00Z"^^xsd:dateTime ;
+    core:observes ex:vessel-aurora ;
+    core:hasSource ex:source-aisstream ;
+    multisensor:reportedBy ex:source-aisstream ;
+    multisensor:sourceRecordKey "aisstream:position:aurora:2026-12-12T03:10:00Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "candidate"^^xsd:string .
+
+ex:obs-opensky-aircraft a multisensor:AviationPositionObservation ;
+    core:atTime "2026-12-12T03:10:05Z"^^xsd:dateTime ;
+    core:observes ex:aircraft-echo ;
+    core:hasSource ex:source-opensky ;
+    multisensor:reportedBy ex:source-opensky ;
+    multisensor:sourceRecordKey "opensky:icao24:echo:2026-12-12T03:10:05Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "candidate"^^xsd:string .
+
+ex:obs-weather-radar a multisensor:WeatherRadarObservation ;
+    core:atTime "2026-12-12T03:09:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-aoi ;
+    core:hasSource ex:source-rainviewer ;
+    multisensor:reportedBy ex:source-rainviewer ;
+    multisensor:sourceRecordKey "rainviewer:frame:2026-12-12T03:09:00Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:hasAsset ex:asset-radar-tile ;
+    multisensor:interpretationStatus "context_only"^^xsd:string .
+
+ex:obs-network-radar a multisensor:NetworkRadarObservation ;
+    core:atTime "2026-12-12T03:10:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-port ;
+    core:hasSource ex:source-cloudflare ;
+    multisensor:reportedBy ex:source-cloudflare ;
+    multisensor:sourceRecordKey "cloudflare-radar:outage:cam-ranh:2026-12-12T03:10:00Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "context_only"^^xsd:string .
+
+ex:obs-gnss-proxy a multisensor:GnssInterferenceObservation ;
+    core:atTime "2026-12-12T03:10:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-aoi ;
+    core:hasSource ex:source-gpsjam ;
+    multisensor:reportedBy ex:source-gpsjam ;
+    multisensor:sourceRecordKey "gpsjam:2026-12-12:h3-4-cam-ranh" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "context_only"^^xsd:string .
+
+ex:obs-space-weather a multisensor:SpaceWeatherObservation ;
+    core:atTime "2026-12-12T03:00:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-aoi ;
+    core:hasSource ex:source-noaa-swpc ;
+    multisensor:reportedBy ex:source-noaa-swpc ;
+    multisensor:sourceRecordKey "noaa-swpc:summary:2026-12-12T03:00:00Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "context_only"^^xsd:string .
+
+ex:obs-orbital-context a multisensor:OrbitalObservation ;
+    core:atTime "2026-12-12T03:12:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-aoi ;
+    core:hasSource ex:source-celestrak ;
+    multisensor:reportedBy ex:source-celestrak ;
+    multisensor:sourceRecordKey "celestrak:gp:active:2026-12-12" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "context_only"^^xsd:string .
+
+ex:obs-sentinel-scene a multisensor:SatelliteImageryObservation ;
+    core:atTime "2026-12-12T03:05:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-port ;
+    core:hasSource ex:source-copernicus ;
+    multisensor:reportedBy ex:source-copernicus ;
+    multisensor:sourceRecordKey "copernicus:S2:scene:cam-ranh:2026-12-12" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:hasAsset ex:asset-sentinel-scene ;
+    multisensor:interpretationStatus "candidate"^^xsd:string .
+
+ex:obs-gibs-scene a multisensor:SatelliteImageryObservation ;
+    core:atTime "2026-12-12T03:06:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-port ;
+    core:hasSource ex:source-nasa-gibs ;
+    multisensor:reportedBy ex:source-nasa-gibs ;
+    multisensor:sourceRecordKey "nasa-gibs:MODIS:cam-ranh:2026-12-12T03:06:00Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "context_only"^^xsd:string .
+
+ex:obs-firms-hotspot a multisensor:SatelliteDetectionObservation ;
+    core:atTime "2026-12-12T03:08:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-aoi ;
+    core:hasSource ex:source-nasa-firms ;
+    multisensor:reportedBy ex:source-nasa-firms ;
+    multisensor:sourceRecordKey "nasa-firms:viirs:noaa20:cam-ranh:2026-12-12" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "candidate"^^xsd:string .
+
+ex:obs-kartaview a multisensor:PublicCameraObservation ;
+    core:atTime "2026-12-12T03:11:00Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-port ;
+    core:hasSource ex:source-kartaview ;
+    multisensor:reportedBy ex:source-kartaview ;
+    multisensor:sourceRecordKey "kartaview:sequence:cam-ranh:2026-12-12T03:11:00Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:hasAsset ex:asset-kartaview-image ;
+    multisensor:interpretationStatus "candidate"^^xsd:string .
+
+ex:obs-mapillary a multisensor:PublicCameraObservation ;
+    core:atTime "2026-12-12T03:11:30Z"^^xsd:dateTime ;
+    core:observes ex:cam-ranh-port ;
+    core:hasSource ex:source-mapillary ;
+    multisensor:reportedBy ex:source-mapillary ;
+    multisensor:sourceRecordKey "mapillary:image:cam-ranh:2026-12-12T03:11:30Z" ;
+    multisensor:hasFootprint ex:cam-ranh-aoi ;
+    multisensor:interpretationStatus "candidate"^^xsd:string .
+
+#################################################################
+# Immutable assets with acquisition/retrieval provenance
+#################################################################
+
+ex:asset-radar-tile a multisensor:RadarTileAsset ;
+    core:hasSource ex:source-rainviewer ;
+    multisensor:assetSource ex:source-rainviewer ;
+    multisensor:capturedAt "2026-12-12T03:09:00Z"^^xsd:dateTime ;
+    multisensor:retrievedAt "2026-12-12T03:09:12Z"^^xsd:dateTime ;
+    multisensor:contentHash "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ;
+    multisensor:licenseUri "https://www.rainviewer.com/api.html"^^xsd:anyURI .
+
+ex:asset-sentinel-scene a multisensor:SatelliteSceneAsset ;
+    core:hasSource ex:source-copernicus ;
+    multisensor:assetSource ex:source-copernicus ;
+    multisensor:capturedAt "2026-12-12T03:05:00Z"^^xsd:dateTime ;
+    multisensor:retrievedAt "2026-12-12T03:07:00Z"^^xsd:dateTime ;
+    multisensor:contentHash "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ;
+    multisensor:licenseUri "https://dataspace.copernicus.eu/"^^xsd:anyURI .
+
+ex:asset-kartaview-image a multisensor:CameraImageAsset ;
+    core:hasSource ex:source-kartaview ;
+    multisensor:assetSource ex:source-kartaview ;
+    multisensor:capturedAt "2026-12-12T03:11:00Z"^^xsd:dateTime ;
+    multisensor:retrievedAt "2026-12-12T03:11:20Z"^^xsd:dateTime ;
+    multisensor:contentHash "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" ;
+    multisensor:licenseUri "https://kartaview.org/doc"^^xsd:anyURI .
+
+#################################################################
+# Cross-domain fusion assessment
+#################################################################
+
+ex:cam-ranh-fusion-assessment a multisensor:FusionAssessment ;
+    core:name "Cam Ranh multisensor situation assessment" ;
+    multisensor:aboutEntity ex:cam-ranh-port, ex:vessel-aurora ;
+    multisensor:usesObservation
+        ex:obs-ais-vessel,
+        ex:obs-weather-radar,
+        ex:obs-gnss-proxy,
+        ex:obs-sentinel-scene,
+        ex:obs-kartaview,
+        ex:obs-mapillary ;
+    multisensor:usesSource
+        ex:source-aisstream,
+        ex:source-rainviewer,
+        ex:source-gpsjam,
+        ex:source-copernicus,
+        ex:source-kartaview,
+        ex:source-mapillary ;
+    core:hasSource
+        ex:source-aisstream,
+        ex:source-rainviewer,
+        ex:source-gpsjam,
+        ex:source-copernicus,
+        ex:source-kartaview,
+        ex:source-mapillary ;
+    multisensor:fusionMethod "bounded time-space corroboration with human review" ;
+    multisensor:assessmentStatus "candidate"^^xsd:string .

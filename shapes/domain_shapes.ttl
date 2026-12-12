@@ -3,6 +3,7 @@
 @prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
 @prefix sensor: <https://damminhtien.github.io/ontology-research/ontology/domain/sensor#> .
 @prefix tracking: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#> .
+@prefix multisensor: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#> .
 
 # A Track is a derived information product: it MUST resolve to exactly one
 # entity, cite at least one supporting observation, and carry exactly one
@@ -91,4 +92,124 @@ sensor:SensorShape a sh:NodeShape ;
         sh:minCount 1 ; sh:maxCount 1 ;
         sh:class core:Platform ;
         sh:message "Sensor must be mounted on exactly one Platform."@en ;
+    ] .
+
+# Every source family keeps a stable provider identity and source URI. The
+# concrete classes inherit this shape through the subclass closure.
+multisensor:ObservationSourceShape a sh:NodeShape ;
+    sh:targetClass multisensor:ObservationSource ;
+    sh:property [
+        sh:path multisensor:sourceId ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "Observation source must have exactly one source ID."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:sourceUri ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:anyURI ;
+        sh:message "Observation source must have exactly one source URI."@en ;
+    ] .
+
+# The observation contract preserves both generic provenance and the specific
+# source family. core:atTime is observation time; retrieval belongs to assets.
+multisensor:MultisensorObservationShape a sh:NodeShape ;
+    sh:targetClass multisensor:MultisensorObservation ;
+    sh:property [
+        sh:path multisensor:reportedBy ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class multisensor:ObservationSource ;
+        sh:message "Multisensor observation must name exactly one reporting source."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:sourceRecordKey ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "Multisensor observation must preserve its source-record key."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:hasFootprint ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class core:Location ;
+        sh:message "Multisensor observation must name exactly one source footprint."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:interpretationStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:in (
+            "context_only"^^xsd:string "candidate"^^xsd:string
+            "review_required"^^xsd:string "corroborated"^^xsd:string
+        ) ;
+        sh:message "Observation interpretation status must remain source-scoped."@en ;
+    ] .
+
+# Raw assets are content-addressed and preserve acquisition/capture time,
+# retrieval time, license and source independently of the observation event.
+multisensor:ObservationAssetShape a sh:NodeShape ;
+    sh:targetClass multisensor:ObservationAsset ;
+    sh:property [
+        sh:path multisensor:assetSource ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:class multisensor:ObservationSource ;
+        sh:message "Observation asset must cite exactly one asset source."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:capturedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:dateTime ;
+    ] ;
+    sh:property [
+        sh:path multisensor:retrievedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:dateTime ;
+    ] ;
+    sh:property [
+        sh:path multisensor:contentHash ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{64}$" ;
+    ] ;
+    sh:property [
+        sh:path multisensor:licenseUri ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:anyURI ;
+    ] .
+
+# A fusion assessment is a derived information object. It must connect at
+# least two observations and two source records, but it never retypes or merges
+# the entities it discusses.
+multisensor:FusionAssessmentShape a sh:NodeShape ;
+    sh:targetClass multisensor:FusionAssessment ;
+    sh:property [
+        sh:path multisensor:aboutEntity ;
+        sh:minCount 1 ;
+        sh:class core:Entity ;
+        sh:message "Fusion assessment must identify at least one domain entity."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:usesObservation ;
+        sh:minCount 2 ;
+        sh:class core:Observation ;
+        sh:message "Fusion assessment must use at least two observations."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:usesSource ;
+        sh:minCount 2 ;
+        sh:class multisensor:ObservationSource ;
+        sh:message "Fusion assessment must use at least two source families."@en ;
+    ] ;
+    sh:property [
+        sh:path multisensor:fusionMethod ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+    ] ;
+    sh:property [
+        sh:path multisensor:assessmentStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:in (
+            "candidate"^^xsd:string "review_required"^^xsd:string
+            "corroborated"^^xsd:string "rejected"^^xsd:string
+        ) ;
     ] .

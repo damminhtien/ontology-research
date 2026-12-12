@@ -39,7 +39,7 @@ class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
         classes = model["classes"]
-        assert len(classes) == 67
+        assert len(classes) == 106
         assert {
             "http://www.opengis.net/ont/geosparql#Feature",
             "http://www.opengis.net/ont/geosparql#Geometry",
@@ -60,10 +60,16 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/domain/platform#UAV",
             "https://damminhtien.github.io/ontology-research/ontology/domain/platform#UGV",
             "https://damminhtien.github.io/ontology-research/ontology/domain/platform#USV",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#ObservationSource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#SatelliteImagerySource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#PublicCameraSource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#SpaceSource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#MultisensorObservation",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#FusionAssessment",
         } <= classes.keys()
         properties = model["properties"]
         property_iris = {prop["iri"] for prop in properties}
-        assert len(properties) == 148
+        assert len(properties) == 170
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
@@ -115,6 +121,13 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory",
+        } <= property_iris
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#reportedBy",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#hasFootprint",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#usesObservation",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#aboutEntity",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#supportsAssertion",
         } <= property_iris
 
     def test_tree_roots_at_entity(self, client):
