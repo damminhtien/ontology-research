@@ -336,14 +336,38 @@ chủ thể phát ngôn và tài liệu gốc. **Đối chiếu** dùng các tru
 từng hồ sơ. **Thực thể** cho phép đi theo quan hệ hai chiều. **Nguồn dữ liệu**
 hỗ trợ tìm kiếm tiếng Việt không dấu, mã phiếu và giá trị quan sát.
 
+Mở [Bản đồ tại mốc thứ tư của hồ sơ Quảng Nam](http://127.0.0.1:8787/#/case-studies?case=quang-nam-2023&tab=map&step=4)
+để xem hai vị trí gặp nạn. Chọn dấu của hồ sơ khác để đổi tình huống.
+Nhấn **Phát diễn biến**, kéo thanh thời gian hoặc chọn một mốc. Ở tốc độ 1×,
+mỗi mốc kéo dài 4 giây bất kể khoảng cách thời gian thực. Tham số `step` đếm
+từ 1 và được giữ khi chuyển giữa **Diễn biến** và **Bản đồ**.
+
+Chọn một nút để tạm dừng, xem chiều quan hệ và đọc các bản ghi liên quan.
+Đồ thị mặc định dùng cả tư liệu công bố sau sự kiện. **Chỉ nguồn đã công bố**
+lọc đồ thị và bằng chứng theo thời điểm đang xem, giữ nguyên phần tường thuật
+và bản đồ hồi cứu. Nếu mốc có giờ cụ thể mà tài liệu chỉ ghi cùng ngày, giờ
+công bố được coi là chưa rõ. Mốc chỉ ghi ngày bao gồm cả ngày đó theo giờ
+địa phương. Trong [bài tập TS-17](http://127.0.0.1:8787/#/case-studies?case=ts-17&tab=map&step=6),
+phiếu về bờ lúc 13:40 ghi mã LH-02. Chỉ từ mốc duyệt 14:05 đồ thị mới có
+quan hệ `participatesIn` từ Hải Âu II đến TS17-B.
+
+Đường bờ biển [Natural Earth qua World Atlas](https://github.com/topojson/world-atlas)
+được đóng gói cùng giao diện. Hai điểm gặp nạn theo [Vietnam MRCC](https://www.vmrcc.gov.vn/tin-tuc/02-tau-ca-bi-chim-huy-dong-toi-da-luc-luong-tim-kiem-13-ngu-dan-con-mat-tich-1400.html).
+[Núi Thành](https://www.wikidata.org/wiki/Q724739) và [bãi cạn Scarborough](https://amti.csis.org/scarborough-shoal/)
+là điểm tham chiếu địa danh. Vùng minh họa và địa điểm mô phỏng của TS-17
+có nhãn riêng. Bản đồ không nội suy hành trình tàu giữa các mốc.
+
 | API chỉ đọc | Dữ liệu trả về |
 |---|---|
-| `GET /api/case-studies` | Danh sách hồ sơ và cờ mô phỏng |
-| `GET /api/case-studies/{id}` | Diễn biến, bằng chứng, quan hệ, đánh giá và bảng số liệu |
+| `GET /api/case-studies` | Danh sách hồ sơ, điểm đại diện và cờ mô phỏng |
+| `GET /api/case-studies/{id}` | Địa điểm, diễn biến, đồ thị từng mốc, bằng chứng, đánh giá và bảng số liệu |
 | `GET /api/case-studies/{id}/rdf` | Tệp Turtle gốc của hồ sơ |
 
 Các mã hồ sơ là `scarborough-2024`, `quang-nam-2023` và `ts-17`. Mỗi thư mục
 dữ liệu có tệp `story.json` nối từng mốc diễn biến với mã bản ghi cục bộ.
+Mỗi mốc có thời điểm `at`, danh sách địa điểm `places` và thực thể liên quan
+`related`. API tạo `frame.links` từ các bản ghi, chọn quan hệ RDF cho
+`frame.relations` và gắn trạng thái thời gian từng bản ghi vào `frame.timing`.
 Bốn tài liệu đọc thêm ở hai vụ việc có thật nằm ngoài số nguồn trong đồ thị
 và ngoài tệp RDF tải xuống. API lưu chi tiết trong bộ nhớ đến khi khởi động
 lại console. Việc xem hồ sơ không ghi vào nhật ký vận hành.

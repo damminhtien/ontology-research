@@ -1,23 +1,27 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { CaseSummary, Study } from "./caseTypes";
+import type { CaseSummary, Frame, Study } from "./caseTypes";
 import { displayTime, filterSources, neighbours, reviewsAt } from "./caseStudies.js";
 import { displayValue, entityTypes, metrics, relations, statusNames, timeRoles } from "./caseFields";
 import CaseSeascape from "./CaseSeascape";
+import { stepIndex } from "./replayGraph";
 import "./case-studies.css";
 
 const endpoint = "/api/case-studies";
+const CaseReplay = lazy(() => import("./CaseReplay"));
 const tableStatus: Record<string, string> = {
   unmatched: "Chưa khớp", review_required: "Chờ duyệt", corroborated: "Đã duyệt",
 };
 const tabs = [
   ["timeline", "Diễn biến", "clock"],
+  ["map", "Bản đồ", "map"],
   ["reviews", "Đối chiếu", "compare"],
   ["entities", "Thực thể", "graph"],
   ["sources", "Nguồn dữ liệu", "database"],
 ] as const;
 
 const paths = {
+  map: "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15M15 6v15",
   book: "M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3z M12 6v15",
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2",
   compare: "M8 4 4 8l4 4M4 8h16M16 12l4 4-4 4M4 16h16",
@@ -40,15 +44,17 @@ function External({url, label}: {url: string; label: string}) {
   return <a href={url} target="_blank" rel="noopener noreferrer">{label} <Icon name="external" /></a>;
 }
 
-function EvidenceList({study, ids}: {study: Study; ids: string[]}) {
+function EvidenceList({study, ids, timing}: {study: Study; ids: string[]; timing?: Frame["timing"]}) {
   return <div className="cs-evidence">
     {ids.map(id => {
       const item = study.records[id];
       const source = study.sources[item.source];
+      const note = timing?.[id] === "later" ? "Công bố sau mốc" :
+        timing?.[id] === "unknown" ? "Chưa rõ giờ công bố" : "";
       return <details key={id}>
         <summary>
           <Icon name="file" />
-          <span>{source.name}<small>{[item.origin, item.key].filter(Boolean).join(" · ")}</small></span>
+          <span>{source.name}<small>{[note, item.origin, item.key].filter(Boolean).join(" · ")}</small></span>
           <Icon name="next" />
         </summary>
         <div className="cs-record">
@@ -58,7 +64,7 @@ function EvidenceList({study, ids}: {study: Study; ids: string[]}) {
             {item.date && <><dt>Ngày chụp</dt><dd>{displayTime(item.date)}</dd></>}
             {item.time && <><dt>{timeRoles[item.basis] ?? "Quan sát"}</dt><dd>{displayTime(item.time)}</dd></>}
             {item.recorded && <><dt>Về bờ</dt><dd>{displayTime(item.recorded)}</dd></>}
-            {source.issued && item.basis !== "publication" && <><dt>Ngày công bố</dt><dd>{displayTime(source.issued)}</dd></>}
+            {item.issued && item.basis !== "publication" && <><dt>Ngày công bố</dt><dd>{displayTime(item.issued)}</dd></>}
             {Object.entries(item.values).map(([name,value]) =>
               <div key={name}><dt>{metrics[name] ?? name}</dt><dd>{displayValue(value)}</dd></div>)}
             {item.status && <><dt>Đánh giá</dt><dd>{statusNames[item.status]}</dd></>}
@@ -71,8 +77,7 @@ function EvidenceList({study, ids}: {study: Study; ids: string[]}) {
   </div>;
 }
 
-function Timeline({study}: {study: Study}) {
-  const [selected, setSelected] = useState(0);
+function Timeline({study, selected, setSelected}: {study: Study; selected: number; setSelected: (i: number) => void}) {
   const item = study.timeline[selected];
   return <div className="cs-grid">
     <div className="cs-panel cs-sequence">
@@ -220,11 +225,14 @@ function useResource<T>(path: string) {
   return {value, state};
 }
 
-function CaseDetail({id, tab}: {id: string; tab: string}) {
+function CaseDetail({id, tab, cases}: {id: string; tab: string; cases: CaseSummary[]}) {
   const {value: study, state} = useResource<Study>(`${endpoint}/${id}`);
+  const [params, setParams] = useSearchParams();
   if (!study) return state;
+  const index = stepIndex(params.get("step"), study.timeline.length);
+  const seek = (i: number) => setParams({case: id, tab, step: String(i + 1)}, {replace: true});
   return <>
-    <header className="cs-hero">
+    {tab !== "map" && <header className="cs-hero">
       <CaseSeascape id={id} />
       <div>
         <div className="cs-meta">
@@ -239,12 +247,16 @@ function CaseDetail({id, tab}: {id: string; tab: string}) {
           <span><Icon name="file" />{Object.keys(study.records).length} bản ghi</span>
         </div>
       </div>
-    </header>
+    </header>}
     <nav className="cs-tabs" aria-label="Nội dung hồ sơ">
-      {tabs.map(([key,title,icon]) => <Link key={key} to={`?case=${id}&tab=${key}`}
+      {tabs.map(([key,title,icon]) => <Link key={key} to={`?case=${id}&tab=${key}&step=${index + 1}`}
         aria-current={key === tab ? "page" : undefined}><Icon name={icon} />{title}</Link>)}
     </nav>
-    {tab === "timeline" && <Timeline study={study} />}
+    {tab === "timeline" && <Timeline study={study} selected={index} setSelected={seek} />}
+    {tab === "map" && <Suspense fallback={<p role="status">Đang tải bản đồ…</p>}>
+      <CaseReplay study={study} cases={cases} index={index} seek={seek}
+        evidence={ids => <EvidenceList study={study} ids={ids} timing={study.timeline[index].frame.timing} />} />
+    </Suspense>}
     {tab === "reviews" && <Comparisons study={study} />}
     {tab === "entities" && <Entities study={study} />}
     {tab === "sources" && <Sources study={study} />}
@@ -269,7 +281,7 @@ export default function CaseStudiesPage() {
           {item.id === selected.id && <Icon name="check" />}
         </Link>)}
       </nav>
-      <CaseDetail key={selected.id} id={selected.id} tab={tab} />
+      <CaseDetail key={selected.id} id={selected.id} tab={tab} cases={studies} />
     </> : studies ? <p role="alert">Không tìm thấy hồ sơ. <Link to="/case-studies">Xem danh sách</Link></p> : state}
   </div>;
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -73,10 +74,12 @@ def _records(g: Graph, simulated: bool) -> tuple[dict, dict]:
             "kind": "observation" if observed else "reference",
             "status": _text(g.value(item, MS.interpretationStatus)),
             "time": _text(g.value(item, CORE.atTime)),
+            "issued": _text(g.value(item, DCTERMS.issued) or g.value(provider, DCTERMS.issued)),
             "basis": _text(g.value(item, DCTERMS.type)),
             "date": _text(g.value(item, DCTERMS.date)),
             "recorded": _text(g.value(result, CORE.recordedAt)),
             "origin": _text(g.value(author, CORE.name)) if author else "",
+            "originId": _key(author) if author else "",
             "description": _text(
                 g.value(result, DCTERMS.description)
                 or g.value(item, RDFS.comment)
@@ -225,6 +228,64 @@ def _story(path: Path) -> dict:
     return json.loads(path.with_name("story.json").read_text(encoding="utf-8"))
 
 
+def _timing(at: str, available: str) -> str:
+    """Compare local civil days without inferring midnight for a day-only citation."""
+    if not available:
+        return "unknown"
+    if len(at) == 10 or len(available) == 10:
+        if len(at) > 10 and available == at[:10]:
+            return "unknown"
+        return "later" if available[:10] > at[:10] else "available"
+    return (
+        "later" if datetime.fromisoformat(available) > datetime.fromisoformat(at) else "available"
+    )
+
+
+def _frame(step: dict, records: dict, entities: dict, edges: list) -> dict:
+    """Project just the cited records and adjacent RDF relations for one story beat."""
+    at = step["at"]
+    related = set(step["related"])
+    subjects = set()
+    links = []
+    timing = {}
+    for key in step["records"]:
+        item = records[key]
+        publication = item["time"] if item["basis"] == "publication" else item["issued"]
+        timing[key] = _timing(at, item["recorded"] or publication)
+        targets = [(node, "describes") for node in item["entities"]]
+        if item["originId"]:
+            targets.append((item["originId"], "attributedTo"))
+        # A cited roster code does not by itself establish participation.
+        for field in ("enteredCode", "recipientCode"):
+            if code := item["values"].get(field):
+                matches = [
+                    node
+                    for node, entity in entities.items()
+                    if entity["type"] == "Vessel" and entity["code"] == code
+                ]
+                if len(matches) == 1:
+                    targets.append((matches[0], field))
+        if not targets:
+            # TS-17's roster is a source of identity data, not a vessel observation.
+            targets = [
+                (node, "listed")
+                for node in sorted(related)
+                if item["source"] in entities[node]["sources"]
+            ]
+        for target, relation in targets:
+            subjects.add(target)
+            links.append({"record": key, "entity": target, "relation": relation})
+    nodes = subjects | related
+    relations = [
+        edge
+        for edge in edges
+        if edge["from"] in nodes
+        and edge["to"] in nodes
+        and (not edge.get("recorded") or _timing(at, edge["recorded"]) == "available")
+    ]
+    return {"links": links, "relations": relations, "timing": timing}
+
+
 @router.get("")
 def list_cases() -> list[dict]:
     """List only curated cases without executing queries."""
@@ -232,7 +293,8 @@ def list_cases() -> list[dict]:
     for key, path in FILES.items():
         story = _story(path)
         fields = ("name", "period", "simulated", "category")
-        cases.append({"id": key, **{k: story[k] for k in fields}})
+        anchor = story["places"][story["anchor"]]
+        cases.append({"id": key, "anchor": anchor, **{k: story[k] for k in fields}})
     return cases
 
 
@@ -245,6 +307,9 @@ def case_detail(case_id: str) -> dict:
     graph = Graph().parse(path)
     sources, records = _records(graph, story["simulated"])
     entities, edges = _relationships(graph, story.pop("labels", {}))
+    for step in story["timeline"]:
+        step["frame"] = _frame(step, records, entities, edges)
+    story["anchor"] = story["places"][story["anchor"]]
     return {
         "id": case_id,
         **story,

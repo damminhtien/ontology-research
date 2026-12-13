@@ -13,8 +13,56 @@
     "wreck1": "Vụ chìm tàu QNa 90129 TS",
     "wreck2": "Vụ chìm tàu QNa 90927 TS"
   },
+  "anchor": "wreck1",
+  "places": {
+    "region": {
+      "name": "Vùng biển phía bắc Trường Sa",
+      "coordinates": [
+        114,
+        13.575
+      ],
+      "precision": "area",
+      "note": "Vùng minh họa quanh trung điểm hai vụ việc, không biểu thị ranh giới dự báo hay vị trí các tàu hỗ trợ.",
+      "source": "mrcc"
+    },
+    "wreck1": {
+      "name": "QNa 90129 TS",
+      "coordinates": [
+        114.55,
+        13.616667
+      ],
+      "precision": "reported",
+      "note": "Vị trí gặp nạn do Trung tâm Phối hợp tìm kiếm, cứu nạn hàng hải Việt Nam công bố.",
+      "source": "mrcc"
+    },
+    "wreck2": {
+      "name": "QNa 90927 TS",
+      "coordinates": [
+        113.45,
+        13.533333
+      ],
+      "precision": "reported",
+      "note": "Vị trí gặp nạn do Trung tâm Phối hợp tìm kiếm, cứu nạn hàng hải Việt Nam công bố.",
+      "source": "mrcc"
+    },
+    "port": {
+      "name": "Núi Thành",
+      "coordinates": [
+        108.64727,
+        15.4345
+      ],
+      "precision": "reference",
+      "note": "Điểm tham chiếu địa danh Núi Thành, chưa xác định vị trí cầu cảng.",
+      "url": "https://www.wikidata.org/wiki/Q724739"
+    }
+  },
   "timeline": [
     {
+      "at": "2023-10-16T10:00:00+07:00",
+      "places": [
+        "region"
+      ],
+      "related": [],
       "date": "16/10 · 10:00",
       "title": "Cảnh báo dông trên biển",
       "description": "Bản tin dự báo dông và gió giật mạnh cho vùng biển rộng. Bản tin không xác định thời tiết tại từng tàu hoặc nguyên nhân vụ việc.",
@@ -23,6 +71,14 @@
       ]
     },
     {
+      "at": "2023-10-16T19:30:00+07:00",
+      "places": [
+        "wreck1"
+      ],
+      "related": [
+        "v90129",
+        "v90039"
+      ],
       "date": "16/10 · 19:30",
       "title": "Tàu thứ nhất gặp nạn",
       "description": "QNa 90129 TS có 54 người trên tàu. Theo số liệu tổng kết, QNa 90039 TS cứu được 40 người, 2 người tử vong và 12 người mất tích. Giờ gặp nạn là thời điểm xấp xỉ.",
@@ -32,6 +88,14 @@
       ]
     },
     {
+      "at": "2023-10-17T01:00:00+07:00",
+      "places": [
+        "wreck2"
+      ],
+      "related": [
+        "v90927",
+        "v91782"
+      ],
       "date": "17/10 · 01:00",
       "title": "Tàu thứ hai gặp nạn",
       "description": "Khoảng 01:00, QNa 90927 TS gặp nạn. Báo cáo tổng kết ghi 39 người trên tàu, trong đó 38 người được QNa 91782 TS cứu và một người mất tích.",
@@ -41,6 +105,15 @@
       ]
     },
     {
+      "at": "2023-10-17T15:00:00+07:00",
+      "places": [
+        "wreck1",
+        "wreck2"
+      ],
+      "related": [
+        "v90927",
+        "wreck1"
+      ],
       "date": "17/10 · 15:00",
       "title": "Vì sao có con số 77?",
       "description": "Báo cáo ban đầu ghi tàu thứ hai có 38 người và 37 người sống sót. Báo cáo khác ghi 39 và 38. Cả hai đều ghi một người mất tích, chưa đủ căn cứ để kết luận có thêm một lượt cứu.",
@@ -51,6 +124,13 @@
       ]
     },
     {
+      "at": "2023-10-18T19:12:00+07:00",
+      "places": [
+        "region"
+      ],
+      "related": [
+        "csb8002"
+      ],
       "date": "18/10 · 19:12",
       "title": "Bảy tàu cùng hỗ trợ 78 người",
       "description": "Đây là số người đang ở trên từng tàu vào lúc công bố. Tàu trực tiếp cứu 40 người có thể chỉ còn 20 người trên tàu tại mốc này. CSB 8002 được nêu trong phương án đón người.",
@@ -66,6 +146,13 @@
       ]
     },
     {
+      "at": "2023-10-19T10:00:00+07:00",
+      "places": [
+        "region"
+      ],
+      "related": [
+        "v467"
+      ],
       "date": "19/10 · 10:00",
       "title": "Hai đợt đón được báo cáo",
       "description": "Đợt đầu có 43 người, gồm ba người đi cùng. VOV ghi đợt hai có 38 người, tổng cộng 81. Báo cáo bàn giao sau đó ghi nhận con số khác.",
@@ -75,6 +162,14 @@
       ]
     },
     {
+      "at": "2023-10-20T14:00:00+07:00",
+      "places": [
+        "port"
+      ],
+      "related": [
+        "v467",
+        "port"
+      ],
       "date": "20/10 · 14:00",
       "title": "Tàu 467 về đến Núi Thành",
       "description": "Trong 83 người về bờ có 78 người sống sót từ hai tàu gặp nạn và năm người đi cùng. Hai thi thể được bàn giao riêng. Chưa rõ hai người đi cùng bổ sung được ghi nhận từ lúc nào.",
@@ -89,6 +184,14 @@
       }
     },
     {
+      "at": "2023-10-22T18:00:00+07:00",
+      "places": [
+        "wreck1",
+        "wreck2"
+      ],
+      "related": [
+        "sea"
+      ],
       "date": "22/10 · 18:00",
       "title": "Kết thúc đợt tìm kiếm",
       "description": "Khi đợt tìm kiếm kết thúc, 13 người vẫn mất tích. Báo cáo công bố ngày 24/10 ghi nhận tổng số 78 người sống sót, 2 người tử vong và 13 người mất tích.",

@@ -1,9 +1,19 @@
+export type Place = {
+  name: string;
+  coordinates: [number, number];
+  precision: "reported" | "area" | "reference" | "simulation";
+  note: string;
+  url?: string;
+  source?: string;
+};
+
 export type CaseSummary = {
   id: string;
   name: string;
   simulated: boolean;
   category: string;
   period: string;
+  anchor: Place;
 };
 
 type Evidence = {
@@ -16,6 +26,7 @@ type Evidence = {
   url: string;
   origin: string;
   time: string;
+  issued: string;
   basis: string;
   recorded: string;
   date: string;
@@ -32,6 +43,13 @@ export type Review = {
   records: string[];
 };
 
+type Edge = {from: string; to: string; relation: string; recorded?: string};
+export type Frame = {
+  timing: Record<string, "available" | "later" | "unknown">;
+  links: {record: string; entity: string; relation: string}[];
+  relations: Edge[];
+};
+
 export type Study = CaseSummary & {
   title: string;
   summary: string;
@@ -40,7 +58,11 @@ export type Study = CaseSummary & {
   focus: string;
   limits: string;
   triples: number;
+  places: Record<string, Place>;
   timeline: {
+    at: string;
+    places: string[];
+    frame: Frame;
     title: string;
     date: string;
     description: string;
@@ -61,5 +83,5 @@ export type Study = CaseSummary & {
   entities: Record<string, {
     name: string; type: string; aliases: string[]; code: string; iri: string; sources: string[];
   }>;
-  edges: {from: string; to: string; relation: string; recorded?: string}[];
+  edges: Edge[];
 };

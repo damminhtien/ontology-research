@@ -69,7 +69,7 @@ function renderMapShell() {
     '  <header class="observation-map-header">',
     '    <div class="observation-map-heading">',
     '      <h1>Geospatial map</h1>',
-    '      <p>Source-backed observations from the geospatial API</p>',
+    '      <p>Source-backed observations · <a style="color:var(--info)" href="#/case-studies?tab=map">Phát lại hồ sơ ↗</a></p>',
     '    </div>',
     '    <div class="observation-map-controls">',
     '      <span id="map-data-status" class="map-data-status" role="status">Loading observations from API…</span>',
