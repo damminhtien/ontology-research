@@ -2,7 +2,7 @@
 
 Powers the 10-feature platform workspaces by reusing the existing semantic core
 (Parquet lake manifest, ReadModel, IdentityService, RDFLib, pyshacl, and
-append-only EventLog) without full-log scans.
+append-only EventLog).
 """
 
 from __future__ import annotations
@@ -45,12 +45,18 @@ from foundry.console.api.provenance_access import (  # noqa: E402
 from foundry.console.local_auth import CONSOLE_SESSION_COOKIE  # noqa: E402
 from foundry.events import (  # noqa: E402
     EVENT_TYPE_ENTITY_CREATED,
+    EVENT_TYPE_REVIEW_QUEUED,
+    EVENT_TYPE_REVIEW_RESOLVED,
     EventLog,
     make_event,
 )
-from foundry.lake import MANIFEST_NAME, default_lake_root  # noqa: E402
+from foundry.lake import MANIFEST_NAME, LakeError, LakeWriter, default_lake_root  # noqa: E402
+from foundry.paths import data_root  # noqa: E402
+from foundry.production_validation import load_canonical_validation_status  # noqa: E402
+from foundry.readmodel import ReadModelStore  # noqa: E402
 
 router = APIRouter(prefix="/platform", tags=["platform"])
+GEOSPATIAL_QUALITY_PAGE_SIZE = 2000
 
 
 class DraftValidateRequest(BaseModel):
@@ -92,18 +98,20 @@ class QueryBuilderRequest(BaseModel):
 
 
 @router.get("/catalog")
-def platform_catalog() -> dict:
+def platform_catalog(include_checksum: bool = False) -> dict:
     """Feature 01: Data Catalog & Lake Explorer (metadata projection, no full lake scan)."""
     lake_root = default_lake_root()
     manifest_file = lake_root / MANIFEST_NAME
     partitions: list[dict] = []
-    parquet_bytes = 0
-    total_lake_rows = 0
+    parquet_bytes: int | None = None
+    total_lake_rows: int | None = None
 
     if manifest_file.exists():
         try:
-            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-            for entry in manifest.get("files", []):
+            entries = LakeWriter(lake_root).read_manifest_metadata()
+            parquet_bytes, total_lake_rows = 0, 0
+            for lake_file in entries:
+                entry = lake_file.to_dict()
                 row_count = int(entry.get("rows", 0))
                 byte_count = int(entry.get("bytes", 0))
                 parquet_bytes += byte_count
@@ -121,12 +129,13 @@ def platform_catalog() -> dict:
                         "written_at": entry.get("written_at"),
                     }
                 )
-        except (OSError, ValueError, TypeError):
+        except (LakeError, OSError, ValueError, TypeError):
             partitions = []
+            parquet_bytes, total_lake_rows = None, None
 
     log_path = _admin_log_path()
-    raw_bytes = log_path.stat().st_size if log_path.exists() else 0
     log = EventLog(log_path)
+    raw_bytes = sum(size for _path, size, _mtime in log.fingerprint())
     total_events, recent = log.recent_events(limit=25)
     model = _read_model()
     stats = model.stats()
@@ -141,9 +150,7 @@ def platform_catalog() -> dict:
             )
             bucket["records"] += 1
 
-    checksum = hashlib.sha256(
-        f"{raw_bytes}:{parquet_bytes}:{stats.get('entities', 0)}".encode()
-    ).hexdigest()[:16]
+    checksum = log.content_sha256() if include_checksum else None
 
     return {
         "datasets": [
@@ -151,10 +158,10 @@ def platform_catalog() -> dict:
                 "id": "canonical-event-log",
                 "name": "Canonical Event Log (JSONL)",
                 "format": "jsonl",
-                "records": total_events if total_events is not None else len(recent),
+                "records": total_events,
                 "bytes": raw_bytes,
                 "path": log_path.as_posix(),
-                "status": "active" if log_path.exists() else "empty",
+                "status": "active" if total_events else "empty" if total_events == 0 else "unknown",
             },
             {
                 "id": "parquet-lake",
@@ -163,27 +170,36 @@ def platform_catalog() -> dict:
                 "records": total_lake_rows,
                 "bytes": parquet_bytes,
                 "path": lake_root.as_posix(),
-                "status": "active" if partitions else "empty",
+                "status": (
+                    "unknown" if parquet_bytes is None else "active" if partitions else "empty"
+                ),
             },
             {
                 "id": "read-model-projection",
                 "name": "CQRS Read-Model Projection",
-                "format": "sqlite/memory",
+                "format": "postgresql" if hasattr(model, "database") else "memory",
                 "records": stats.get("entities", 0),
-                "bytes": stats.get("assertions", 0) * 256,
+                "bytes": None,
                 "path": "projection://read-model",
                 "status": "active",
             },
         ],
         "partitions": partitions[:100],
         "sources": sorted(sources_map.values(), key=lambda s: -s["records"]),
+        "sources_scope": {
+            "kind": "geospatial_first_page",
+            "sample_size": len(geo_page.items),
+            "total_positions": geo_page.total,
+        },
         "summary": {
             "total_entities": stats.get("entities", 0),
             "total_assertions": stats.get("assertions", 0),
             "total_locations": geo_page.total,
             "raw_bytes": raw_bytes,
             "parquet_bytes": parquet_bytes,
-            "snapshot_checksum": checksum,
+            "snapshot_checksum": checksum["sha256"] if checksum else None,
+            "snapshot_checksum_scope": "committed event-log bytes" if checksum else "not_evaluated",
+            "snapshot_checksum_sequence": checksum["last_sequence"] if checksum else None,
         },
         "preview_events": [
             {
@@ -197,6 +213,35 @@ def platform_catalog() -> dict:
     }
 
 
+def _geospatial_quality_counts(model: ReadModelStore) -> tuple[int, int, int, list[dict]]:
+    """Count provenance and conflicts across every located observation."""
+    offset = 0
+    evaluated = 0
+    with_sources = 0
+    conflicts = 0
+    conflict_examples = []
+
+    while True:
+        page = model.geospatial_positions_page(
+            limit=GEOSPATIAL_QUALITY_PAGE_SIZE,
+            offset=offset,
+        )
+        for position in page.items:
+            evaluated += 1
+            if position.get("source_ids"):
+                with_sources += 1
+            if position.get("location_conflict"):
+                conflicts += 1
+                if len(conflict_examples) < 50:
+                    conflict_examples.append(position)
+
+        if not page.has_more or not page.items:
+            break
+        offset += len(page.items)
+
+    return evaluated, with_sources, conflicts, conflict_examples
+
+
 @router.get("/quality")
 def platform_quality() -> dict:
     """Feature 02: Production Data Quality Center with explicit formula denominators."""
@@ -204,13 +249,15 @@ def platform_quality() -> dict:
     identity, _ = _admin_identity(log)
     model = _read_model()
     stats = model.stats()
-    geo_page = model.geospatial_positions_page(limit=2000, offset=0)
+    located_count, _, conflict_count, conflicts = _geospatial_quality_counts(model)
 
     entity_ids = list(identity.store.entity_ids())
     total_entities = len(entity_ids)
     with_aliases = 0
     with_external_ids = 0
-    orphan_entities = []
+    assertion_summary = model.quality_assertion_summary()
+    linked_ids = assertion_summary["linked_entity_ids"]
+    isolated_entities = []
 
     for eid in entity_ids:
         rec = identity.store.get(eid)
@@ -220,13 +267,10 @@ def platform_quality() -> dict:
             with_aliases += 1
         if any(rec.external_ids.values()):
             with_external_ids += 1
-        loc = model.current_location(eid)
-        if not loc and not rec.aliases:
-            orphan_entities.append({"entity_id": eid, "entity_type": rec.entity_type})
+        if eid not in linked_ids:
+            isolated_entities.append({"entity_id": eid, "entity_type": rec.entity_type})
 
     total_assertions = max(int(stats.get("assertions", 0)), 0)
-    conflicts = [p for p in geo_page.items if p.get("location_conflict")]
-
     data_graph, shapes_graph, _data_files, _shapes_files = _validation_graphs()
     conforms, _report_graph, _report_text = shacl_validate(
         data_graph, shacl_graph=shapes_graph, inference="rdfs"
@@ -234,15 +278,20 @@ def platform_quality() -> dict:
     cq_results = run_competency_queries()
     cq_passed = sum(1 for r in cq_results if r.get("passed"))
 
-    _, review_events = log.recent_events(limit=200, event_types=("ResolutionReviewQueued",))
+    queued = set()
+    for event in log.iter_all():
+        if event.event_type == EVENT_TYPE_REVIEW_QUEUED:
+            queued.add(event.event_id)
+        elif event.event_type == EVENT_TYPE_REVIEW_RESOLVED:
+            queued.discard(event.payload.get("review_event_id"))
 
-    def _ratio(num: int, den: int) -> float:
-        return round(num / den, 4) if den > 0 else 1.0
+    def _ratio(num: int, den: int) -> float | None:
+        return round(num / den, 4) if den > 0 else None
 
     metrics = [
         {
             "key": "completeness",
-            "label": "Completeness",
+            "label": "Entity Name Coverage",
             "value": _ratio(with_aliases, total_entities),
             "numerator": with_aliases,
             "denominator": total_entities,
@@ -250,7 +299,7 @@ def platform_quality() -> dict:
         },
         {
             "key": "conformance",
-            "label": "SHACL Conformance",
+            "label": "Fixture SHACL Conformance",
             "value": 1.0 if conforms else 0.0,
             "numerator": 1 if conforms else 0,
             "denominator": 1,
@@ -259,10 +308,10 @@ def platform_quality() -> dict:
         {
             "key": "provenance",
             "label": "Provenance Coverage",
-            "value": _ratio(geo_page.total, max(geo_page.total, 1)),
-            "numerator": sum(1 for p in geo_page.items if p.get("source_ids")),
-            "denominator": len(geo_page.items),
-            "formula": "Located observations with source_ids / Located observations",
+            "value": _ratio(assertion_summary["with_sources"], assertion_summary["assertions"]),
+            "numerator": assertion_summary["with_sources"],
+            "denominator": assertion_summary["assertions"],
+            "formula": "Active assertions with source_ids / All active assertions",
         },
         {
             "key": "identity_resolution",
@@ -274,11 +323,11 @@ def platform_quality() -> dict:
         },
         {
             "key": "contradiction",
-            "label": "Contradiction Rate",
-            "value": _ratio(len(conflicts), len(geo_page.items)) if geo_page.items else 0.0,
-            "numerator": len(conflicts),
-            "denominator": len(geo_page.items),
-            "formula": "Conflicting locations / Evaluated observations",
+            "label": "Location Contradiction Rate",
+            "value": round(conflict_count / located_count, 4) if located_count else None,
+            "numerator": conflict_count,
+            "denominator": located_count,
+            "formula": "Conflicting locations / All located observations",
         },
         {
             "key": "cq_pass_rate",
@@ -290,18 +339,50 @@ def platform_quality() -> dict:
         },
     ]
 
+    projection_sequence = model.checkpoint_sequence
+    event_log_head = log.last_sequence
+    canonical = load_canonical_validation_status(
+        _admin_log_path(), data_root() / "quality" / "canonical-shacl.json"
+    )
+    production_status = (
+        "failed"
+        if canonical["status"] == "failed"
+        else "incomplete"
+        if canonical["status"] == "passed"
+        else "not_evaluated"
+    )
     return {
-        "overall_conforms": conforms,
+        "overall_conforms": False if production_status == "failed" else None,
+        "projection": {
+            "checkpoint_sequence": projection_sequence,
+            "event_log_head": event_log_head,
+            "status": (
+                "unknown"
+                if projection_sequence is None
+                else "current"
+                if projection_sequence == event_log_head
+                else "stale"
+                if projection_sequence < event_log_head
+                else "inconsistent"
+            ),
+        },
+        "validation": {
+            "schema": {"status": "not_evaluated"},
+            "fixtures": {"status": "passed" if conforms else "failed"},
+            "production": {"status": production_status, "canonical_event_log": canonical},
+        },
         "metrics": metrics,
         "issues": {
             "location_conflicts": conflicts[:50],
-            "orphan_entities": orphan_entities[:50],
-            "review_backlog": len(review_events),
+            "location_conflict_count": conflict_count,
+            "isolated_entities": isolated_entities[:50],
+            "isolated_entity_count": len(isolated_entities),
+            "review_backlog": len(queued),
         },
         "summary": {
             "total_entities": total_entities,
             "total_assertions": total_assertions,
-            "located_entities": geo_page.total,
+            "located_entities": located_count,
         },
     }
 
@@ -718,31 +799,40 @@ def platform_temporal_as_of(
 ) -> dict:
     """Feature 10: Temporal Knowledge Explorer (As-Of query & snapshot comparison)."""
     log = EventLog(_admin_log_path())
-    _, events = log.recent_events(limit=300)
+    snap_a: dict[str, dict] = {}
+    snap_b: dict[str, dict] | None = {} if compare_to else None
+    cutoffs = [(as_of, snap_a)]
+    if snap_b is not None:
+        cutoffs.append((compare_to, snap_b))
 
-    def _snapshot(cutoff: str) -> dict[str, dict]:
-        state: dict[str, dict] = {}
-        for ev in reversed(events):
-            if cutoff and ev.occurred_at > cutoff:
-                continue
-            eid = ev.payload.get("entity_id") or ev.payload.get("survivor_id")
-            if not eid:
-                continue
-            state[eid] = {
-                "entity_id": eid,
-                "event_type": ev.event_type,
-                "occurred_at": ev.occurred_at,
-                "name": ev.payload.get("name") or ev.payload.get("entity_name") or eid,
-                "entity_type": ev.payload.get("entity_type") or "Entity",
-            }
-        return state
+    for event in log.iter_all():
+        payload = event.payload
+        entity_id = (
+            payload.get("entity_id") or payload.get("survivor_id") or payload.get("subject_id")
+        )
+        if not isinstance(entity_id, str) or not entity_id:
+            continue
 
-    snap_a = _snapshot(as_of)
+        for cutoff, snapshot in cutoffs:
+            if cutoff and event.occurred_at > cutoff:
+                continue
+            record = snapshot.setdefault(
+                entity_id,
+                {"entity_id": entity_id, "name": entity_id, "entity_type": "Entity"},
+            )
+            name = payload.get("name") or payload.get("entity_name")
+            entity_type = payload.get("entity_type")
+            if isinstance(name, str) and name:
+                record["name"] = name
+            if isinstance(entity_type, str) and entity_type:
+                record["entity_type"] = entity_type
+            record["event_type"] = event.event_type
+            record["occurred_at"] = event.occurred_at
+
     items = list(snap_a.values())[:limit]
 
     diff = None
-    if compare_to:
-        snap_b = _snapshot(compare_to)
+    if snap_b is not None:
         added = [v for k, v in snap_b.items() if k not in snap_a]
         removed = [v for k, v in snap_a.items() if k not in snap_b]
         changed = [

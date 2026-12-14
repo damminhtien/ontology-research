@@ -1,0 +1,312 @@
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix loc: <https://damminhtien.github.io/ontology-research/ontology/middle/location#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+@prefix ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#> .
+@prefix tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#> .
+@prefix sc: <urn:case:scarborough:2024-02:> .
+
+# One source per public document or dataset. Several documents quote the
+# same speaker. Only the public reports and catalog fields are transcribed.
+
+sc:gazetteer a ms:ObservationSource ;
+    core:name "AMTI / CSIS" ; ms:sourceId "sc-202402-gazetteer" ;
+    ms:sourceUri "https://amti.csis.org/scarborough-shoal/"^^xsd:anyURI .
+
+sc:pia a ms:ObservationSource ;
+    core:name "Philippine Information Agency" ; ms:sourceId "sc-202402-pia" ;
+    dcterms:issued "2024-02-19"^^xsd:date ;
+    ms:sourceUri "https://pia.gov.ph/press-release/bfar-sends-assistance-to-filipino-fishermen-in-bajo-de-masinloc-despite-chinas-threat/"^^xsd:anyURI .
+
+sc:report a ms:ObservationSource ;
+    core:name "Báo cáo năm 2024 của PCG" ; ms:sourceId "sc-202402-report" ;
+    ms:sourceUri "https://wpstransparency.ph/wp-content/uploads/2025/07/2024-Annual-Report-1.pdf#page=41"^^xsd:anyURI .
+
+sc:scmp a ms:ObservationSource ;
+    core:name "South China Morning Post" ; ms:sourceId "sc-202402-scmp" ;
+    dcterms:issued "2024-02-22"^^xsd:date ;
+    ms:sourceUri "https://www.scmp.com/news/china/military/article/3252811/chinas-coastguard-claims-it-drove-philippine-ship-disputed-scarborough-shoal"^^xsd:anyURI .
+
+sc:ccg a ms:ObservationSource ;
+    core:name "Thông báo của Hải cảnh Trung Quốc" ; ms:sourceId "sc-202402-ccg" ;
+    dcterms:issued "2024-02-23"^^xsd:date ;
+    dcterms:hasFormat <https://cn.chinadiplomacy.org.cn/2024-02/23/content_117015788.shtml> ;
+    ms:sourceUri "https://www.ccg.gov.cn/wqzf/202405/t20240515_276.html"^^xsd:anyURI .
+
+sc:star a ms:ObservationSource ;
+    core:name "The Philippine Star" ; ms:sourceId "sc-202402-star" ;
+    dcterms:issued "2024-02-26"^^xsd:date ;
+    ms:sourceUri "https://www.philstar.com/headlines/2024/02/26/2336240/more-filipinos-now-fish-panatag-shoal-bfar"^^xsd:anyURI .
+
+sc:camera a ms:PublicCameraSource ;
+    core:name "Video của PCG qua NET25" ; ms:sourceId "sc-202402-camera" ;
+    dcterms:issued "2024-02-25"^^xsd:date ;
+    ms:sourceUri "https://net25.com/news/barko-ng-bfar-muling-tinangkang-harangin-ng-china"^^xsd:anyURI .
+
+sc:tribune a ms:ObservationSource ;
+    core:name "Daily Tribune" ; ms:sourceId "sc-202402-tribune" ;
+    dcterms:issued "2024-02-25"^^xsd:date ;
+    ms:sourceUri "https://tribune.net.ph/2024/02/25/bfar-filipino-fishers-increase-at-bajo-de-masinloc-despite-challenges"^^xsd:anyURI .
+
+sc:maxar a ms:SatelliteImagerySource ;
+    core:name "Ảnh Maxar qua Reuters" ; ms:sourceId "sc-202402-maxar" ;
+    dcterms:issued "2024-02-26"^^xsd:date ;
+    ms:sourceUri "https://interaksyon.philstar.com/politics-issues/2024/02/26/271034/satellite-images-floating-barrier-disputed-atoll-south-china-sea/"^^xsd:anyURI .
+
+sc:ministry a ms:ObservationSource ;
+    core:name "Bộ Ngoại giao Trung Quốc" ; ms:sourceId "sc-202402-ministry" ;
+    dcterms:issued "2024-02-26"^^xsd:date ;
+    ms:sourceUri "https://www.fmprc.gov.cn/nanhai/eng/fyrbt_1/202402/t20240226_11250075.htm"^^xsd:anyURI .
+
+sc:gps a ms:GnssInterferenceProxySource ;
+    core:name "GPSJam" ; ms:sourceId "sc-202402-gps" ;
+    ms:sourceUri "https://gpsjam.org/data/2024-02-22-h3_4.csv"^^xsd:anyURI .
+
+sc:gfz a ms:SpaceWeatherSource ;
+    core:name "GFZ Potsdam" ; ms:sourceId "sc-202402-gfz" ;
+    ms:sourceUri "https://kp.gfz.de/app/files/Kp_ap_Ap_SN_F107_since_1932.txt"^^xsd:anyURI .
+
+sc:gpm a ms:WeatherRadarSource ;
+    core:name "NASA CMR · GPM DPR" ; ms:sourceId "sc-202402-gpm" ;
+    ms:sourceUri "https://cmr.earthdata.nasa.gov/search/granules.json?short_name=GPM_2ADPR&version=07&point=117.763889,15.148611&temporal=2024-02-14T16:00:00Z,2024-02-26T15:59:59Z&page_size=20"^^xsd:anyURI .
+
+sc:stac a ms:RadarSource, ms:OrbitalDataSource ;
+    core:name "Earth Search · Sentinel-1A" ; ms:sourceId "sc-202402-stac" ;
+    ms:sourceUri "https://earth-search.aws.element84.com/v1/collections/sentinel-1-grd/items/S1A_IW_GRDH_1SDV_20240222T215530_20240222T215555_052677_065F99"^^xsd:anyURI .
+
+# The shoal is a shared reference, with no ownership relation.
+sc:shoal a core:Location ; core:name "Scarborough Shoal" ;
+    core:alias "Bajo de Masinloc", "Panatag Shoal", "Huangyan Dao" ;
+    core:hasSource sc:gazetteer .
+sc:ph a loc:Country ; core:name "Philippines" .
+sc:cn a loc:Country ; core:name "Trung Quốc" .
+sc:pcg a core:Organization ; core:name "Tuần duyên Philippines" ; core:partOf sc:ph .
+sc:bfar a core:Organization ; core:name "Cục Nghề cá và Nguồn lợi thủy sản Philippines" ;
+    core:partOf sc:ph ; core:operates sc:sanday .
+sc:coastGuard a core:Organization ; core:name "Hải cảnh Trung Quốc" ; core:partOf sc:cn .
+sc:mfa a core:Organization ; core:name "Bộ Ngoại giao Trung Quốc" ; core:partOf sc:cn .
+
+sc:sanday a maritime:Vessel ; core:name "BRP Datu Sanday" ;
+    core:externalId "MMOV 3002" ; core:hasSource sc:report, sc:scmp .
+sc:incident a core:Event ; core:name "Vụ việc tại Scarborough tháng 2/2024" ;
+    core:locatedAt sc:shoal ; core:hasParticipant sc:coastGuard, sc:bfar, sc:sanday ;
+    core:hasSource sc:scmp, sc:report, sc:ccg .
+sc:previous a core:Activity ; core:name "Chuyến trước" ;
+    core:locatedAt sc:shoal ; core:hasParticipant sc:bfar ; core:hasSource sc:pia .
+sc:mission a core:Activity ; core:name "Chuyến của BRP Datu Sanday" ;
+    core:partOf sc:incident ; core:hasParticipant sc:sanday, sc:bfar ;
+    core:hasSource sc:tribune, sc:star .
+sc:barrier a core:PhysicalObject ; core:name "Hàng rào nổi ngày 22/02" ;
+    core:locatedAt sc:shoal ; core:hasSource sc:maxar, sc:star .
+
+# Reference material without a precise observation time. Keep day-only
+# statements separate from timed observations and link them from the reviews.
+sc:place a core:InformationObject ; core:describes sc:shoal ; core:hasSource sc:gazetteer ;
+    dcterms:description "Ba tên địa phương cùng chỉ Scarborough Shoal. Dùng điểm AMTI để kiểm tra độ phủ." .
+sc:priorDelivery a core:InformationObject ; core:describes sc:previous ; core:hasSource sc:pia ;
+    prov:wasAttributedTo sc:bfar ; dcterms:description "Bản tin ngày 19/02 dẫn số liệu của BFAR về chuyến trước." ;
+    dcterms:hasPart [ a tr:Measurement ; tr:measurementName "boats" ; tr:measurementValue 21 ],
+        [ a tr:Measurement ; tr:measurementName "dieselLitres" ; tr:measurementValue 14000 ] .
+sc:repeatDelivery a core:InformationObject ; core:describes sc:mission ; core:hasSource sc:star ;
+    prov:wasAttributedTo sc:bfar ;
+    dcterms:description "Bài ngày 26/02 dẫn lại lời BFAR về 44 tàu và 44.900 lít dầu." ;
+    dcterms:hasPart [ a tr:Measurement ; tr:measurementName "boats" ; tr:measurementValue 44 ],
+        [ a tr:Measurement ; tr:measurementName "dieselLitres" ; tr:measurementValue 44900 ] .
+sc:log a core:InformationObject ; core:describes sc:mission ; core:hasSource sc:report ;
+    prov:wasAttributedTo sc:pcg ; dcterms:temporal "2024-02-21/2024-02-24" ;
+    dcterms:description "Mục Bajo de Masinloc ghép tên BRP Datu Sanday với MMOV 3002 và ghi 28 lượt trao đổi vô tuyến." ;
+    dcterms:hasPart [ a tr:Measurement ; tr:measurementName "radioExchanges" ; tr:measurementValue 28 ] .
+sc:reply a core:InformationObject ; core:describes sc:incident ; core:hasSource sc:ministry ;
+    prov:wasAttributedTo sc:mfa ;
+    dcterms:description "Trả lời Reuters, Bộ Ngoại giao Trung Quốc viện dẫn chủ quyền và các biện pháp cần thiết. Câu trả lời không nêu thời hạn đặt hàng rào." .
+
+# Footprints for contextual data are distinct from the location of the event.
+sc:cell a core:Location ; core:name "GPSJam · H3 8469715ffffffff" .
+sc:global a core:Location ; core:name "Toàn cầu" .
+sc:swath a core:Location ; core:name "Vệt GPM DPR 056660" .
+sc:scene a core:Location ; core:name "Cảnh Sentinel-1A ngày 22/02 UTC" .
+
+# dcterms:type gives the role of core:atTime. Publication timestamps refer
+# to reports, never inferred capture times. Keys are local to this case.
+
+sc:buoys a ms:MultisensorObservation ;
+    core:observes sc:barrier ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-22T06:51:00+08:00"^^xsd:dateTime ; dcterms:type "reported_time" ;
+    core:hasSource sc:star ; ms:reportedBy sc:star ; ms:sourceRecordKey "star/buoys" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:buoysResult a tr:ObservationResult ; tr:resultOf sc:buoys ;
+    prov:wasAttributedTo sc:pcg ;
+    dcterms:description "PCG ghi nhận việc đặt hàng rào phao tại bãi." ;
+    tr:measurement [ tr:measurementName "barrierReported" ; tr:measurementValue true ] .
+
+sc:ais a ms:TelemetryObservation ;
+    core:observes sc:sanday ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-22T08:05:00+08:00"^^xsd:dateTime ; dcterms:type "reported_time" ;
+    core:hasSource sc:star ; ms:reportedBy sc:star ; ms:sourceRecordKey "star/ais" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:aisResult a tr:ObservationResult ; tr:resultOf sc:ais ;
+    prov:wasAttributedTo sc:pcg ;
+    dcterms:description "PCG báo AIS của tàu bị gián đoạn. Hồ sơ không có dữ liệu AIS gốc." ;
+    tr:measurement [ tr:measurementName "aisDisruptionReported" ; tr:measurementValue true ] .
+
+sc:initial a ms:MultisensorObservation ;
+    core:observes sc:mission ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-22T14:18:00+08:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource sc:scmp ; ms:reportedBy sc:scmp ; ms:sourceRecordKey "scmp/initial" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:initialResult a tr:ObservationResult ; tr:resultOf sc:initial ;
+    prov:wasAttributedTo sc:coastGuard ;
+    dcterms:description "SCMP dẫn tuyên bố của Hải cảnh Trung Quốc rằng họ đã đẩy tàu 3002 ra khỏi khu vực." ;
+    tr:measurement [ tr:measurementName "expulsionClaim" ; tr:measurementValue true ] .
+
+sc:denial a ms:MultisensorObservation ;
+    core:observes sc:mission ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-22T14:18:00+08:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource sc:scmp ; ms:reportedBy sc:scmp ; ms:sourceRecordKey "scmp/denial" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:denialResult a tr:ObservationResult ; tr:resultOf sc:denial ;
+    prov:wasAttributedTo sc:pcg ;
+    dcterms:description "PCG bác thông tin tàu đã bị đẩy đi và cho biết tàu vẫn hoạt động trong vùng." ;
+    tr:measurement [ tr:measurementName "expulsionClaim" ; tr:measurementValue false ] .
+
+sc:expulsion a ms:MultisensorObservation ;
+    core:observes sc:mission ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-23T13:31:00+08:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource sc:ccg ; ms:reportedBy sc:ccg ; ms:sourceRecordKey "ccg/expulsion" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:expulsionResult a tr:ObservationResult ; tr:resultOf sc:expulsion ;
+    prov:wasAttributedTo sc:coastGuard ;
+    dcterms:description "Hải cảnh Trung Quốc tuyên bố đã áp dụng biện pháp xua tàu 3002 khỏi vùng biển quanh bãi trong ngày 22–23/02." ;
+    tr:measurement [ tr:measurementName "expulsionClaim" ; tr:measurementValue true ] .
+
+sc:delivery a ms:MultisensorObservation ;
+    core:observes sc:mission ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-25T16:53:00+08:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource sc:tribune ; ms:reportedBy sc:tribune ; ms:sourceRecordKey "tribune/delivery" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:deliveryResult a tr:ObservationResult ; tr:resultOf sc:delivery ;
+    prov:wasAttributedTo sc:bfar ;
+    dcterms:description "BFAR cho biết tàu đã trở về sau khi tiếp tế cho các tàu cá." ;
+    tr:measurement [ tr:measurementName "boats" ; tr:measurementValue 44 ],
+        [ tr:measurementName "dieselLitres" ; tr:measurementValue 44900 ] .
+
+sc:footage a ms:PublicCameraObservation ;
+    core:observes sc:mission ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-25T18:00:00+08:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource sc:camera ; ms:reportedBy sc:camera ; ms:sourceRecordKey "camera/footage" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:footageResult a tr:ObservationResult ; tr:resultOf sc:footage ;
+    prov:wasAttributedTo sc:pcg ;
+    dcterms:description "NET25 dẫn video từ trên không của PCG về việc BRP Datu Sanday gặp cản trở." ;
+    tr:measurement [ tr:measurementName "obstructionReported" ; tr:measurementValue true ] .
+
+sc:image a ms:SatelliteImageryObservation ;
+    core:observes sc:barrier ; ms:hasFootprint sc:shoal ;
+    core:atTime "2024-02-26T18:12:00+08:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    dcterms:date "2024-02-22"^^xsd:date ;
+    core:hasSource sc:maxar ; ms:reportedBy sc:maxar ; ms:sourceRecordKey "maxar/image" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+sc:imageResult a tr:ObservationResult ; tr:resultOf sc:image ;
+    dcterms:description "Reuters mô tả hàng rào ngang lối vào bãi trên ảnh Maxar chụp ngày 22/02." ;
+    tr:measurement [ tr:measurementName "barrierReported" ; tr:measurementValue true ] .
+
+sc:gnss a ms:GnssInterferenceObservation ;
+    core:observes sc:cell ; ms:hasFootprint sc:cell ;
+    core:atTime "2024-02-22T00:00:00Z"^^xsd:dateTime ; dcterms:type "window_start" ;
+    core:endTime "2024-02-23T00:00:00Z"^^xsd:dateTime ;
+    core:hasSource sc:gps ; ms:reportedBy sc:gps ; ms:sourceRecordKey "gps/gnss" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+sc:gnssResult a tr:ObservationResult ; tr:resultOf sc:gnss ;
+    dcterms:description "Ngày 22/02 UTC, ô GPSJam có hai máy bay thuộc nhóm tốt và không có máy bay thuộc nhóm kém." ;
+    tr:measurement [ tr:measurementName "count_good_aircraft" ; tr:measurementValue 2 ],
+        [ tr:measurementName "count_bad_aircraft" ; tr:measurementValue 0 ] .
+
+sc:weather a ms:SpaceWeatherObservation ;
+    core:observes sc:global ; ms:hasFootprint sc:global ;
+    core:atTime "2024-02-22T00:00:00Z"^^xsd:dateTime ; dcterms:type "window_start" ;
+    core:endTime "2024-02-22T03:00:00Z"^^xsd:dateTime ;
+    core:hasSource sc:gfz ; ms:reportedBy sc:gfz ; ms:sourceRecordKey "gfz/weather" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+sc:weatherResult a tr:ObservationResult ; tr:resultOf sc:weather ;
+    dcterms:description "Kp toàn cầu bằng 1,667 trong ba giờ đầu ngày 22/02 UTC." ;
+    tr:measurement [ tr:measurementName "Kp" ; tr:measurementValue 1.667 ] .
+
+sc:rain a ms:WeatherRadarObservation ;
+    core:observes sc:swath ; ms:hasFootprint sc:swath ;
+    core:atTime "2024-02-18T10:55:58.525Z"^^xsd:dateTime ; dcterms:type "granule_start" ;
+    core:endTime "2024-02-18T12:29:13.285Z"^^xsd:dateTime ;
+    core:hasSource sc:gpm ; ms:reportedBy sc:gpm ; ms:sourceRecordKey "gpm/rain" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+sc:rainResult a tr:ObservationResult ; tr:resultOf sc:rain ;
+    dcterms:description "GPM_2ADPR V07 có một sản phẩm trong khoảng 15–26/02 giờ Philippines tại điểm AMTI. Sản phẩm này nằm ngoài ngày 22–23/02." ;
+    tr:measurement [ tr:measurementName "granule" ; tr:measurementValue "G2891808106-GES_DISC" ] .
+
+sc:radar a ms:RadarObservation ;
+    core:observes sc:scene ; ms:hasFootprint sc:scene ;
+    core:atTime "2024-02-22T21:55:30.328613Z"^^xsd:dateTime ; dcterms:type "scene_start" ;
+    core:endTime "2024-02-22T21:55:55.327678Z"^^xsd:dateTime ;
+    core:hasSource sc:stac ; ms:reportedBy sc:stac ; ms:sourceRecordKey "stac/radar" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+sc:radarResult a tr:ObservationResult ; tr:resultOf sc:radar ;
+    dcterms:description "Đa giác của cảnh Sentinel-1A được kiểm tra không chứa điểm AMTI." ;
+    tr:measurement [ tr:measurementName "absoluteOrbit" ; tr:measurementValue 52677 ],
+        [ tr:measurementName "coversReferencePoint" ; tr:measurementValue false ] .
+
+# Each assessment covers one question. A negative coverage check says
+# nothing about whether the incident itself occurred.
+
+sc:presence a ms:FusionAssessment ;
+    core:name "Có hàng rào tại lối vào bãi ngày 22/02 không?" ;
+    ms:aboutEntity sc:barrier ;
+    ms:usesObservation sc:buoys, sc:image ;
+    ms:usesSource sc:star, sc:maxar ;
+    core:hasSource sc:star, sc:maxar ;
+    ms:fusionMethod "Đối chiếu mô tả trong tóm tắt của PCG với chú thích ảnh Maxar theo ngày và địa danh." ;
+    dcterms:description "Hai nguồn cùng ghi nhận hàng rào. Ảnh không cho biết mục đích hay thời gian tồn tại." ;
+    ms:assessmentStatus "corroborated"^^xsd:string .
+
+sc:outcome a ms:FusionAssessment ;
+    core:name "Tàu 3002 có bị đẩy khỏi khu vực không?" ;
+    ms:aboutEntity sc:incident, sc:sanday, sc:mission ;
+    ms:usesObservation sc:initial, sc:denial, sc:expulsion, sc:footage, sc:delivery ;
+    dcterms:references sc:log, sc:reply ;
+    ms:usesSource sc:scmp, sc:ccg, sc:camera, sc:tribune, sc:report, sc:ministry ;
+    core:hasSource sc:scmp, sc:ccg, sc:camera, sc:tribune, sc:report, sc:ministry ;
+    ms:fusionMethod "Đối chiếu số hiệu, tên tàu và khoảng thời gian. Tách việc gặp cản trở, rời khu vực và hoàn thành tiếp tế." ;
+    dcterms:description "Hải cảnh Trung Quốc nói đã đẩy tàu đi. Tuần duyên Philippines nói tàu vẫn hoạt động tại khu vực. Việc giao dầu không xác định thời điểm tàu rời bãi." ;
+    ms:assessmentStatus "review_required"^^xsd:string .
+
+sc:supplies a ms:FusionAssessment ;
+    core:name "Bao nhiêu tàu nhận tiếp tế trong chuyến của Datu Sanday?" ;
+    ms:aboutEntity sc:previous, sc:mission ;
+    ms:usesObservation sc:delivery, sc:footage ;
+    dcterms:references sc:priorDelivery, sc:repeatDelivery, sc:log ;
+    ms:usesSource sc:tribune, sc:camera, sc:pia, sc:star, sc:report ;
+    core:hasSource sc:tribune, sc:camera, sc:pia, sc:star, sc:report ;
+    ms:fusionMethod "Gắn báo cáo của BFAR với từng chuyến. Dùng video để kiểm tra tên tàu và bối cảnh, không dùng để đếm tàu nhận dầu." ;
+    dcterms:description "Theo BFAR, 44 tàu nhận hỗ trợ trong chuyến này. 21 tàu thuộc báo cáo chuyến trước." ;
+    ms:assessmentStatus "review_required"^^xsd:string .
+
+sc:signal a ms:FusionAssessment ;
+    core:name "Có thể xác định nguyên nhân gián đoạn AIS không?" ;
+    ms:aboutEntity sc:sanday, sc:incident ;
+    ms:usesObservation sc:ais, sc:gnss, sc:weather ;
+    dcterms:references sc:place ;
+    ms:usesSource sc:star, sc:gps, sc:gfz, sc:gazetteer ;
+    core:hasSource sc:star, sc:gps, sc:gfz, sc:gazetteer ;
+    ms:fusionMethod "So sánh đại lượng, khung giờ và phạm vi của báo cáo từ tàu, thống kê hàng không và chỉ số địa từ." ;
+    dcterms:description "Chưa đủ dữ liệu để xác nhận gây nhiễu hay quy trách nhiệm." ;
+    ms:assessmentStatus "review_required"^^xsd:string .
+
+sc:coverage a ms:FusionAssessment ;
+    core:name "Hai bản ghi radar có xác nhận hàng rào không?" ;
+    ms:aboutEntity sc:shoal, sc:barrier ;
+    ms:usesObservation sc:rain, sc:radar ;
+    dcterms:references sc:place ;
+    ms:usesSource sc:gpm, sc:stac, sc:gazetteer ;
+    core:hasSource sc:gpm, sc:stac, sc:gazetteer ;
+    ms:fusionMethod "Kiểm tra thời gian sản phẩm GPM và đa giác của cảnh Sentinel-1A theo điểm tham chiếu AMTI." ;
+    dcterms:description "Loại cả hai bản ghi khỏi bằng chứng về hàng rào. Kết quả này chỉ áp dụng cho những bản ghi đã kiểm tra." ;
+    ms:assessmentStatus "rejected"^^xsd:string .

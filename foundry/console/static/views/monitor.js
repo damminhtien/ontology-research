@@ -34,9 +34,25 @@ export async function renderMonitor(view) {
         : `<span class="empty">${esc(stats.message ?? "No configured event log found.")}</span>`}
     </section>
 
-    <section><h3 class="section-title">SHACL validation gate (ontology and validation fixtures)</h3>
+    <section><h3 class="section-title">SHACL validation gate</h3>
       <div class="panel">
         ${validation.conforms ? badge("ok", `CONFORMS · 0 violations`) : badge("error", `${validation.violation_count} VIOLATIONS`)}
+        <div class="sub" style="margin-top:8px;">
+          Canonical event-log projection:
+          ${badge(
+            validation.canonical_projection_conformance?.status === "failed"
+              ? "error"
+              : validation.canonical_projection_conformance?.status === "passed"
+                ? "ok"
+                : "info",
+            (validation.canonical_projection_conformance?.status || "not_evaluated").toUpperCase()
+          )}
+          &nbsp; Full production estate:
+          ${badge(
+            validation.production_conformance?.status === "failed" ? "error" : "info",
+            (validation.production_conformance?.status || "not_evaluated").toUpperCase()
+          )}
+        </div>
         ${validation.violations
           .map(
             (v) =>

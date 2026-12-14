@@ -149,6 +149,7 @@ class ProjectionContextIndex:
 _PROJECTED_EVENT_TYPES = frozenset(
     {
         "EntityCreated",
+        "SourceRecordMatched",
         "ExternalIdBound",
         "DocumentRegistered",
         "AssertionMade",
@@ -159,7 +160,7 @@ _PROJECTED_EVENT_TYPES = frozenset(
     }
 )
 
-_CONTEXT_INDEX_SCHEMA_VERSION = "1"
+_CONTEXT_INDEX_SCHEMA_VERSION = "2"
 _SQLITE_CACHE_KIB = 8192
 
 

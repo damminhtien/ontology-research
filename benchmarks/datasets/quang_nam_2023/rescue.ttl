@@ -1,0 +1,411 @@
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+@prefix ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#> .
+@prefix tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#> .
+@prefix qn: <urn:case:quang-nam:2023-10:> .
+
+# Historical public reports, manually transcribed. The URNs are local to this
+# case. Ten sources publish eleven reports. Two VGP articles have their own
+# dcterms:source URLs on the observations to keep the editions separate.
+# Only use dcterms:issued when a publication timestamp is available.
+
+qn:weather a ms:ObservationSource ;
+    core:name "Cảnh báo thời tiết biển" ; ms:sourceId "qn-202310-weather" ;
+    ms:sourceUri "https://pcttgialai.gov.vn/du-bao-canh-bao/tin-canh-bao-vung-ap-thap-va-mua-dong-loc-xoay-gio-manh-tren-bien-10h00-ngay-16-10-10067.html"^^xsd:anyURI ;
+    dcterms:issued "2023-10-16T12:14:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Bản tin phát lúc 10 giờ, mục dự báo ngày và đêm 16/10." .
+
+qn:mrcc a ms:ObservationSource ;
+    core:name "Trung tâm Phối hợp tìm kiếm, cứu nạn hàng hải Việt Nam" ; ms:sourceId "qn-202310-mrcc" ;
+    ms:sourceUri "https://www.vmrcc.gov.vn/tin-tuc/02-tau-ca-bi-chim-huy-dong-toi-da-luc-luong-tim-kiem-13-ngu-dan-con-mat-tich-1400.html"^^xsd:anyURI ;
+    dcterms:description "Đoạn về QNa 90927 TS và số liệu chốt lúc 15 giờ ngày 17/10." .
+
+qn:pctt a ms:ObservationSource ;
+    core:name "Báo cáo trực ban phòng chống thiên tai ngày 17/10" ; ms:sourceId "qn-202310-pctt" ;
+    ms:sourceUri "https://phongchongthientai.mard.gov.vn/Pages/bao-cao-nhanh-cong-tac-truc-ban-pctt-ngay-17-10-2023.aspx"^^xsd:anyURI ;
+    dcterms:description "Thiệt hại về tàu thuyền trên biển, mục a, tỉnh Quảng Nam." .
+
+qn:qno a ms:ObservationSource ;
+    core:name "Quảng Nam Online" ; ms:sourceId "qn-202310-qno" ;
+    ms:sourceUri "https://baodanang.vn/tau-canh-sat-bien-8002-se-dua-ngu-78-ngu-dan-tro-ve-bo-3048723.html"^^xsd:anyURI ;
+    dcterms:issued "2023-10-18T19:12:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Thông báo ngày 18/10, đoạn liệt kê số người đang ở trên bảy tàu." .
+
+qn:vov a ms:ObservationSource ;
+    core:name "VOV" ; ms:sourceId "qn-202310-vov" ;
+    ms:sourceUri "https://vov.vn/xa-hoi/khoanh-khac-tau-467-don-81-ngu-dan-bi-chim-tau-ve-dat-lien-post1053620.vov"^^xsd:anyURI ;
+    dcterms:issued "2023-10-19T15:42:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Bản tin ảnh về số người tàu 467 đã đón tính đến 10 giờ ngày 19/10." .
+
+qn:sggp a ms:ObservationSource ;
+    core:name "Sài Gòn Giải Phóng" ; ms:sourceId "qn-202310-sggp" ;
+    ms:sourceUri "https://www.sggp.org.vn/78-ngu-dan-cung-2-thi-the-da-ve-den-dat-lien-post710611.html"^^xsd:anyURI ;
+    dcterms:issued "2023-10-20T15:01:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Bài về buổi bàn giao, đoạn phân biệt ngư dân hai tàu và người đi cùng." .
+
+qn:vgp a ms:ObservationSource ;
+    core:name "Báo Điện tử Chính phủ" ; ms:sourceId "qn-202310-vgp" ;
+    ms:sourceUri "https://baochinhphu.vn/"^^xsd:anyURI .
+
+qn:tt a ms:ObservationSource ;
+    core:name "Tuổi Trẻ" ; ms:sourceId "qn-202310-tt" ;
+    ms:sourceUri "https://tuoitre.vn/ket-thuc-tim-kiem-13-ngu-dan-mat-tich-tren-hai-tau-cau-muc-bi-chim-20231022212912983.htm"^^xsd:anyURI ;
+    dcterms:issued "2023-10-22T21:40:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Đoạn về kết thúc đợt tìm kiếm lúc 18 giờ, theo báo cáo của biên phòng tỉnh." .
+
+qn:vtv a ms:ObservationSource ;
+    core:name "VTV" ; ms:sourceId "qn-202310-vtv" ;
+    ms:sourceUri "https://vtv.vn/xa-hoi/vu-chim-tau-ca-quang-nam-ket-thuc-tim-kiem-13-ngu-dan-mat-tich-tren-bien-20231022225533134.htm"^^xsd:anyURI ;
+    dcterms:issued "2023-10-22T22:59:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Các đoạn xác định hai cặp tàu và mốc kết thúc tìm kiếm." .
+
+qn:nd a ms:ObservationSource ;
+    core:name "Nhân Dân" ; ms:sourceId "qn-202310-nd" ;
+    ms:sourceUri "https://nhandan.vn/se-chia-noi-dau-post779022.html"^^xsd:anyURI ;
+    dcterms:issued "2023-10-24T12:02:00+07:00"^^xsd:dateTime ;
+    dcterms:description "Lời kể của thuyền trưởng, số người mất tích theo từng tàu và kết quả đưa về bờ." .
+
+#################################################################
+# Only link boats through the documented activities. No fleet ownership.
+#################################################################
+
+qn:sea a core:Location ; core:name "Phía bắc quần đảo Trường Sa" .
+qn:region a core:Location ; core:name "Vùng dự báo giữa và nam Biển Đông" .
+qn:port a core:Location ; core:name "Cảng Chi đội Kiểm ngư số 3, Núi Thành, Quảng Nam" .
+
+qn:v90129 a maritime:Vessel ;
+    core:name "QNa 90129 TS" ; core:hasSource qn:pctt, qn:vtv .
+
+qn:v90927 a maritime:Vessel ;
+    core:name "QNa 90927 TS" ; core:hasSource qn:pctt, qn:vtv .
+
+qn:v90039 a maritime:Vessel ;
+    core:name "QNa 90039 TS" ; core:hasSource qn:vtv, qn:qno .
+
+qn:v91782 a maritime:Vessel ;
+    core:name "QNa 91782 TS" ; core:hasSource qn:vtv, qn:qno .
+
+qn:v90269 a maritime:Vessel ;
+    core:name "QNa 90269" ; core:hasSource qn:qno .
+
+qn:v90662 a maritime:Vessel ;
+    core:name "QNa 90662" ; core:hasSource qn:qno .
+
+qn:v90439 a maritime:Vessel ;
+    core:name "QNa 90439" ; core:hasSource qn:qno .
+
+qn:v91609 a maritime:Vessel ;
+    core:name "QNa 91609" ; core:hasSource qn:qno .
+
+qn:v91892 a maritime:Vessel ;
+    core:name "QNa 91892" ; core:hasSource qn:qno .
+
+qn:csb8002 a maritime:Vessel ; core:name "CSB 8002" ; core:hasSource qn:qno .
+qn:v467 a maritime:Vessel ; core:name "Tàu 467" ; core:hasSource qn:sggp, qn:vgp .
+
+qn:incident a core:Event ;
+    core:name "Hai tàu câu mực Quảng Nam gặp nạn tháng 10/2023" ;
+    core:locatedAt qn:sea ; core:hasSource qn:pctt, qn:mrcc .
+
+qn:wreck1 a core:Event ;
+    core:partOf qn:incident ; core:hasParticipant qn:v90129 ;
+    core:atTime "2023-10-16T19:30:00+07:00"^^xsd:dateTime ; core:hasSource qn:pctt .
+qn:wreck2 a core:Event ;
+    core:partOf qn:incident ; core:hasParticipant qn:v90927 ;
+    core:atTime "2023-10-17T01:00:00+07:00"^^xsd:dateTime ; core:hasSource qn:pctt .
+
+qn:rescue1 a core:Activity ;
+    core:name "Cứu người từ QNa 90129 TS" ; core:partOf qn:wreck1 ;
+    core:hasParticipant qn:v90039 ; core:hasSource qn:vtv, qn:sggp .
+qn:rescue2 a core:Activity ;
+    core:name "Cứu người từ QNa 90927 TS" ; core:partOf qn:wreck2 ;
+    core:hasParticipant qn:v91782 ; core:hasSource qn:vtv, qn:pctt .
+
+qn:plan a core:InformationObject ;
+    core:name "Phương án tiếp nhận ngày 18/10" ;
+    core:describes qn:incident, qn:csb8002 ; core:hasSource qn:qno .
+qn:embarkation a core:Activity ;
+    core:name "Tiếp nhận ngư dân trước khi về bờ" ;
+    core:partOf qn:incident ; core:hasParticipant qn:v467 ; core:hasSource qn:vov, qn:sggp .
+qn:landing a core:Activity ;
+    core:name "Bàn giao tại cảng" ; core:partOf qn:incident ;
+    core:atTime "2023-10-20T14:00:00+07:00"^^xsd:dateTime ;
+    core:locatedAt qn:port ; core:hasParticipant qn:v467 ; core:hasSource qn:sggp, qn:vgp .
+qn:search a core:Activity ;
+    core:name "Đợt tìm kiếm kết thúc ngày 22/10" ; core:partOf qn:incident ;
+    core:endTime "2023-10-22T18:00:00+07:00"^^xsd:dateTime ; core:hasSource qn:tt, qn:vtv .
+
+#################################################################
+# Source-local keys are locators assigned here. dcterms:type qualifies
+# core:atTime (reference instant, never an inferred ingestion time).
+# Incident times anchor reports about the crews, not when outcomes were known.
+#################################################################
+
+qn:forecast a ms:MultisensorObservation ;
+    core:observes qn:region ; ms:hasFootprint qn:region ;
+    core:atTime "2023-10-16T10:00:00+07:00"^^xsd:dateTime ; dcterms:type "issue" ;
+    core:hasSource qn:weather ; ms:reportedBy qn:weather ; ms:sourceRecordKey "weather/forecast" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+qn:forecastResult a tr:ObservationResult ;
+    tr:resultOf qn:forecast ;
+    tr:measurement [ tr:measurementName "forecast" ; tr:measurementValue "Cảnh báo dông, khả năng có lốc và gió giật mạnh." ] .
+
+qn:early a ms:MultisensorObservation ;
+    core:observes qn:incident ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-17T15:00:00+07:00"^^xsd:dateTime ; dcterms:type "cutoff" ;
+    core:hasSource qn:mrcc ; ms:reportedBy qn:mrcc ; ms:sourceRecordKey "mrcc/early" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+qn:earlyResult a tr:ObservationResult ;
+    tr:resultOf qn:early ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 77 ] ;
+    tr:measurement [ tr:measurementName "deceased" ; tr:measurementValue 2 ] ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 13 ] .
+
+qn:early2 a ms:MultisensorObservation ;
+    core:observes qn:wreck2 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-17T15:00:00+07:00"^^xsd:dateTime ; dcterms:type "cutoff" ;
+    core:hasSource qn:mrcc ; ms:reportedBy qn:mrcc ; ms:sourceRecordKey "mrcc/early2" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+qn:early2Result a tr:ObservationResult ;
+    tr:resultOf qn:early2 ;
+    tr:measurement [ tr:measurementName "aboard" ; tr:measurementValue 38 ] ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 37 ] ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 1 ] .
+
+qn:crew1 a ms:MultisensorObservation ;
+    core:observes qn:wreck1 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-16T19:30:00+07:00"^^xsd:dateTime ; dcterms:type "incident" ;
+    core:hasSource qn:pctt ; ms:reportedBy qn:pctt ; ms:sourceRecordKey "pctt/crew1" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:crew1Result a tr:ObservationResult ;
+    tr:resultOf qn:crew1 ;
+    tr:measurement [ tr:measurementName "aboard" ; tr:measurementValue 54 ] ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 40 ] ;
+    tr:measurement [ tr:measurementName "deceased" ; tr:measurementValue 2 ] ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 12 ] .
+
+qn:crew2 a ms:MultisensorObservation ;
+    core:observes qn:wreck2 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-17T01:00:00+07:00"^^xsd:dateTime ; dcterms:type "incident" ;
+    core:hasSource qn:pctt ; ms:reportedBy qn:pctt ; ms:sourceRecordKey "pctt/crew2" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:crew2Result a tr:ObservationResult ;
+    tr:resultOf qn:crew2 ;
+    tr:measurement [ tr:measurementName "aboard" ; tr:measurementValue 39 ] ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 38 ] ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 1 ] .
+
+qn:proposal a ms:MultisensorObservation ;
+    core:observes qn:plan ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/proposal" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+qn:proposalResult a tr:ObservationResult ;
+    tr:resultOf qn:proposal ;
+    tr:measurement [ tr:measurementName "plannedSurvivors" ; tr:measurementValue 78 ] .
+
+qn:host90039 a ms:MultisensorObservation ;
+    core:observes qn:v90039 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host90039" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host90039Result a tr:ObservationResult ;
+    tr:resultOf qn:host90039 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 20 ] .
+
+qn:host90269 a ms:MultisensorObservation ;
+    core:observes qn:v90269 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host90269" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host90269Result a tr:ObservationResult ;
+    tr:resultOf qn:host90269 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 10 ] .
+
+qn:host90662 a ms:MultisensorObservation ;
+    core:observes qn:v90662 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host90662" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host90662Result a tr:ObservationResult ;
+    tr:resultOf qn:host90662 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 10 ] .
+
+qn:host91782 a ms:MultisensorObservation ;
+    core:observes qn:v91782 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host91782" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host91782Result a tr:ObservationResult ;
+    tr:resultOf qn:host91782 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 11 ] .
+
+qn:host90439 a ms:MultisensorObservation ;
+    core:observes qn:v90439 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host90439" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host90439Result a tr:ObservationResult ;
+    tr:resultOf qn:host90439 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 8 ] .
+
+qn:host91609 a ms:MultisensorObservation ;
+    core:observes qn:v91609 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host91609" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host91609Result a tr:ObservationResult ;
+    tr:resultOf qn:host91609 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 8 ] .
+
+qn:host91892 a ms:MultisensorObservation ;
+    core:observes qn:v91892 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-18T19:12:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:qno ; ms:reportedBy qn:qno ; ms:sourceRecordKey "qno/host91892" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:host91892Result a tr:ObservationResult ;
+    tr:resultOf qn:host91892 ;
+    tr:measurement [ tr:measurementName "hostedSurvivors" ; tr:measurementValue 11 ] .
+
+qn:firstPickup a ms:MultisensorObservation ;
+    core:observes qn:embarkation ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-19T00:45:00+07:00"^^xsd:dateTime ; dcterms:type "cutoff" ;
+    dcterms:source "https://baochinhphu.vn/tau-kiem-ngu-tiep-nhan-dua-81-ngu-dan-va-2-thi-the-vao-bo-102231019092024943.htm"^^xsd:anyURI ;
+    dcterms:issued "2023-10-19T09:46:00+07:00"^^xsd:dateTime ;
+    core:hasSource qn:vgp ; ms:reportedBy qn:vgp ; ms:sourceRecordKey "vgp/firstPickup" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+qn:firstPickupResult a tr:ObservationResult ;
+    tr:resultOf qn:firstPickup ;
+    tr:measurement [ tr:measurementName "firstGroup" ; tr:measurementValue 43 ] ;
+    tr:measurement [ tr:measurementName "otherPassengers" ; tr:measurementValue 3 ] .
+
+qn:interim a ms:MultisensorObservation ;
+    core:observes qn:embarkation ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-19T10:00:00+07:00"^^xsd:dateTime ; dcterms:type "cutoff" ;
+    core:hasSource qn:vov ; ms:reportedBy qn:vov ; ms:sourceRecordKey "vov/interim" ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+qn:interimResult a tr:ObservationResult ;
+    tr:resultOf qn:interim ;
+    tr:measurement [ tr:measurementName "firstGroup" ; tr:measurementValue 43 ] ;
+    tr:measurement [ tr:measurementName "secondGroup" ; tr:measurementValue 38 ] ;
+    tr:measurement [ tr:measurementName "reportedPassengers" ; tr:measurementValue 81 ] ;
+    tr:measurement [ tr:measurementName "deceased" ; tr:measurementValue 2 ] .
+
+qn:portReport a ms:MultisensorObservation ;
+    core:observes qn:landing ; ms:hasFootprint qn:port ;
+    core:atTime "2023-10-20T14:00:00+07:00"^^xsd:dateTime ; dcterms:type "event" ;
+    core:hasSource qn:sggp ; ms:reportedBy qn:sggp ; ms:sourceRecordKey "sggp/portReport" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:portReportResult a tr:ObservationResult ;
+    tr:resultOf qn:portReport ;
+    tr:measurement [ tr:measurementName "firstGroup" ; tr:measurementValue 43 ] ;
+    tr:measurement [ tr:measurementName "secondGroup" ; tr:measurementValue 40 ] ;
+    tr:measurement [ tr:measurementName "passengers" ; tr:measurementValue 83 ] ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 78 ] ;
+    tr:measurement [ tr:measurementName "otherPassengers" ; tr:measurementValue 5 ] ;
+    tr:measurement [ tr:measurementName "deceased" ; tr:measurementValue 2 ] .
+
+qn:portCheck a ms:MultisensorObservation ;
+    dcterms:source "https://baochinhphu.vn/83-ngu-dan-quang-nam-gap-nan-tren-bien-duoc-dua-ve-den-dat-lien-102231020163327436.htm"^^xsd:anyURI ;
+    dcterms:issued "2023-10-20T16:44:00+07:00"^^xsd:dateTime ;
+    core:observes qn:landing ; ms:hasFootprint qn:port ;
+    core:atTime "2023-10-20T14:00:00+07:00"^^xsd:dateTime ; dcterms:type "event" ;
+    core:hasSource qn:vgp ; ms:reportedBy qn:vgp ; ms:sourceRecordKey "vgp/portCheck" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:portCheckResult a tr:ObservationResult ;
+    tr:resultOf qn:portCheck ;
+    tr:measurement [ tr:measurementName "passengers" ; tr:measurementValue 83 ] ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 78 ] ;
+    tr:measurement [ tr:measurementName "otherPassengers" ; tr:measurementValue 5 ] ;
+    tr:measurement [ tr:measurementName "deceased" ; tr:measurementValue 2 ] .
+
+qn:endReport a ms:MultisensorObservation ;
+    core:observes qn:search ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-22T18:00:00+07:00"^^xsd:dateTime ; dcterms:type "event" ;
+    core:hasSource qn:tt ; ms:reportedBy qn:tt ; ms:sourceRecordKey "tt/endReport" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:endReportResult a tr:ObservationResult ;
+    tr:resultOf qn:endReport ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 13 ] .
+
+qn:endCheck a ms:MultisensorObservation ;
+    core:observes qn:search ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-22T18:00:00+07:00"^^xsd:dateTime ; dcterms:type "event" ;
+    core:hasSource qn:vtv ; ms:reportedBy qn:vtv ; ms:sourceRecordKey "vtv/endCheck" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:endCheckResult a tr:ObservationResult ;
+    tr:resultOf qn:endCheck ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 13 ] .
+
+qn:assistance1 a ms:MultisensorObservation ;
+    core:observes qn:rescue1 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-22T22:59:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:vtv ; ms:reportedBy qn:vtv ; ms:sourceRecordKey "vtv/assistance1" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:assistance1Result a tr:ObservationResult ;
+    tr:resultOf qn:assistance1 ;
+    tr:measurement [ tr:measurementName "rescued" ; tr:measurementValue 40 ] .
+
+qn:assistance2 a ms:MultisensorObservation ;
+    core:observes qn:rescue2 ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-22T22:59:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:vtv ; ms:reportedBy qn:vtv ; ms:sourceRecordKey "vtv/assistance2" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:assistance2Result a tr:ObservationResult ;
+    tr:resultOf qn:assistance2 ;
+    tr:measurement [ tr:measurementName "rescued" ; tr:measurementValue 38 ] .
+
+qn:recount a ms:MultisensorObservation ;
+    core:observes qn:incident ; ms:hasFootprint qn:sea ;
+    core:atTime "2023-10-24T12:02:00+07:00"^^xsd:dateTime ; dcterms:type "publication" ;
+    core:hasSource qn:nd ; ms:reportedBy qn:nd ; ms:sourceRecordKey "nd/recount" ;
+    ms:interpretationStatus "corroborated"^^xsd:string .
+qn:recountResult a tr:ObservationResult ;
+    tr:resultOf qn:recount ;
+    tr:measurement [ tr:measurementName "survivors" ; tr:measurementValue 78 ] ;
+    tr:measurement [ tr:measurementName "deceased" ; tr:measurementValue 2 ] ;
+    tr:measurement [ tr:measurementName "missing" ; tr:measurementValue 13 ] .
+
+#################################################################
+# Retrospective comparisons. Status reflects this review, not an official
+# certification. The same people appear in several stages of the rescue.
+#################################################################
+
+qn:discrepancy a ms:FusionAssessment ;
+    core:name "Chênh lệch về số thuyền viên" ;
+    ms:aboutEntity qn:incident, qn:wreck2 ;
+    ms:usesObservation qn:early, qn:early2, qn:crew1, qn:crew2, qn:recount, qn:forecast ;
+    ms:usesSource qn:weather, qn:mrcc, qn:pctt, qn:nd ;
+    core:hasSource qn:weather, qn:mrcc, qn:pctt, qn:nd ;
+    ms:fusionMethod "So sánh số người theo tàu và theo nguồn. Giữ cả hai báo cáo về QNa 90927 TS." ;
+    ms:assessmentStatus "review_required"^^xsd:string .
+
+qn:hostReview a ms:FusionAssessment ;
+    core:name "Đối chiếu số người được các tàu cá hỗ trợ" ;
+    ms:aboutEntity qn:incident, qn:rescue1, qn:rescue2, qn:plan ;
+    ms:usesObservation qn:assistance1, qn:assistance2, qn:proposal,
+        qn:host90039, qn:host90269, qn:host90662, qn:host91782, qn:host90439, qn:host91609, qn:host91892 ;
+    ms:usesSource qn:qno, qn:vtv ;
+    core:hasSource qn:qno, qn:vtv ;
+    ms:fusionMethod "So sánh tổng hai lượt cứu với tổng trên bảy tàu trong thông báo ngày 18/10." ;
+    ms:assessmentStatus "corroborated"^^xsd:string .
+
+qn:transferReview a ms:FusionAssessment ;
+    core:name "Đối chiếu phương án, số đón trên biển và bàn giao" ;
+    ms:aboutEntity qn:plan, qn:embarkation, qn:landing ;
+    ms:usesObservation qn:proposal, qn:firstPickup, qn:interim, qn:portReport, qn:portCheck ;
+    ms:usesSource qn:qno, qn:vov, qn:sggp, qn:vgp ;
+    core:hasSource qn:qno, qn:vov, qn:sggp, qn:vgp ;
+    ms:fusionMethod "Đợt hai có hai số liệu 38 và 40. Chưa rõ vì sao số người đi cùng thay đổi giữa các bản tin." ;
+    ms:assessmentStatus "review_required"^^xsd:string .
+
+qn:outcome a ms:FusionAssessment ;
+    core:name "Tổng hợp khi đợt tìm kiếm kết thúc" ;
+    ms:aboutEntity qn:incident, qn:search, qn:landing ;
+    ms:usesObservation qn:crew1, qn:crew2, qn:portReport, qn:portCheck, qn:endReport, qn:endCheck, qn:recount ;
+    ms:usesSource qn:pctt, qn:sggp, qn:vgp, qn:tt, qn:vtv, qn:nd ;
+    core:hasSource qn:pctt, qn:sggp, qn:vgp, qn:tt, qn:vtv, qn:nd ;
+    ms:fusionMethod "Kiểm tra số người trên hai tàu, số sống sót, tử vong và còn mất tích. Tách người đi nhờ." ;
+    ms:assessmentStatus "corroborated"^^xsd:string .

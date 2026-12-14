@@ -1,0 +1,16 @@
+# Preserve source, subject, time basis and units of comparison.
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+
+SELECT ?key ?source ?url ?subject ?time ?basis ?metric ?value WHERE {
+    ?obs ms:sourceRecordKey ?key ; ms:reportedBy ?report ; core:observes ?subject ;
+        core:atTime ?time ; dcterms:type ?basis .
+    ?report core:name ?source ; ms:sourceUri ?defaultUrl .
+    OPTIONAL { ?obs dcterms:source ?article }
+    BIND(COALESCE(?article, ?defaultUrl) AS ?url)
+    ?result tr:resultOf ?obs ;
+        tr:measurement [ tr:measurementName ?metric ; tr:measurementValue ?value ] .
+}
+ORDER BY ?time ?key ?metric

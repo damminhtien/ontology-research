@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="620" viewBox="0 0 980 620">
+<style>text{font-family:system-ui,sans-serif;fill:#263238} .axis{stroke:#455a64;stroke-width:1}.grid{stroke:#cfd8dc;stroke-width:1}</style>
+<text x="55" y="35" font-size="18" font-weight="600">WDC Block candidate quality</text>
+<line class="grid" x1="100" y1="520.0" x2="900" y2="520.0"/>
+<text x="68" y="524.0" font-size="12">0.0</text>
+<line class="grid" x1="100" y1="433.0" x2="900" y2="433.0"/>
+<text x="68" y="437.0" font-size="12">0.2</text>
+<line class="grid" x1="100" y1="346.0" x2="900" y2="346.0"/>
+<text x="68" y="350.0" font-size="12">0.4</text>
+<line class="grid" x1="100" y1="259.0" x2="900" y2="259.0"/>
+<text x="68" y="263.0" font-size="12">0.6</text>
+<line class="grid" x1="100" y1="172.0" x2="900" y2="172.0"/>
+<text x="68" y="176.0" font-size="12">0.8</text>
+<line class="grid" x1="100" y1="85.0" x2="900" y2="85.0"/>
+<text x="68" y="89.0" font-size="12">1.0</text>
+<line class="axis" x1="100" y1="520" x2="900" y2="520"/>
+<line class="axis" x1="100" y1="85" x2="100" y2="520"/>
+<text x="445.0" y="600" font-size="14">method</text>
+<text x="20" y="302.5" font-size="14" transform="rotate(-90 20 302.5)">metric</text>
+<rect x="206.3" y="154.6" width="24.0" height="365.4" fill="#1565c0" opacity="0.65"/>
+<rect x="236.3" y="89.3" width="24.0" height="430.7" fill="#1565c0" opacity="0.35"/>
+<text x="223.3" y="542" font-size="12">B2</text>
+<rect x="473.0" y="154.6" width="24.0" height="365.4" fill="#2e7d32" opacity="0.65"/>
+<rect x="503.0" y="89.3" width="24.0" height="430.7" fill="#2e7d32" opacity="0.35"/>
+<text x="490.0" y="542" font-size="12">B5</text>
+<rect x="739.7" y="154.6" width="24.0" height="365.4" fill="#ef6c00" opacity="0.65"/>
+<rect x="769.7" y="89.3" width="24.0" height="430.7" fill="#ef6c00" opacity="0.35"/>
+<text x="756.7" y="542" font-size="12">O0</text>
+<rect x="700" y="50" width="12" height="12" fill="#455a64" opacity="0.65"/>
+<text x="718" y="60" font-size="12">candidate recall</text>
+<rect x="820" y="50" width="12" height="12" fill="#455a64" opacity="0.35"/>
+<text x="838" y="60" font-size="12">reduction ratio</text>
+</svg>

@@ -11,7 +11,7 @@
 <https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap> a owl:Ontology ;
     dcterms:title "Domain Layer: OpenStreetMap"@en ;
     dcterms:description "A source-faithful model for OSM nodes, ways, relations, tags, references, geometries, and dataset provenance. OSM features are not canonical entities."@en ;
-    dcterms:version "0.1.0" ;
+    dcterms:version "0.2.0" ;
     owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
     vann:preferredNamespacePrefix "osm" ;
     vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#" .
@@ -95,3 +95,21 @@ osm:represents a owl:ObjectProperty ;
     rdfs:range core:Entity ;
     rdfs:label "represents canonical entity"@en ;
     rdfs:comment "Populate only when explicit identity evidence links the map feature to a canonical entity. Similar names, tags, or proximity are insufficient."@en .
+
+osm:representsScore a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "identity-link score"@en ;
+    rdfs:comment "The deterministic score used to accept an OSM feature-to-location link."@en .
+
+osm:representsMethod a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range xsd:string ;
+    rdfs:label "identity-link method"@en ;
+    rdfs:comment "The evidence policy that produced an OSM feature-to-location link."@en .
+
+osm:representsEvidenceJson a owl:DatatypeProperty ;
+    rdfs:domain osm:Feature ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "identity-link evidence"@en ;
+    rdfs:comment "The JSON evidence record for an OSM feature-to-location link."@en .

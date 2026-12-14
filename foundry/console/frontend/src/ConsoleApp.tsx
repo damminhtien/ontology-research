@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { HashRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import type { ReactElement } from "react";
+import type { ComponentType, ReactElement } from "react";
 
 type LegacyViewElement = HTMLDivElement & { _cleanup?: () => void };
 
@@ -19,19 +19,24 @@ type ConsoleRoute = {
   section: string;
   label: string;
   title: string;
-  load: () => Promise<RendererModule>;
-  renderer: string;
+  load?: () => Promise<RendererModule>;
+  renderer?: string;
+  component?: ComponentType;
 };
+
+const OntologyExplorerPage = lazy(() => import("./OntologyExplorerPage"));
+const CaseStudiesPage = lazy(() => import("./CaseStudiesPage"));
 
 const consoleRoutes: ConsoleRoute[] = [
   { path: "dashboard", section: "Overview", label: "Dashboard", title: "Dashboard", load: () => import("../../static/views/dashboard.js"), renderer: "renderDashboard" },
+  { path: "case-studies", section: "Overview", label: "Hồ sơ tình huống", title: "Hồ sơ tình huống", component: CaseStudiesPage },
   { path: "catalog", section: "Data Management", label: "📦 Data Catalog", title: "Data Catalog & Lake Explorer", load: () => import("../../static/views/catalog.js"), renderer: "renderCatalog" },
   { path: "quality", section: "Data Management", label: "🩺 Data Quality", title: "Data Quality Center", load: () => import("../../static/views/quality.js"), renderer: "renderQuality" },
   { path: "lineage", section: "Data Management", label: "🧬 Data Lineage", title: "Data Lineage Explorer", load: () => import("../../static/views/lineage.js"), renderer: "renderLineage" },
   { path: "crawler", section: "Data Management", label: "Crawl Control", title: "Crawl Control", load: () => import("../../static/views/crawler.js"), renderer: "renderCrawler" },
   { path: "ontology-studio", section: "Ontology", label: "📐 Ontology Studio", title: "Ontology Studio", load: () => import("../../static/views/ontology_studio.js"), renderer: "renderOntologyStudio" },
   { path: "mapping", section: "Ontology", label: "🔗 Mapping Studio", title: "Ontology Mapping Studio", load: () => import("../../static/views/mapping.js"), renderer: "renderMapping" },
-  { path: "explorer", section: "Ontology", label: "Ontology Explorer", title: "Ontology Explorer", load: () => import("../../static/views/explorer.js"), renderer: "renderExplorer" },
+  { path: "explorer", section: "Ontology", label: "Ontology Explorer", title: "Ontology Explorer", component: OntologyExplorerPage },
   { path: "versions", section: "Ontology", label: "Versions", title: "Versions & Releases", load: () => import("../../static/views/versions.js"), renderer: "renderVersions" },
   { path: "impact", section: "Ontology", label: "Impact", title: "Impact Analysis", load: () => import("../../static/views/impact.js"), renderer: "renderImpact" },
   { path: "graph-explorer", section: "Knowledge", label: "🕸️ Graph Explorer", title: "Knowledge Graph Explorer", load: () => import("../../static/views/graph_explorer.js"), renderer: "renderGraphExplorer" },
@@ -41,7 +46,7 @@ const consoleRoutes: ConsoleRoute[] = [
   { path: "query-builder", section: "Knowledge", label: "🔍 Query Builder", title: "Semantic Query Builder", load: () => import("../../static/views/query_builder.js"), renderer: "renderQueryBuilder" },
   { path: "intelligence", section: "Knowledge", label: "Entity 360°", title: "Entity 360°", load: () => import("../../static/views/intelligence.js"), renderer: "renderIntelligence" },
   { path: "semantic", section: "Knowledge", label: "Semantic Query", title: "Semantic Query", load: () => import("../../static/views/semantic.js"), renderer: "renderSemanticQuery" },
-  { path: "map", section: "Knowledge", label: "🗺️ C4I Tactical Map", title: "C4I Tactical Map", load: () => import("../../static/views/map.js"), renderer: "renderMap" },
+  { path: "map", section: "Knowledge", label: "🗺️ Map", title: "Geospatial Map", load: () => import("../../static/views/map.js"), renderer: "renderMap" },
   { path: "universe", section: "Knowledge", label: "🪐 3D Universe", title: "3D Universe & Knowledge Graph", load: () => import("../../static/views/universe.js"), renderer: "renderUniverse" },
   { path: "monitor", section: "Operations", label: "Data Monitor", title: "Data Monitor", load: () => import("../../static/views/monitor.js"), renderer: "renderMonitor" },
   { path: "projection", section: "Operations", label: "Projection", title: "Projection", load: () => import("../../static/views/projection.js"), renderer: "renderProjection" },
@@ -50,9 +55,12 @@ const consoleRoutes: ConsoleRoute[] = [
 
 const routeByPath = new Map(consoleRoutes.map((route) => [route.path, route]));
 const navSections = ["Overview", "Data Management", "Ontology", "Knowledge", "Operations"];
-const D3_ROUTES = new Set(["explorer", "graph-explorer", "projection", "admin"]);
+const D3_ROUTES = new Set(["graph-explorer", "projection", "admin"]);
 
 async function loadRouteWithRuntime(route: ConsoleRoute) {
+  if (!route.load || !route.renderer) {
+    throw new Error(`Legacy view configuration is incomplete for ${route.path}`);
+  }
   const tasks: Promise<unknown>[] = [route.load()];
   if (D3_ROUTES.has(route.path)) {
     tasks.push(import("d3").then((d3) => { window.d3 = d3; }));
@@ -98,7 +106,7 @@ function LegacyRoute({ route }: { route: ConsoleRoute }) {
       try {
         const module = await loadRouteWithRuntime(route);
         if (isDisposed) return;
-        const renderer = module[route.renderer];
+        const renderer = module[route.renderer!];
         if (!renderer) throw new Error(`View renderer ${route.renderer} is unavailable`);
         await renderer(view, new URLSearchParams(location.search));
         cleanup = view._cleanup;
@@ -123,6 +131,18 @@ function LegacyRoute({ route }: { route: ConsoleRoute }) {
       {failure ? <p className="error-text">Failed to load view: {failure}</p> : null}
     </div>
   );
+}
+
+function RouteContent({ route, search }: { route: ConsoleRoute; search: string }) {
+  const Page = route.component;
+  if (Page) {
+    return (
+      <Suspense fallback={<div className="console-view" role="status">Loading {route.title}…</div>}>
+        <Page />
+      </Suspense>
+    );
+  }
+  return <LegacyRoute key={`${route.path}:${search}`} route={route} />;
 }
 
 function ConsoleContent() {
@@ -220,7 +240,7 @@ function ConsoleContent() {
       <main id="view" aria-label={activeRoute?.title ?? "Console view"}>
         <Routes>
           {consoleRoutes.map((route) => (
-            <Route path={`/${route.path}`} key={route.path} element={<LegacyRoute key={`${route.path}:${location.search}`} route={route} />} />
+            <Route path={`/${route.path}`} key={route.path} element={<RouteContent route={route} search={location.search} />} />
           ))}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

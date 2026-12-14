@@ -1433,6 +1433,28 @@ class EventLog:
             for *_metadata, handle in segments:
                 handle.close()
 
+    def content_sha256(self) -> dict[str, int | str]:
+        """Hash the committed byte ranges of one stable log snapshot in replay order."""
+        segments = self._open_segment_snapshot()
+        digest = hashlib.sha256()
+        size = 0
+        sequence = 0
+        try:
+            for filename, committed_bytes, _first, last, handle in segments:
+                remaining = committed_bytes
+                while remaining:
+                    chunk = handle.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ValueError(f"committed event-log segment is truncated: {filename}")
+                    digest.update(chunk)
+                    size += len(chunk)
+                    remaining -= len(chunk)
+                sequence = last
+        finally:
+            for *_metadata, handle in segments:
+                handle.close()
+        return {"sha256": digest.hexdigest(), "size_bytes": size, "last_sequence": sequence}
+
     def event_by_id(self, event_id: str) -> SemanticEvent | None:
         """Read one committed event through the byte-offset sidecar index."""
         self._ensure_offset_index()
@@ -1474,13 +1496,14 @@ class EventLog:
         self,
         *,
         limit: int,
+        offset: int = 0,
         event_types: Iterable[str] | None = None,
         before_sequence: int | None = None,
         include_total: bool = True,
     ) -> tuple[int | None, list[SemanticEvent]]:
         """Return newest indexed events and the exact matching count."""
-        if limit < 1:
-            raise ValueError("limit must be positive")
+        if limit < 1 or offset < 0:
+            raise ValueError("limit must be positive and offset must be non-negative")
         selected_types = tuple(sorted(set(event_types))) if event_types is not None else ()
         if event_types is not None and not selected_types:
             return 0, []
@@ -1512,8 +1535,8 @@ class EventLog:
                 rows = connection.execute(
                     f"""SELECT event_id, sequence, filename, byte_offset, byte_length, event_type
                         FROM event_offsets{where}
-                        ORDER BY sequence DESC LIMIT ?""",
-                    (*parameters, limit),
+                        ORDER BY sequence DESC LIMIT ? OFFSET ?""",
+                    (*parameters, limit, offset),
                 ).fetchall()
                 for filename in dict.fromkeys(row[2] for row in rows):
                     handles[filename] = (self._path.parent / filename).open("rb")
@@ -1538,6 +1561,25 @@ class EventLog:
         finally:
             for handle in handles.values():
                 handle.close()
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+
+    def event_type_counts(self) -> dict[str, int]:
+        """Return event counts from the durable sidecar index, without reading JSONL."""
+        self._ensure_offset_index()
+        lock = self._read_lock()
+        try:
+            connection = self._connect()
+            try:
+                self._initialize_index(connection)
+                rows = connection.execute(
+                    """SELECT event_type, count(*)
+                       FROM event_offsets GROUP BY event_type ORDER BY event_type"""
+                ).fetchall()
+            finally:
+                connection.close()
+            return {str(event_type): int(count) for event_type, count in rows}
+        finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
             lock.close()
 

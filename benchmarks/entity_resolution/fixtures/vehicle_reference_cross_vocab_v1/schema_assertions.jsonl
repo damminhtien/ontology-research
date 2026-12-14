@@ -1,0 +1,11 @@
+{"evidence_refs": ["schema:source"], "object_term": "vehicle:Vehicle", "relation": "subClassOf", "subject": "vehicle:Vessel", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "vehicle:Vehicle", "relation": "subClassOf", "subject": "aviation:Aircraft", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "vehicle:Vehicle", "relation": "subClassOf", "subject": "vehicle:VehicleModel", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "vehicle:Vehicle", "relation": "subClassOf", "subject": "vehicle:VehicleFamily", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "Vessel", "relation": "domain", "subject": "vehicle:madeBy", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "Aircraft", "relation": "domain", "subject": "vehicle:madeBy", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "VehicleModel", "relation": "domain", "subject": "vehicle:madeBy", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "VehicleFamily", "relation": "domain", "subject": "vehicle:madeBy", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "Aircraft", "relation": "disjointWith", "subject": "Vessel", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "VehicleFamily", "relation": "disjointWith", "subject": "VehicleModel", "vocabulary": "urn:fixture:semantic-foundry"}
+{"evidence_refs": ["schema:source"], "object_term": "Organization", "relation": "range", "subject": "vehicle:madeBy", "vocabulary": "urn:fixture:semantic-foundry"}

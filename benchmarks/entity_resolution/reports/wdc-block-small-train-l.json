@@ -1,0 +1,363 @@
+{
+  "dataset": {
+    "cartesian_pairs": 25000000,
+    "name": "wdc_block",
+    "table_a_records": 5000,
+    "table_b_records": 5000,
+    "test_labeled_pairs": 4500,
+    "test_positive_pairs": 500,
+    "version": "WDC Block small/train_l (official 2023 release)"
+  },
+  "metadata": {
+    "dataset_manifest": {
+      "dataset": "wdc_block",
+      "evaluation": {
+        "candidate_budget": "k=50 per table-A record",
+        "ontology_ablation": "O0 is measurable as the B5 control; O1-O7 are not identifiable without ontology assertions or mappings",
+        "track": "blocking"
+      },
+      "known_limitations": [
+        "This integration evaluates the public small configuration, not the 200 billion-pair large configuration.",
+        "The source page does not provide a machine-readable archive manifest; the archive and extracted-file hashes are pinned here after retrieval.",
+        "The published cluster labels are treated as silver truth because this run did not independently adjudicate product identity.",
+        "This configuration repeats some labeled pairs across development and test files; the loader records raw split counts and assigns duplicate pairs to test first for evaluation.",
+        "Product attributes do not provide validated ontology assertions, so semantic O1-O7 effects are not identifiable."
+      ],
+      "license": {
+        "id": "public_download_terms_to_verify",
+        "text": "The official benchmark page offers the configuration for public download; retain the page citation and verify the applicable corpus/source terms before redistribution."
+      },
+      "loader": {
+        "files": {
+          "wdcproducts80cc20rnd050un_block_s_train_l/tableA.csv": "ba95932a5d2c6db6bbf5388dcb38387667e5fccf98817b9b2b711ad38e9c7e87",
+          "wdcproducts80cc20rnd050un_block_s_train_l/tableB.csv": "572a037dc9ab53863a5549b1938d7e4f820a5254f67e85797ffe55ad7f6facdb",
+          "wdcproducts80cc20rnd050un_block_s_train_l/test.csv": "591ceda2b66c7a87fd7da64bc84e8b4beb1e44d6050b107e9a4ab312aa8d1678",
+          "wdcproducts80cc20rnd050un_block_s_train_l/train.csv": "4b3d47673fe64a61adeb5cb0fda184710daae7b0167c9e699981878da0921b63",
+          "wdcproducts80cc20rnd050un_block_s_train_l/valid.csv": "85ec152e5f660f55f7808aae55d08b66ac78efbbad21e63c7524fbc52a270a4d"
+        },
+        "kind": "wdc_block",
+        "split_files": {
+          "test": "wdcproducts80cc20rnd050un_block_s_train_l/test.csv",
+          "train": "wdcproducts80cc20rnd050un_block_s_train_l/train.csv",
+          "validation": "wdcproducts80cc20rnd050un_block_s_train_l/valid.csv"
+        },
+        "tables": {
+          "a": "wdcproducts80cc20rnd050un_block_s_train_l/tableA.csv",
+          "b": "wdcproducts80cc20rnd050un_block_s_train_l/tableB.csv"
+        }
+      },
+      "observed_files": {
+        "wdcproducts80cc20rnd050un_block_s_train_l/tableA.csv": "ba95932a5d2c6db6bbf5388dcb38387667e5fccf98817b9b2b711ad38e9c7e87",
+        "wdcproducts80cc20rnd050un_block_s_train_l/tableB.csv": "572a037dc9ab53863a5549b1938d7e4f820a5254f67e85797ffe55ad7f6facdb",
+        "wdcproducts80cc20rnd050un_block_s_train_l/test.csv": "591ceda2b66c7a87fd7da64bc84e8b4beb1e44d6050b107e9a4ab312aa8d1678",
+        "wdcproducts80cc20rnd050un_block_s_train_l/train.csv": "4b3d47673fe64a61adeb5cb0fda184710daae7b0167c9e699981878da0921b63",
+        "wdcproducts80cc20rnd050un_block_s_train_l/valid.csv": "85ec152e5f660f55f7808aae55d08b66ac78efbbad21e63c7524fbc52a270a4d"
+      },
+      "observed_statistics": {
+        "clusters": 6101,
+        "overlapping_labeled_pairs": 133,
+        "splits": {
+          "test": {
+            "labels": 4500,
+            "negative": 4000,
+            "positive": 500
+          },
+          "train": {
+            "labels": 16956,
+            "negative": 10502,
+            "positive": 6454
+          },
+          "validation": {
+            "labels": 8476,
+            "negative": 5250,
+            "positive": 3226
+          }
+        },
+        "table_a_records": 5000,
+        "table_b_records": 5000,
+        "unique_labeled_pairs": 29799
+      },
+      "official_splits": {
+        "entity_disjoint": "not claimed; records are indexed from both full tables for blocking",
+        "source": "official WDC Block archive",
+        "test": {
+          "negative": 4000,
+          "positive": 500
+        },
+        "train": {
+          "negative": 10502,
+          "positive": 6454
+        },
+        "validation": {
+          "negative": 5250,
+          "positive": 3226
+        }
+      },
+      "preprocessing": [
+        "Keep cluster_id outside EntityRecord attributes; do not assume source-side cluster IDs are aligned across tables.",
+        "Index the full table-B vocabulary and generate cross-table candidates before consulting labeled pairs.",
+        "Drop postings larger than the configured common-token cap and retain at most k candidates per table-A record.",
+        "Report candidate recall against the official test positives and reduction ratio against the full 5,000 by 5,000 Cartesian product."
+      ],
+      "schema": {
+        "format": "CSV files inside the official configuration archive",
+        "ground_truth": "official train, validation, and test pair labels; table cluster_id values are source-side provenance only",
+        "records": "CSV product offers with id, brand, title, description, price, pricecurrency, page_url, and publisher cluster_id"
+      },
+      "source": {
+        "archive_sha256": "78a18ef26866d0979a8d3d802b52e74cdfcd96c52ce97e04375c9f830a3c39d3",
+        "archive_size_bytes": 2619529,
+        "download_url": "https://data.dws.informatik.uni-mannheim.de/largescaleproductcorpus/data/wdc-block/wdcproducts80cc20rnd050un_block_s_train_l.zip",
+        "publisher": "Web Data Commons / University of Mannheim",
+        "released": "2023-06-22",
+        "retrieved_at": "2026-12-10",
+        "url": "https://webdatacommons.org/largescaleproductcorpus/wdc-block/"
+      },
+      "statistics": {
+        "cartesian_pairs": 25000000,
+        "configuration": "small dataset with large development set",
+        "table_a_records": 5000,
+        "table_b_records": 5000,
+        "test_negative_pairs": 4000,
+        "test_positive_pairs": 500,
+        "train_negative_pairs": 10502,
+        "train_positive_pairs": 6454,
+        "validation_negative_pairs": 5250,
+        "validation_positive_pairs": 3226,
+        "vocabulary_size": 67294
+      },
+      "status": "integrated",
+      "version": "WDC Block small/train_l (official 2023 release)"
+    },
+    "environment": {
+      "hardware": {
+        "logical_cpu_count": 12,
+        "machine": "arm64",
+        "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+        "processor": "arm"
+      },
+      "python_executable": "/Users/macbook/Desktop/workspace/ontology-research/.venv/bin/python",
+      "software": {
+        "duckdb": "2.0.1",
+        "psutil": "unavailable",
+        "pyshacl": "0.40.2",
+        "python": "3.13.16",
+        "rdflib": "7.6.0",
+        "splink": "unavailable"
+      }
+    },
+    "git_commit_sha": "b4aca4846e0038e249858b9cb6256c059a3101f2",
+    "ontology_contract_sha256": "fca96b37968bde65afa36dee500c1c9cc349b95cfde22c2d7725624d8502adda",
+    "peak_rss_mb": 379.421875,
+    "random_seed": 0,
+    "wall_time_seconds": 60.283243166999455
+  },
+  "protocol": {
+    "bootstrap_resamples": 2000,
+    "candidate_set_is_full_cross_source_index": true,
+    "gold_cluster_ids_in_features": false,
+    "max_candidates_per_source": 50,
+    "max_posting_size": 200,
+    "ontology_ablation_status": "O0 is executed as the no-ontology B5 control; O1-O7 are not_identifiable because WDC Block has no validated ontology mapping",
+    "randomness": "none; deterministic token and ID ordering",
+    "track": "blocking"
+  },
+  "report_version": 1,
+  "results": {
+    "B2": {
+      "candidate_generation": {
+        "candidate_generation_throughput": 8516.931770891293,
+        "candidate_pairs": 248194,
+        "candidate_recall": 0.84,
+        "candidate_recall_estimate": {
+          "confidence_interval_95": [
+            0.808,
+            0.872
+          ],
+          "mean": 0.84,
+          "resamples": 2000,
+          "sample_size": 500,
+          "standard_deviation": 0.366973212479269
+        },
+        "candidates_per_source_record": 49.6388,
+        "peak_rss_bytes": null,
+        "recall_at_1": 0.076,
+        "recall_at_10": 0.606,
+        "recall_at_5": 0.462,
+        "reduction_ratio": 0.99007224,
+        "true_pairs": 500
+      },
+      "equivalence_note": null,
+      "generation_elapsed_seconds": 29.141245541999524,
+      "index_elapsed_seconds": 0.14756312499957858,
+      "ontology_components": [],
+      "source_method": "B2",
+      "status": "executed"
+    },
+    "B5": {
+      "candidate_generation": {
+        "candidate_generation_throughput": 8378.585583088034,
+        "candidate_pairs": 248194,
+        "candidate_recall": 0.84,
+        "candidate_recall_estimate": {
+          "confidence_interval_95": [
+            0.808,
+            0.872
+          ],
+          "mean": 0.84,
+          "resamples": 2000,
+          "sample_size": 500,
+          "standard_deviation": 0.366973212479269
+        },
+        "candidates_per_source_record": 49.6388,
+        "peak_rss_bytes": null,
+        "recall_at_1": 0.074,
+        "recall_at_10": 0.604,
+        "recall_at_5": 0.456,
+        "reduction_ratio": 0.99007224,
+        "true_pairs": 500
+      },
+      "equivalence_note": null,
+      "generation_elapsed_seconds": 29.622422250000454,
+      "index_elapsed_seconds": 0.14756312499957858,
+      "ontology_components": [],
+      "source_method": "B5",
+      "status": "executed"
+    },
+    "O0": {
+      "candidate_generation": {
+        "candidate_generation_throughput": 8378.585583088034,
+        "candidate_pairs": 248194,
+        "candidate_recall": 0.84,
+        "candidate_recall_estimate": {
+          "confidence_interval_95": [
+            0.808,
+            0.872
+          ],
+          "mean": 0.84,
+          "resamples": 2000,
+          "sample_size": 500,
+          "standard_deviation": 0.366973212479269
+        },
+        "candidates_per_source_record": 49.6388,
+        "peak_rss_bytes": null,
+        "recall_at_1": 0.074,
+        "recall_at_10": 0.604,
+        "recall_at_5": 0.456,
+        "reduction_ratio": 0.99007224,
+        "true_pairs": 500
+      },
+      "equivalence_note": "O0 is the no-ontology control using the B5 feature path.",
+      "generation_elapsed_seconds": 29.622422250000454,
+      "index_elapsed_seconds": 0.14756312499957858,
+      "ontology_components": [],
+      "source_method": "B5",
+      "status": "executed"
+    },
+    "O1": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    },
+    "O2": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    },
+    "O3": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    },
+    "O4": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    },
+    "O5": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    },
+    "O6": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    },
+    "O7": {
+      "candidate_generation": null,
+      "ontology_components": [
+        "type_compatibility",
+        "taxonomic_similarity",
+        "domain_range_compatibility",
+        "relational_consistency",
+        "temporal_compatibility",
+        "constraint_compatibility",
+        "evidence_quality"
+      ],
+      "reason": "WDC Block supplies product attributes and blocking labels but no validated ontology assertions or cross-vocabulary mapping; this semantic ablation is not identifiable and was not executed.",
+      "source_method": null,
+      "status": "not_identifiable"
+    }
+  }
+}

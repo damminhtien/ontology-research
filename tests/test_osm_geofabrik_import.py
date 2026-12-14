@@ -9,6 +9,7 @@ import import_osm_geofabrik as osm_import
 import pytest
 from import_osm_geofabrik import (
     _snapshot_key,
+    _source_count_totals,
     _source_counts,
     _validate_replication_headers,
     _write_report,
@@ -29,6 +30,15 @@ def test_source_counts_accept_zero_and_partial_counts() -> None:
     info = {"data": {"count": {"nodes": 0, "ways": 3}}}
 
     assert _source_counts(info) == {"nodes": 0, "ways": 3}
+
+
+def test_source_count_totals_measure_overlap_before_osmium_merge() -> None:
+    extracts = [
+        {"counts": {"nodes": 10, "ways": 2, "relations": 1}},
+        {"counts": {"nodes": 4, "ways": 3, "relations": 2}},
+    ]
+
+    assert _source_count_totals(extracts) == {"nodes": 14, "ways": 5, "relations": 3}
 
 
 def test_snapshot_key_reads_replication_options_from_osmium_header() -> None:

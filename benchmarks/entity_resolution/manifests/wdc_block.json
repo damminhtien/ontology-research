@@ -1,0 +1,80 @@
+{
+  "dataset": "wdc_block",
+  "version": "WDC Block small/train_l (official 2023 release)",
+  "status": "integrated",
+  "source": {
+    "url": "https://webdatacommons.org/largescaleproductcorpus/wdc-block/",
+    "download_url": "https://data.dws.informatik.uni-mannheim.de/largescaleproductcorpus/data/wdc-block/wdcproducts80cc20rnd050un_block_s_train_l.zip",
+    "publisher": "Web Data Commons / University of Mannheim",
+    "released": "2023-06-22",
+    "retrieved_at": "2026-12-10",
+    "archive_sha256": "78a18ef26866d0979a8d3d802b52e74cdfcd96c52ce97e04375c9f830a3c39d3",
+    "archive_size_bytes": 2619529
+  },
+  "license": {
+    "id": "public_download_terms_to_verify",
+    "text": "The official benchmark page offers the configuration for public download; retain the page citation and verify the applicable corpus/source terms before redistribution."
+  },
+  "schema": {
+    "records": "CSV product offers with id, brand, title, description, price, pricecurrency, page_url, and publisher cluster_id",
+    "ground_truth": "official train, validation, and test pair labels; table cluster_id values are source-side provenance only",
+    "format": "CSV files inside the official configuration archive"
+  },
+  "statistics": {
+    "configuration": "small dataset with large development set",
+    "table_a_records": 5000,
+    "table_b_records": 5000,
+    "test_positive_pairs": 500,
+    "test_negative_pairs": 4000,
+    "train_positive_pairs": 6454,
+    "train_negative_pairs": 10502,
+    "validation_positive_pairs": 3226,
+    "validation_negative_pairs": 5250,
+    "vocabulary_size": 67294,
+    "cartesian_pairs": 25000000
+  },
+  "official_splits": {
+    "source": "official WDC Block archive",
+    "train": {"positive": 6454, "negative": 10502},
+    "validation": {"positive": 3226, "negative": 5250},
+    "test": {"positive": 500, "negative": 4000},
+    "entity_disjoint": "not claimed; records are indexed from both full tables for blocking"
+  },
+  "preprocessing": [
+    "Keep cluster_id outside EntityRecord attributes; do not assume source-side cluster IDs are aligned across tables.",
+    "Index the full table-B vocabulary and generate cross-table candidates before consulting labeled pairs.",
+    "Drop postings larger than the configured common-token cap and retain at most k candidates per table-A record.",
+    "Report candidate recall against the official test positives and reduction ratio against the full 5,000 by 5,000 Cartesian product."
+  ],
+  "evaluation": {
+    "track": "blocking",
+    "candidate_budget": "k=50 per table-A record",
+    "ontology_ablation": "O0 is measurable as the B5 control; O1-O7 are not identifiable without ontology assertions or mappings"
+  },
+  "loader": {
+    "kind": "wdc_block",
+    "tables": {
+      "a": "wdcproducts80cc20rnd050un_block_s_train_l/tableA.csv",
+      "b": "wdcproducts80cc20rnd050un_block_s_train_l/tableB.csv"
+    },
+    "split_files": {
+      "train": "wdcproducts80cc20rnd050un_block_s_train_l/train.csv",
+      "validation": "wdcproducts80cc20rnd050un_block_s_train_l/valid.csv",
+      "test": "wdcproducts80cc20rnd050un_block_s_train_l/test.csv"
+    },
+    "files": {
+      "wdcproducts80cc20rnd050un_block_s_train_l/tableA.csv": "ba95932a5d2c6db6bbf5388dcb38387667e5fccf98817b9b2b711ad38e9c7e87",
+      "wdcproducts80cc20rnd050un_block_s_train_l/tableB.csv": "572a037dc9ab53863a5549b1938d7e4f820a5254f67e85797ffe55ad7f6facdb",
+      "wdcproducts80cc20rnd050un_block_s_train_l/train.csv": "4b3d47673fe64a61adeb5cb0fda184710daae7b0167c9e699981878da0921b63",
+      "wdcproducts80cc20rnd050un_block_s_train_l/valid.csv": "85ec152e5f660f55f7808aae55d08b66ac78efbbad21e63c7524fbc52a270a4d",
+      "wdcproducts80cc20rnd050un_block_s_train_l/test.csv": "591ceda2b66c7a87fd7da64bc84e8b4beb1e44d6050b107e9a4ab312aa8d1678"
+    }
+  },
+  "known_limitations": [
+    "This integration evaluates the public small configuration, not the 200 billion-pair large configuration.",
+    "The source page does not provide a machine-readable archive manifest; the archive and extracted-file hashes are pinned here after retrieval.",
+    "The published cluster labels are treated as silver truth because this run did not independently adjudicate product identity.",
+    "This configuration repeats some labeled pairs across development and test files; the loader records raw split counts and assigns duplicate pairs to test first for evaluation.",
+    "Product attributes do not provide validated ontology assertions, so semantic O1-O7 effects are not identifiable."
+  ]
+}

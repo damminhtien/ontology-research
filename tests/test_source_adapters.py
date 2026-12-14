@@ -171,6 +171,17 @@ def test_source_registry_declares_storage_rights_freshness_and_quality() -> None
         "nasa-firms",
         "global-fishing-watch",
         "gdacs",
+        "faa-aircraft-reference",
+        "opendronelist",
+        "nhtsa-vpic",
+        "smithsonian-open-access",
+        "europeana",
+        "icst-com",
+        "emsa-cise",
+        "dbpedia",
+        "wikipedia-dump",
+        "sipri-arms-transfers",
+        "unroca",
     }
     for contract in contracts.values():
         assert contract.record_schema

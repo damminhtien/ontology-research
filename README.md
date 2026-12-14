@@ -85,6 +85,10 @@ RDF canonicalization.
 .venv/bin/python tools/ingest_tracking_feed.py \
     --feed "$HOME/Data/ontology-research/data/crawl-runs/tracking-feed.jsonl"
 
+# Global platform/equipment reference payload (raw + normalized snapshots)
+make global-equipment-ingest GLOBAL_EQUIPMENT_ARGS='\
+    --source opendronelist --path /path/to/list.csv'
+
 # Corrections: merge/split/backfill/import — xem guides/workflows.md
 ```
 
@@ -113,6 +117,12 @@ cần token và ghi correction có audit vào production log.
 make seed-console   # sinh event log demo qua ingestion pipeline thật
 make console        # http://127.0.0.1:8787
 ```
+
+[Hồ sơ tình huống](http://127.0.0.1:8787/#/case-studies) hiển thị hai vụ
+việc có thật tại Scarborough và Quảng Nam cùng bài tập TS-17. Trang này đọc
+riêng các tệp RDF và diễn biến trong `benchmarks/datasets/`. Chỉ cần chạy
+`make console` để xem, không cần nạp dữ liệu demo. Xem thêm
+[cách đối chiếu từng hồ sơ](docs/osint-vietnam-scs.md#case-studies).
 
 Identity và read projection cho vận hành dùng PostgreSQL. Runtime data, Parquet
 lake và dữ liệu crawl/reference nằm ngoài worktree tại

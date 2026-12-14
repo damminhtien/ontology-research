@@ -1,0 +1,20 @@
+# Reconstruct the radio ambiguity at ?cutoff without reading the final decision.
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX ts: <https://data.example/truong-sa/ts17/>
+
+SELECT DISTINCT ?lot ?heard ?entered ?code ?team WHERE {
+    ?call ms:reportedBy ts:radio ; core:observes ?event ; ms:hasFootprint ?area .
+    ?event core:partOf ts:run ; core:externalId ?lot .
+    ?log tr:resultOf ?call ; core:recordedAt ?logged ;
+        tr:measurement [ tr:measurementName "heardName" ; tr:measurementValue ?heard ],
+                       [ tr:measurementName "enteredCode" ; tr:measurementValue ?entered ] .
+    ts:roster core:recordedAt ?listed .
+    ?ship core:hasSource ts:roster ; core:alias ?heard ; core:externalId ?code .
+    ?operator core:operates ?ship ; core:name ?team .
+    ?report a ms:MaritimePositionObservation ; core:observes ?ship .
+    ?result tr:resultOf ?report ; tr:position ?area ; core:recordedAt ?available .
+    FILTER (?logged <= ?cutoff && ?listed <= ?cutoff && ?available <= ?cutoff)
+}
+ORDER BY ?lot ?code

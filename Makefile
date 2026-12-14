@@ -1,4 +1,4 @@
-.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
+.PHONY: setup validate dag align test lint fmt ci-check check conformance quality ontology-design profile-check oxigraph-test oxigraph-eval oxigraph-cq splink-test splink-fetch splink-eval entity-resolution-eval entity-resolution-cross-vocab rdf-export-eval vehicle-reference-eval vehicle-reference-gold-eval vehicle-reference-postgres-benchmark vehicle-reference-enrichment-benchmark vehicle-reference-http-benchmark vehicle-reference-diff vehicle-reference-check vehicle-reference-refresh vehicle-reference-update vehicle-reference-schedule vehicle-reference-status vehicle-reference-specs faa-reference global-equipment-ingest global-equipment-documents global-equipment-diff global-equipment-entity-review postgres-test query-adapter-eval worldmonitor-crawl openwaters-vessel-crawl openwaters-vessel-ingest osm-import osm-dedup osm-rdf-export osm-oxigraph-load geoserver-up geoserver-down geoserver-status project-events project-events-follow project-events-rebuild project-events-verify clean docs-setup docs-sync docs-serve docs-build console-frontend-check
 
 PY := .venv/bin/python
 DATABASE_URL ?= postgresql:///ontology_research
@@ -11,12 +11,30 @@ setup:
 validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/core_shapes.ttl \
+		--shapes shapes/domain_shapes.ttl \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/scarborough_2024/incident.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/core_shapes.ttl \
+		--shapes shapes/domain_shapes.ttl \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/quang_nam_2023/rescue.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/core_shapes.ttl \
+		--shapes shapes/domain_shapes.ttl \
+		--shapes shapes/assertion_shapes.ttl \
+		--shapes shapes/vehicle_reference_shapes.ttl \
+		--data benchmarks/datasets/truong_sa/water_delivery.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/core_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
-		--data benchmarks/datasets/domain_tracking.ttl
+		--data benchmarks/datasets/domain_tracking.ttl \
+		--data benchmarks/datasets/multisensor_fusion.ttl
 	$(PY) tools/validate.py \
 		--shapes shapes/domain_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
-		--data benchmarks/datasets/domain_tracking.ttl
+		--data benchmarks/datasets/domain_tracking.ttl \
+		--data benchmarks/datasets/multisensor_fusion.ttl
 	$(PY) tools/validate.py \
 		--shapes shapes/identity_shapes.ttl \
 		--data benchmarks/datasets/sample_data.ttl \
@@ -31,6 +49,10 @@ validate:
 	$(PY) tools/validate.py \
 		--shapes shapes/vehicle_reference_shapes.ttl \
 		--data benchmarks/datasets/vehicle_reference/reference.ttl
+	$(PY) tools/validate.py \
+		--shapes shapes/equipment_shapes.ttl \
+		--data benchmarks/datasets/sample_data.ttl \
+		--data benchmarks/datasets/domain_tracking.ttl
 
 dag:
 	$(PY) tools/check_dependency_dag.py
@@ -126,6 +148,9 @@ openwaters-vessel-ingest:
 osm-import:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/import_osm_geofabrik.py $(OSM_IMPORT_ARGS)
 
+osm-dedup:
+	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/dedup_osm_entities.py --manifest "$(OSM_MANIFEST)" $(OSM_DEDUP_ARGS)
+
 osm-rdf-export:
 	FOUNDRY_DATABASE_URL=$${FOUNDRY_DATABASE_URL:-$(DATABASE_URL)} $(PY) tools/export_osm_rdf.py --manifest "$(OSM_MANIFEST)" $(OSM_RDF_ARGS)
 
@@ -150,6 +175,23 @@ splink-fetch:
 splink-eval:
 	uv run --no-project --python 3.13 --with-requirements requirements/evaluation-splink.txt python tools/evaluate_splink.py
 
+entity-resolution-eval:
+	$(PY) tools/evaluate_entity_resolution.py $(ENTITY_RESOLUTION_ARGS)
+
+entity-resolution-cross-vocab:
+	$(PY) tools/build_entity_resolution_cross_vocab_fixture.py
+	$(PY) tools/evaluate_entity_resolution.py \
+		--dataset vehicle_reference_cross_vocab_v1 \
+		--candidate-mode shared \
+		--feature-matched-control \
+		--leave-one-out \
+		--compact-report \
+		--output benchmarks/entity_resolution/reports/vehicle-reference-cross-vocab-v1.json \
+		--csv-output benchmarks/entity_resolution/reports/vehicle-reference-cross-vocab-v1.csv \
+		--pareto-svg docs/evaluations/figures/vehicle-reference-cross-vocab-v1-pareto.svg \
+		--pr-svg docs/evaluations/figures/vehicle-reference-cross-vocab-v1-pr.svg \
+		$(ENTITY_RESOLUTION_CROSS_VOCAB_ARGS)
+
 rdf-export-eval:
 	$(PY) tools/benchmark_rdf_export.py \
 		--scales 1000000 10000000 \
@@ -163,6 +205,9 @@ vehicle-reference-gold-eval:
 	$(PY) tools/evaluate_vehicle_reference_gold.py \
 		--output benchmarks/evaluations/reports/vehicle-reference-gold-v1.json \
 		$(REFERENCE_GOLD_EVAL_ARGS)
+
+vehicle-reference-reviews:
+	$(PY) tools/evaluate_vehicle_reference_reviews.py $(REFERENCE_REVIEW_ARGS)
 
 vehicle-reference-postgres-benchmark:
 	$(PY) tools/benchmark_vehicle_reference_postgres.py \
@@ -199,6 +244,18 @@ vehicle-reference-specs:
 
 faa-reference:
 	$(PY) tools/build_faa_reference.py $(FAA_REFERENCE_ARGS)
+
+global-equipment-ingest:
+	$(PY) tools/ingest_global_equipment.py $(GLOBAL_EQUIPMENT_ARGS)
+
+global-equipment-documents:
+	$(PY) tools/ingest_equipment_documents.py $(GLOBAL_EQUIPMENT_DOCUMENT_ARGS)
+
+global-equipment-diff:
+	$(PY) tools/diff_vehicle_reference.py $(GLOBAL_EQUIPMENT_DIFF_ARGS)
+
+global-equipment-entity-review:
+	$(PY) tools/build_equipment_entity_review.py $(GLOBAL_EQUIPMENT_REVIEW_ARGS)
 
 clean:
 	find . -name __pycache__ -type d -exec rm -rf {} +

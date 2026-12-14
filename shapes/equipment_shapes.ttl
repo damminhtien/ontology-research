@@ -1,0 +1,44 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix equipment: <https://damminhtien.github.io/ontology-research/ontology/middle/equipment#> .
+
+equipment:SourceRecordShape a sh:NodeShape ;
+    sh:targetClass equipment:SourceRecord ;
+    sh:property [
+        sh:path equipment:sourceVersion ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1
+    ] ;
+    sh:property [
+        sh:path equipment:licenseId ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1
+    ] ;
+    sh:property [
+        sh:path equipment:licenseUrl ;
+        sh:maxCount 1 ; sh:nodeKind sh:IRI
+    ] ;
+    sh:property [
+        sh:path equipment:retrievedAt ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:dateTime
+    ] .
+
+equipment:ProductVariantShape a sh:NodeShape ;
+    sh:targetClass equipment:ProductVariant ;
+    sh:property [
+        sh:path equipment:variantOf ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:class equipment:ProductModel
+    ] .
+
+equipment:SpecificationShape a sh:NodeShape ;
+    sh:targetClass equipment:Specification ;
+    sh:property [
+        sh:path equipment:specificationKind ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1
+    ] ;
+    sh:property [
+        sh:path equipment:specificationValue ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:decimal
+    ] ;
+    sh:property [
+        sh:path equipment:specificationUnit ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI
+    ] .

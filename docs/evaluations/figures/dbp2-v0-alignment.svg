@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="620" viewBox="0 0 980 620">
+<style>text{font-family:system-ui,sans-serif;fill:#263238} .axis{stroke:#455a64;stroke-width:1}.grid{stroke:#cfd8dc;stroke-width:1} .legend{font-size:12px}</style>
+<text x="55" y="35" font-size="18" font-weight="600">DBP2.0 open-world alignment performance</text>
+<line class="grid" x1="95.0" y1="80" x2="95.0" y2="530"/>
+<line class="grid" x1="95" y1="530.0" x2="900" y2="530.0"/>
+<text x="87.0" y="552" font-size="12">0.0</text>
+<text x="65" y="534.0" font-size="12">0.0</text>
+<line class="grid" x1="256.0" y1="80" x2="256.0" y2="530"/>
+<line class="grid" x1="95" y1="440.0" x2="900" y2="440.0"/>
+<text x="248.0" y="552" font-size="12">0.2</text>
+<text x="65" y="444.0" font-size="12">0.2</text>
+<line class="grid" x1="417.0" y1="80" x2="417.0" y2="530"/>
+<line class="grid" x1="95" y1="350.0" x2="900" y2="350.0"/>
+<text x="409.0" y="552" font-size="12">0.4</text>
+<text x="65" y="354.0" font-size="12">0.4</text>
+<line class="grid" x1="578.0" y1="80" x2="578.0" y2="530"/>
+<line class="grid" x1="95" y1="260.0" x2="900" y2="260.0"/>
+<text x="570.0" y="552" font-size="12">0.6</text>
+<text x="65" y="264.0" font-size="12">0.6</text>
+<line class="grid" x1="739.0" y1="80" x2="739.0" y2="530"/>
+<line class="grid" x1="95" y1="170.0" x2="900" y2="170.0"/>
+<text x="731.0" y="552" font-size="12">0.8</text>
+<text x="65" y="174.0" font-size="12">0.8</text>
+<line class="grid" x1="900.0" y1="80" x2="900.0" y2="530"/>
+<line class="grid" x1="95" y1="80.0" x2="900" y2="80.0"/>
+<text x="892.0" y="552" font-size="12">1.0</text>
+<text x="65" y="84.0" font-size="12">1.0</text>
+<line class="axis" x1="95" y1="530" x2="900" y2="530"/>
+<line class="axis" x1="95" y1="80" x2="95" y2="530"/>
+<text x="467.5" y="600" font-size="14">Hits@1</text>
+<text x="20" y="305.0" font-size="14" transform="rotate(-90 20 305.0)">MRR</text>
+<circle cx="95.1" cy="529.9" r="5" fill="#1565c0"/>
+<text x="103.1" y="533.9" class="legend">B2</text>
+<circle cx="95.1" cy="529.9" r="5" fill="#2e7d32"/>
+<text x="103.1" y="533.9" class="legend">B5</text>
+<circle cx="95.1" cy="529.9" r="5" fill="#ef6c00"/>
+<text x="103.1" y="533.9" class="legend">O0</text>
+</svg>

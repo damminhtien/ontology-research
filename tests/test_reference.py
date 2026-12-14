@@ -97,10 +97,16 @@ class TestCursorPaging:
         assert "ORDER BY ?item" in wd.CURSOR_QUERY_TEMPLATE
         assert 'FILTER(STR(?item) > "%(cursor)s")' in wd.CURSOR_QUERY_TEMPLATE
 
-    def test_rows_without_usable_name_are_skipped(self):
+    def test_rows_without_usable_name_are_retained_and_paging_continues(self):
         page1 = [_binding("Q1", ""), _binding("Q2", "Ten 2", "Name 2")]
-        rows = list(wd.iter_entities(page_size=2, fetcher=_paged_fetcher({"": page1})))
-        assert [r.qid for r in rows] == ["Q2"]
+        rows = list(
+            wd.iter_entities(
+                page_size=2,
+                fetcher=_paged_fetcher({"": page1, f"{wd.WIKIDATA_ENTITY_IRI}Q2": []}),
+            )
+        )
+        assert [r.qid for r in rows] == ["Q1", "Q2"]
+        assert rows[0].name_vi == rows[0].name_en == ""
 
     def test_endpoint_failure_raises(self):
         def boom(url: str, timeout: float) -> dict[str, Any]:

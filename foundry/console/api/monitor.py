@@ -20,7 +20,8 @@ from foundry.console.api.provenance_access import (
     visible_source_ids,
 )
 from foundry.events import EventLog
-from foundry.paths import production_event_log_path
+from foundry.paths import data_root, production_event_log_path
+from foundry.production_validation import load_canonical_validation_status
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -72,11 +73,8 @@ def event_stats() -> dict:
             "by_type": {},
             "message": "No configured event log is available.",
         }
-    by_type: dict[str, int] = {}
-    total = 0
-    for event in log.iter_all():
-        total += 1
-        by_type[event.event_type] = by_type.get(event.event_type, 0) + 1
+    by_type = log.event_type_counts()
+    total = sum(by_type.values())
     return {"exists": True, "path": str(path), "total": total, "by_type": by_type}
 
 
@@ -121,7 +119,7 @@ def recent_events(
 
 @router.get("/validation")
 def validation() -> dict:
-    """Run the SHACL gate (all shapes) over all benchmark datasets."""
+    """Run fixture SHACL and report the separately scoped canonical status."""
     data, shapes, data_files, shapes_files = _validation_graphs()
 
     conforms, results_graph, _results_text = shacl_validate(
@@ -143,7 +141,37 @@ def validation() -> dict:
                     }
                 )
 
+    canonical = load_canonical_validation_status(
+        event_log_path(), data_root() / "quality" / "canonical-shacl.json"
+    )
+    canonical_status = canonical.get("status", "not_evaluated")
+    production_status = (
+        "failed"
+        if canonical_status == "failed"
+        else "incomplete"
+        if canonical_status == "passed"
+        else "not_evaluated"
+    )
+
     return {
+        "scope": "benchmark_fixtures",
+        "schema_conformance": {"status": "not_evaluated"},
+        "canonical_projection_conformance": {
+            "status": canonical_status,
+            "report": canonical,
+        },
+        "production_conformance": {
+            "status": production_status,
+            "scope": "full production estate; canonical projection is only one input",
+            "reason": (
+                "canonical event-log validation passed, but OSM, reference and other "
+                "production stores are not covered"
+                if canonical_status == "passed"
+                else "canonical event-log validation failed"
+                if canonical_status == "failed"
+                else "no fresh canonical event-log validation report is available"
+            ),
+        },
         "data": data_files,
         "shapes": shapes_files,
         "conforms": conforms,

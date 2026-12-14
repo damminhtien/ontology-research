@@ -1,0 +1,139 @@
+{
+  "dataset": "dbp2.0",
+  "version": "DBP2.0 Figshare release (2021-06-29)",
+  "status": "integrated",
+  "source": {
+    "url": "https://github.com/nju-websoft/OpenEA/tree/master/dbp2.0",
+    "download_url": "https://doi.org/10.6084/m9.figshare.14872080",
+    "archive_url": "https://ndownloader.figshare.com/files/28630191",
+    "publisher": "OpenEA / DBP2.0 authors",
+    "released": "2021-06-29",
+    "retrieved_at": "2026-12-10",
+    "archive_name": "DBP2.0.zip",
+    "archive_size_bytes": 48713736,
+    "archive_sha256": "293854472c472920f2a5056cf8a4bfbe26664f547b2008d97a57b14d1fbebd0d"
+  },
+  "license": {
+    "id": "review_required",
+    "text": "The official Figshare metadata exposes no SPDX license in the API response. Retain the OpenEA/DBP2.0 citation and verify the underlying DBpedia source terms before redistribution."
+  },
+  "schema": {
+    "records": "three multilingual DBpedia-to-English knowledge-graph settings with relation triples",
+    "ground_truth": "reference alignment links plus explicit linked/unlinked train, validation, and test files",
+    "format": "tab-separated entity/relation triples and split entity/link files"
+  },
+  "statistics": {
+    "task": "open-world entity alignment with dangling entities",
+    "settings": {
+      "zh_en": {
+        "left_entities": 84996,
+        "right_entities": 118996,
+        "left_relations": 3706,
+        "right_relations": 3402,
+        "left_triples": 286067,
+        "right_triples": 586868,
+        "alignment_links": 33183
+      },
+      "ja_en": {
+        "left_entities": 100860,
+        "right_entities": 139304,
+        "left_relations": 3243,
+        "right_relations": 3396,
+        "left_triples": 347204,
+        "right_triples": 668314,
+        "alignment_links": 39770
+      },
+      "fr_en": {
+        "left_entities": 221327,
+        "right_entities": 278411,
+        "left_relations": 2841,
+        "right_relations": 4598,
+        "left_triples": 802678,
+        "right_triples": 1287231,
+        "alignment_links": 123952
+      }
+    }
+  },
+  "official_splits": {
+    "alignment": {"train": 0.3, "validation": 0.2, "test": 0.5},
+    "dangling_entities": {"train": 0.3, "validation": 0.2, "test": 0.5},
+    "source": "DBP2.0 splits/* files in the official Figshare archive"
+  },
+  "evaluation": {
+    "track": "open_world_knowledge_graph_alignment",
+    "candidate_generation": "bounded relation-predicate and coarse degree signature index",
+    "ontology_ablation": "O0 is measurable; O1-O7 remain not identifiable without a validated cross-vocabulary mapping"
+  },
+  "loader": {
+    "kind": "dbp2_alignment",
+    "settings": {
+      "fr_en": {
+        "rel_triples_1": "fr_en/rel_triples_1",
+        "rel_triples_2": "fr_en/rel_triples_2",
+        "ent_links": "fr_en/ent_links",
+        "split_directory": "fr_en/splits"
+      },
+      "ja_en": {
+        "rel_triples_1": "ja_en/rel_triples_1",
+        "rel_triples_2": "ja_en/rel_triples_2",
+        "ent_links": "ja_en/ent_links",
+        "split_directory": "ja_en/splits"
+      },
+      "zh_en": {
+        "rel_triples_1": "zh_en/rel_triples_1",
+        "rel_triples_2": "zh_en/rel_triples_2",
+        "ent_links": "zh_en/ent_links",
+        "split_directory": "zh_en/splits"
+      }
+    },
+    "files": {
+      "fr_en/ent_links": "4bc977766bc84d7ee04d4db42c34217bd2c15ceb748d8824cf600dac9c9fcaa7",
+      "fr_en/rel_triples_1": "3fbd6f3aa6fef47fac685f1a35fe7c816d217a88b2af63cc9711d53e8b5544d1",
+      "fr_en/rel_triples_2": "6043e8a7613d26427d365fc4000bcfb1f1e3e0964ce04293bc14650de6e83159",
+      "fr_en/splits/test_links": "2e622dcabea0b11de2995f3bac4e20dbf4c3529163696d6919252082389fc4f0",
+      "fr_en/splits/test_unlinked_ent1": "a164607e5d94241bb65b73f1e4b3f58c8d9375316b8efdca0c7129f0eed0bf98",
+      "fr_en/splits/test_unlinked_ent2": "e0f27f2df0148dfc917b28763eb03f6d8fb21d495f346f0181e8ac319e82caad",
+      "fr_en/splits/train_links": "633df27aaa0c8179a7bfb0d123bbfddfe5d646067db42ee49711611e356672ae",
+      "fr_en/splits/train_unlinked_ent1": "c72b94ecce98e7e906deb8763ad39abfef6810959c72fc8d4f8f74c76c4a204f",
+      "fr_en/splits/train_unlinked_ent2": "f556105a1ffd78e073e12cb1a6b40ee9b56aa8125be7272ac575abed098cd87a",
+      "fr_en/splits/valid_links": "d319d6c6b4d42bfecf6093ce4329660f00214fce3efb3d226c6d3356342d98e3",
+      "fr_en/splits/valid_unlinked_ent1": "5f9aaeaeeb81390eba8defd1ac5158d1441509a57a86a4dfa1e393fc5f5509fe",
+      "fr_en/splits/valid_unlinked_ent2": "f2af6cc4a1790dd49d20954eece3866ffcd25340070be76be4a70d19db3c643c",
+      "ja_en/ent_links": "899ef14b34362b6c0306e6ad27afb644b22c2e5df228a08daaa98722d18426ad",
+      "ja_en/rel_triples_1": "a25d2c3ed1f1c9f0fb81189edce12a9e386df987276deb530cc2587f0e147f68",
+      "ja_en/rel_triples_2": "85b53bf22acd2505dfb6e114690867e2c9b90d7b2a68891eae2a21e4a0e090a1",
+      "ja_en/splits/test_links": "72b31bc9d7dcf5dcea7713f67a1aa0082f08def16fa7a611d6219902fbd65e86",
+      "ja_en/splits/test_unlinked_ent1": "f1312256c76c158b0b03280163f83484263e9a1b7084b2656c6ff5af9cb3aa0d",
+      "ja_en/splits/test_unlinked_ent2": "2c92e7ac728b6eedc862a2e1edd5db72e4283c7108167ee4ee7668a109726455",
+      "ja_en/splits/train_links": "3e6fdb44476c350ce64718d084d7a4d2af138d80b7b804c864a509d0f22bcdd6",
+      "ja_en/splits/train_unlinked_ent1": "ac9538b42a8e5de234f25f8f83da0a9d025295392e6c92cede29a611e965b5b0",
+      "ja_en/splits/train_unlinked_ent2": "7b5fd50e8d53f726400e456addce810463a9ebdb27b4f58e53a05abd5fa134c5",
+      "ja_en/splits/valid_links": "eb91c281565f1e9c81c0f7b1a87e443cc93eef7f5c9a672414dcea8337d28d92",
+      "ja_en/splits/valid_unlinked_ent1": "aa4ab5ec7ce8f0051ef0a1fb204b9fb6563c7e36a86ff247a48a40aad6972f9e",
+      "ja_en/splits/valid_unlinked_ent2": "0f175834a66af7df60e0a37a34705761e2de20b6ccb916df1f3c24788a6bb3ac",
+      "zh_en/ent_links": "615d74af8d0f712262a57741bd10fb78ef4ec06820712fa6e314e2a22bd241a9",
+      "zh_en/rel_triples_1": "4d257d9f326fc08e31f4ab126e4f4b89a3517c046754f6bf7feeb39f4dc5e7d7",
+      "zh_en/rel_triples_2": "75324e2639d5bd0fb7a14db02a3309b646bfbb7947158e51e79f0854627d85a4",
+      "zh_en/splits/test_links": "bbbbd1393b430098715849168d3d13a75fc750e50a896f6a7756250d4b1d28dd",
+      "zh_en/splits/test_unlinked_ent1": "502c15d8bfdf0bc219fb9aaf5fefde8629103c85e13000b4cd79f229c280e3b2",
+      "zh_en/splits/test_unlinked_ent2": "b1424eba2e818c0af7b21be57de587a3b5da4d7ad076eb13741afe3bea1ae70d",
+      "zh_en/splits/train_links": "40019b65410b11f97b5f95f5da452877f878cc1c91f441c09b53914e073c32a6",
+      "zh_en/splits/train_unlinked_ent1": "63a47d4a6071c4ca098c5ad1568a5f7115d039a771bb9a9d7cb2ebe1df8f616e",
+      "zh_en/splits/train_unlinked_ent2": "f1ee2240d96b0f73427f4ab5520ed159f8d5556236dad771ed933548006dc23b",
+      "zh_en/splits/valid_links": "598a03a162c3e9f5db6b19e8f8a96447b636c4f841c774bf55c8d9dcb07d458f",
+      "zh_en/splits/valid_unlinked_ent1": "7659bdb62a5102136879e299a2f5d57070972de01105f23f42d679b9de859270",
+      "zh_en/splits/valid_unlinked_ent2": "47e682a132c2dc068018b90d87c0ae7cf04d6f13acf2cca5f73fa20135b96f0b"
+    }
+  },
+  "preprocessing": [
+    "Keep explicit unlinked entity files as open-world negative truth; never infer non-match from absence of an alignment link.",
+    "Keep relation triples and reference links separate so links cannot leak into graph features.",
+    "Freeze the archive and setting before validation/test threshold selection.",
+    "Report linked alignment and dangling-entity rejection separately rather than pooling them into closed-world Hits@K."
+  ],
+  "known_limitations": [
+    "The release contains relation triples but no validated cross-vocabulary ontology mapping for the requested O1-O7 semantic ablation.",
+    "Underlying DBpedia licensing and the Figshare metadata must be reviewed before redistribution of raw or derived data.",
+    "The relation-only structural baseline does not establish semantic ontology benefit; O1-O7 remain not identifiable."
+  ]
+}

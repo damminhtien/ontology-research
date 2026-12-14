@@ -1,0 +1,63 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix equipment: <https://damminhtien.github.io/ontology-research/ontology/middle/equipment#> .
+@prefix vehicle: <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#> .
+@prefix aviation: <https://damminhtien.github.io/ontology-research/ontology/domain/aviation#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+@prefix platform: <https://damminhtien.github.io/ontology-research/ontology/domain/platform#> .
+
+<https://damminhtien.github.io/ontology-research/ontology/domain/platform> a owl:Ontology ;
+    dcterms:title "Domain Layer: Global platform and equipment taxonomy"@en ;
+    dcterms:description "Orthogonal civilian, defense, historical, and unmanned dimensions for reusable platform and equipment knowledge."@en ;
+    dcterms:version "0.1.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/equipment> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/vehicle> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/domain/aviation> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/domain/maritime> ;
+    vann:preferredNamespacePrefix "platform" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/domain/platform#" .
+
+#################################################################
+# Orthogonal domain dimensions
+#################################################################
+
+platform:UnmannedSystem a owl:Class ;
+    rdfs:subClassOf equipment:Equipment ;
+    rdfs:label "Unmanned system"@en ;
+    rdfs:comment "An unmanned dimension that can be combined with an air, ground, or maritime platform class."@en .
+
+platform:UAV a owl:Class ;
+    rdfs:subClassOf platform:UnmannedSystem, aviation:Aircraft ;
+    rdfs:label "Unmanned aerial vehicle"@en .
+
+platform:UGV a owl:Class ;
+    rdfs:subClassOf platform:UnmannedSystem, vehicle:Vehicle ;
+    rdfs:label "Unmanned ground vehicle"@en .
+
+platform:USV a owl:Class ;
+    rdfs:subClassOf platform:UnmannedSystem, maritime:Vessel ;
+    rdfs:label "Unmanned surface vessel"@en .
+
+platform:GroundVehicle a owl:Class ;
+    rdfs:subClassOf vehicle:Vehicle ;
+    rdfs:label "Ground vehicle"@en .
+
+platform:MaritimeVehicle a owl:Class ;
+    rdfs:subClassOf maritime:Vessel ;
+    rdfs:label "Maritime vehicle"@en .
+
+platform:CivilEquipment a owl:Class ;
+    rdfs:subClassOf equipment:Equipment ;
+    rdfs:label "Civil equipment"@en .
+
+platform:DefenseEquipment a owl:Class ;
+    rdfs:subClassOf equipment:Equipment ;
+    rdfs:label "Defense equipment"@en .
+
+platform:HistoricalEquipment a owl:Class ;
+    rdfs:subClassOf equipment:Equipment ;
+    rdfs:label "Historical equipment"@en ;
+    rdfs:comment "An equipment or artifact record represented from historical or museum sources."@en .

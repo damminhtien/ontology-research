@@ -60,11 +60,17 @@ def search(q: Annotated[str, Query(min_length=1)]) -> dict:
 
 
 @router.get("/terms/{local}")
-def term_detail(local: str) -> dict:
-    """Detail view for one term: descriptors plus its blast radius."""
+def term_detail(local: str, iri: str | None = None) -> dict:
+    """Return term descriptors and blast radius, resolving a supplied IRI exactly."""
     model = _model()
     property_iris = [p["iri"] for p in model["properties"]]
-    matches = [iri for iri in list(model["classes"]) + property_iris if local_name(iri) == local]
+    term_iris = [*model["classes"], *property_iris]
+    if iri is not None:
+        matches = []
+        if iri in term_iris and local_name(iri) == local:
+            matches = [iri]
+    else:
+        matches = [term_iri for term_iri in term_iris if local_name(term_iri) == local]
     if not matches:
         raise HTTPException(status_code=404, detail=f"term '{local}' not found")
 

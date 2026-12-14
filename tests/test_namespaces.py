@@ -49,6 +49,7 @@ def test_domain_namespaces_match_module_headers():
         (namespaces.TRACKING_DOMAIN_NS, "ontology/domain/tracking.ttl"),
         (namespaces.MARITIME_DOMAIN_NS, "ontology/domain/maritime.ttl"),
         (namespaces.AVIATION_DOMAIN_NS, "ontology/domain/aviation.ttl"),
+        (namespaces.MULTISENSOR_DOMAIN_NS, "ontology/domain/multisensor.ttl"),
     ):
         text = (REPO_ROOT / relative).read_text(encoding="utf-8")
         assert f'vann:preferredNamespaceUri "{namespace}"' in text, relative

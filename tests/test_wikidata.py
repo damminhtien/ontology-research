@@ -197,3 +197,25 @@ def test_military_unit_qid_mapping_is_the_real_item():
     """Regression: Q1767992 is a temple, military unit is Q176799."""
     assert wd.QID_TO_ENTITY_TYPE.get("Q176799") == "Organization"
     assert "Q1767992" not in wd.QID_TO_ENTITY_TYPE
+
+
+def test_cursor_retains_english_only_and_unlabelled_reference_records():
+    rows = [
+        {
+            "item": {"value": "http://www.wikidata.org/entity/Q1"},
+            "labelEn": {"value": "English name"},
+        },
+        {"item": {"value": "http://www.wikidata.org/entity/Q2"}},
+    ]
+
+    def fetcher(_url, *, timeout):
+        return {"results": {"bindings": rows}}
+
+    records = list(wd.iter_entities(page_size=10, fetcher=fetcher))
+    assert [(r.qid, r.name_vi, r.name_en) for r in records] == [
+        ("Q1", "", "English name"),
+        ("Q2", "", ""),
+    ]
+    converted = wd.records_from_reference(records)
+    assert [record.qid for record in converted] == ["Q1"]
+    assert "FILTER(BOUND(?labelVi) || BOUND(?labelEn))" not in wd.CURSOR_QUERY_TEMPLATE

@@ -1,0 +1,98 @@
+{
+  "benchmark": "data-catalog-scale-v1",
+  "environment": {
+    "cache_state": "metadata and Parquet pages were warmed by the first request",
+    "filesystem": "local temporary directory on the current system volume",
+    "logical_cpu_count": 12,
+    "machine": "arm64",
+    "memory_total_bytes": 68719476736,
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "process_peak_rss_mb": 350.95,
+    "pyarrow": "26.0.1",
+    "python": "3.13.16",
+    "sqlite": "3.53.1"
+  },
+  "measured_at": "2026-12-02T09:39:26.309957+00:00",
+  "results": {
+    "catalog_index_build_seconds": 5.961,
+    "concurrent_indexed_search": {
+      "calls": 20,
+      "concurrency": 4,
+      "max_ms": 23.129,
+      "p50_ms": 22.614,
+      "p95_ms": 22.935
+    },
+    "parquet_file_bytes": 39893960,
+    "parquet_preview": {
+      "concurrent_pages": {
+        "all_pages_available": true,
+        "calls": 4,
+        "concurrency": 4,
+        "p95_ms": 79.617
+      },
+      "dataset_detail": {
+        "calls": 20,
+        "warm_cache_p50_ms": 24.646,
+        "warm_cache_p95_ms": 30.778
+      },
+      "page_results": {
+        "first_page": {
+          "calls": 20,
+          "has_more": true,
+          "offset": 0,
+          "preview_status": "available",
+          "returned": 100,
+          "total_available": 10000000,
+          "warm_cache_p50_ms": 1.613,
+          "warm_cache_p95_ms": 1.861
+        },
+        "middle_page": {
+          "calls": 20,
+          "has_more": true,
+          "offset": 5000000,
+          "preview_status": "available",
+          "returned": 100,
+          "total_available": 10000000,
+          "warm_cache_p50_ms": 1.564,
+          "warm_cache_p95_ms": 1.694
+        },
+        "tail_page": {
+          "calls": 20,
+          "has_more": false,
+          "offset": 9999900,
+          "preview_status": "available",
+          "returned": 100,
+          "total_available": 10000000,
+          "warm_cache_p50_ms": 76.776,
+          "warm_cache_p95_ms": 77.798
+        }
+      },
+      "page_size": 100,
+      "profile": {
+        "cache_hit": true,
+        "cached_ms": 0.131,
+        "cold_ms": 3.228,
+        "dataset_version": "e0185ce2f527edfd37fba1e1caab14e9067b2256248e6521fd97f6f76a9e16e6",
+        "sample_size": 100,
+        "stat_mode": "sampled"
+      },
+      "row_count": 10000000
+    },
+    "parquet_write_seconds": 2.421,
+    "target_status": {
+      "all_preview_pages_available": true,
+      "dataset_detail_p95_under_200ms": true,
+      "search_p95_under_200ms": true,
+      "warm_first_page_p95_under_1000ms": true
+    }
+  },
+  "workload": {
+    "calls_per_warm_page": 20,
+    "catalog_assets": 100000,
+    "concurrency": 4,
+    "parquet_row_group_size": 250000,
+    "parquet_rows": 10000000,
+    "preview_page_size": 100,
+    "search_page_size": 50
+  }
+}

@@ -1,0 +1,175 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix assertion: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#> .
+@prefix equipment: <https://damminhtien.github.io/ontology-research/ontology/middle/equipment#> .
+
+<https://damminhtien.github.io/ontology-research/ontology/middle/equipment> a owl:Ontology ;
+    dcterms:title "Middle Layer: Platform and equipment reference model"@en ;
+    dcterms:description "Reusable product, asset, classification, and source-record vocabulary for civilian and military platforms, equipment, and engineered systems."@en ;
+    dcterms:version "0.1.0" ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/core> ;
+    owl:imports <https://damminhtien.github.io/ontology-research/ontology/middle/assertion> ;
+    vann:preferredNamespacePrefix "equipment" ;
+    vann:preferredNamespaceUri "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#" .
+
+# External vocabulary signatures used as ranges in this module.
+skos:Concept a owl:Class .
+
+#################################################################
+# Reference and physical entity levels
+#################################################################
+
+equipment:Equipment a owl:Class ;
+    rdfs:subClassOf core:Artifact ;
+    rdfs:label "Equipment"@en ;
+    rdfs:comment "An engineered artifact or system that can be catalogued as a platform or piece of equipment."@en .
+
+equipment:ProductFamily a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Product family"@en ;
+    rdfs:comment "A family-level grouping of related product models."@en .
+
+equipment:ProductModel a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Product model"@en ;
+    rdfs:comment "A catalogued model-level reference, distinct from a physical asset."@en .
+
+equipment:ProductVariant a owl:Class ;
+    rdfs:subClassOf equipment:ProductModel ;
+    rdfs:label "Product variant"@en ;
+    rdfs:comment "A model variant with a narrower configuration or derivative identity."@en .
+
+equipment:PhysicalAsset a owl:Class ;
+    rdfs:subClassOf equipment:Equipment ;
+    rdfs:label "Physical asset"@en ;
+    rdfs:comment "One identifiable physical instance of equipment, platform, or system."@en .
+
+equipment:Classification a owl:Class ;
+    rdfs:subClassOf core:Entity ;
+    rdfs:label "Equipment classification"@en ;
+    rdfs:comment "A canonical classification concept or taxonomy node. Source-specific codes remain separately identified."@en .
+
+equipment:Manufacturer a owl:Class ;
+    rdfs:subClassOf core:Organization ;
+    rdfs:label "Manufacturer"@en ;
+    rdfs:comment "An organization identified as a manufacturer by one or more source assertions."@en .
+
+equipment:SourceRecord a owl:Class ;
+    rdfs:subClassOf assertion:Document ;
+    rdfs:label "Source record"@en ;
+    rdfs:comment "An immutable source-scoped record or response version retained for replay and provenance."@en .
+
+equipment:Specification a owl:Class ;
+    rdfs:subClassOf core:InformationObject ;
+    rdfs:label "Equipment specification"@en ;
+    rdfs:comment "A source-qualified specification value attached to a product model or physical asset."@en .
+
+#################################################################
+# Shared relationships
+#################################################################
+
+equipment:hasProductFamily a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range equipment:ProductFamily ;
+    rdfs:label "has product family"@en .
+
+equipment:hasProductModel a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range equipment:ProductModel ;
+    rdfs:label "has product model"@en .
+
+equipment:hasProductVariant a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range equipment:ProductVariant ;
+    rdfs:label "has product variant"@en .
+
+equipment:variantOf a owl:ObjectProperty ;
+    rdfs:domain equipment:ProductVariant ;
+    rdfs:range equipment:ProductModel ;
+    rdfs:label "variant of"@en .
+
+equipment:manufacturedBy a owl:ObjectProperty ;
+    rdfs:domain equipment:ProductModel ;
+    rdfs:range core:Organization ;
+    rdfs:label "manufactured by"@en .
+
+equipment:hasSpecification a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range equipment:Specification ;
+    rdfs:label "has specification"@en .
+
+equipment:hasClassification a owl:ObjectProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range skos:Concept ;
+    rdfs:label "has classification"@en ;
+    rdfs:comment "Classification is a dimension of an entity, not a replacement for its product or physical-asset type."@en .
+
+equipment:hasSourceRecord a owl:ObjectProperty ;
+    rdfs:domain core:InformationObject ;
+    rdfs:range equipment:SourceRecord ;
+    rdfs:label "has source record"@en ;
+    rdfs:comment "Links an assertion or derived information object to the exact source record it used."@en .
+
+equipment:describes a owl:ObjectProperty ;
+    rdfs:domain equipment:SourceRecord ;
+    rdfs:range core:Entity ;
+    rdfs:label "describes"@en .
+
+#################################################################
+# Source-record metadata
+#################################################################
+
+equipment:sourceVersion a owl:DatatypeProperty ;
+    rdfs:domain equipment:SourceRecord ;
+    rdfs:range xsd:string ;
+    rdfs:label "source version"@en .
+
+equipment:licenseId a owl:DatatypeProperty ;
+    rdfs:domain equipment:SourceRecord ;
+    rdfs:range xsd:string ;
+    rdfs:label "license identifier"@en .
+
+equipment:licenseUrl a owl:DatatypeProperty ;
+    rdfs:domain equipment:SourceRecord ;
+    rdfs:range xsd:anyURI ;
+    rdfs:label "license URL"@en .
+
+equipment:retrievedAt a owl:DatatypeProperty ;
+    rdfs:domain equipment:SourceRecord ;
+    rdfs:range xsd:dateTime ;
+    rdfs:label "retrieved at"@en .
+
+equipment:specificationKind a owl:DatatypeProperty ;
+    rdfs:domain equipment:Specification ;
+    rdfs:range xsd:string ;
+    rdfs:label "specification kind"@en .
+
+equipment:specificationValue a owl:DatatypeProperty ;
+    rdfs:domain equipment:Specification ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "source-reported specification value"@en .
+
+equipment:specificationUnit a owl:ObjectProperty ;
+    rdfs:domain equipment:Specification ;
+    rdfs:range core:Entity ;
+    rdfs:label "specification unit"@en .
+
+equipment:hasCamera a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "has camera"@en .
+
+equipment:isToy a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "is toy"@en .
+
+equipment:modelYear a owl:DatatypeProperty ;
+    rdfs:domain core:Entity ;
+    rdfs:range xsd:gYear ;
+    rdfs:label "model year"@en .

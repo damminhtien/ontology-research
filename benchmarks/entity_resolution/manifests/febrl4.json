@@ -1,0 +1,41 @@
+{
+  "dataset": "febrl4",
+  "version": "splink_datasets@75876d806d9eff72072d21878150ee50a96d5f41",
+  "status": "integrated",
+  "source": {
+    "url": "https://github.com/moj-analytical-services/splink_datasets/tree/75876d806d9eff72072d21878150ee50a96d5f41/data/febrl",
+    "publisher": "Splink datasets",
+    "retrieved_at": "2026-12-09"
+  },
+  "license": {
+    "id": "MIT for the pinned Splink distribution",
+    "text": "The FEBRL source and downstream benchmark terms should be reviewed before redistribution."
+  },
+  "schema": {
+    "records": "dataset4a.csv and dataset4b.csv, 11 columns including rec_id",
+    "ground_truth": "rec_id base identifies the paired entity; never supplied as a model feature"
+  },
+  "statistics": {
+    "records": 10000,
+    "entities": 5000,
+    "rows_per_side": 5000,
+    "ground_truth_positive_pairs": 5000
+  },
+  "official_splits": {
+    "source": "no official train/validation/test split",
+    "evaluation": "entity-disjoint 60/20/20 split with fixed seed 42"
+  },
+  "preprocessing": [
+    "Parse the rec_id base only for independent truth and split assignment.",
+    "Exclude rec_id, cluster, and trusted identifiers from controlled name-only matching.",
+    "Retain a separate production-identifier comparison as an explicitly different operating point."
+  ],
+  "known_limitations": [
+    "Synthetic corruption and one-to-one pairing do not represent open-world unmatched entities.",
+    "The current repository already has a more detailed Splink protocol in tools/evaluate_splink.py."
+  ],
+  "files": {
+    "dataset4a.csv": {"sha256": "797ffc5072b5d6cbfdcd0bcb603b92be8916fa67fe8e180db366994c5389d3a0"},
+    "dataset4b.csv": {"sha256": "af0330f0c355b7b12006ac0b8a2de23539d3bc868153f9416fc5ae43cc5f401c"}
+  }
+}

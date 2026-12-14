@@ -1,0 +1,96 @@
+{
+  "dataset": "openea_d_w_100k_v2",
+  "version": "OpenEA D-W-100K-V2.0",
+  "status": "integrated",
+  "source": {
+    "url": "https://github.com/nju-websoft/OpenEA",
+    "archive_url": "https://www.dropbox.com/s/xfehqm4pcd9yw0v/OpenEA_dataset_v2.0.zip?dl=0",
+    "publisher": "OpenEA project",
+    "released": "2020-11-30",
+    "retrieved_at": "2026-12-10",
+    "archive_sha256": "37adcaf4a7ed33530a39b637da7329e891456bfc89557d8b1ac307c67eb8f5bc",
+    "archive_size_bytes": 248800649
+  },
+  "license": {
+    "id": "GPL-3.0 project terms; dataset reuse review required",
+    "text": "The official OpenEA repository identifies the project as GPL-licensed. Retain the archive citation and verify the exact terms for the selected DBpedia and Wikidata release before redistribution."
+  },
+  "schema": {
+    "records": "large English DBpedia and Wikidata graph entities, relations, and attributes",
+    "ground_truth": "one-to-one official alignment links and five 721_5fold train/valid/test partitions",
+    "format": "tab-separated triples and two-column alignment links"
+  },
+  "statistics": {
+    "scale": "100K",
+    "languages": ["English"],
+    "alignment_task": "large-scale knowledge graph entity alignment",
+    "left_graph": "DBpedia",
+    "right_graph": "Wikidata",
+    "left_records": 100000,
+    "right_records": 100000,
+    "alignment_links": 100000,
+    "attribute_triples": {"dbpedia": 360696, "wikidata": 878219},
+    "relation_triples": {"dbpedia": 616457, "wikidata": 588203}
+  },
+  "official_splits": {
+    "source": "OpenEA v2.0 721_5fold files",
+    "folds": 5,
+    "per_fold": {"train": 20000, "validation": 10000, "test": 70000},
+    "percentages": {"train": 0.2, "validation": 0.1, "test": 0.7},
+    "entity_disjoint": false,
+    "link_disjoint": true
+  },
+  "preprocessing": [
+    "Parse graph triples into predicate-agnostic lexical attributes and relation-degree features.",
+    "Keep ent_links and official split links outside record features and graph neighborhoods.",
+    "Use bounded-memory token postings with maximum posting and per-source candidate caps.",
+    "Measure index construction, candidate generation, latency, wall time, and peak RSS separately.",
+    "Do not infer cross-vocabulary ontology mappings from predicate spelling or missing values."
+  ],
+  "evaluation": {
+    "track": "knowledge_graph_alignment",
+    "candidate_generation": "predicate-agnostic attribute-token index",
+    "ontology_ablation": "O0 is measurable; O1-O7 remain not identifiable without a validated cross-vocabulary mapping"
+  },
+  "loader": {
+    "kind": "openea_alignment",
+    "paths": {
+      "attr_triples_1": "attr_triples_1",
+      "attr_triples_2": "attr_triples_2",
+      "rel_triples_1": "rel_triples_1",
+      "rel_triples_2": "rel_triples_2",
+      "ent_links": "ent_links"
+    },
+    "fold_directory": "721_5fold",
+    "folds": [1, 2, 3, 4, 5],
+    "files": {
+      "721_5fold/1/test_links": "30f161f657eadc886df9fd715c785378dce1aca00e946e380d9d0a30bdd4f401",
+      "721_5fold/1/train_links": "a010aa11416b1eea1c4c15e38ff176232159cfce6554061795965b0d87c1974d",
+      "721_5fold/1/valid_links": "c47f8229dd24b3ce57b8c1a454f0eaea6e34157978ce2957b5f8c0017d692dd4",
+      "721_5fold/2/test_links": "8ffb3af2564655be8bf21af84e3bf4a0b9859968082a953dc3701934d1a3c376",
+      "721_5fold/2/train_links": "701419d7f406bce6f4e862908c160feea5139f1109510a48e0818a28ec58c86a",
+      "721_5fold/2/valid_links": "8a501e4b7ea25f681fd2e8d9424be05cf474045a4f7f2bc4a25fafb9463e3eb1",
+      "721_5fold/3/test_links": "9b0d4acc9f6dd996d97a212697525f7faca76bca2a3441830dc236fa584d2cc5",
+      "721_5fold/3/train_links": "179fdc4dbaa0fffa442f6556f27002b9b314fafdf5e3e7687188b16dbe60e0d1",
+      "721_5fold/3/valid_links": "d443cb56ad647d02c15c951dabbbf825b63a49c18b0541dc48536515048509bd",
+      "721_5fold/4/test_links": "8bb72eb79b06f645e3ffe6798b75fb56c7e5d1a4abe1936336622f8e8d8e4895",
+      "721_5fold/4/train_links": "8211ed62a4fa3cd6d1fc5d4e8ec1b59b7d6c0f5fdfa7b10940aaa819428fff05",
+      "721_5fold/4/valid_links": "6619e194b3dc5cddb97a712a251ffef8de1f9a78880c8413cf3d5b43267477b2",
+      "721_5fold/5/test_links": "4aed53a24076bc4b7c1930abd61112634a38423336b8b55063a2f5f35e6fa73b",
+      "721_5fold/5/train_links": "c60eff62689b6b7052caa9ca2791b3a260b5b71dbc85e80db9828f9f465a833f",
+      "721_5fold/5/valid_links": "9068aa7f4f413cfc8f8e62d2844b6739d0fcfa958f079155f50f655e2722a4fb",
+      "attr_triples_1": "c9453daa8795c528425c4d67903bae93cfee4f1858b81d9f037f73be22c7c572",
+      "attr_triples_2": "c7cf1f7fc1317baecafae468dc43067739e9db15b509f5e554e7b6211401b5ba",
+      "ent_links": "3554eea5dc49de2fbf72d0c27564b437dfde3dc62c270411548de3eb62e834b7",
+      "rel_triples_1": "950a7aea1fcc566e379f40e322c8dcfb85a8ec02f4d275aa48814daed4182f3b",
+      "rel_triples_2": "a12a8176104a13852dedd2d3b860cec7127dd6fd76d863fabb637994cc59b3b0"
+    }
+  },
+  "known_limitations": [
+    "Closed-world alignment assumptions differ from ordinary ER and do not support an unmatched-entity claim.",
+    "Official folds are link-disjoint but not entity-disjoint, so source entities can occur in development and test links.",
+    "The v2.0 URI encoding reduces name bias; B0/B1 are unavailable without adding non-official information.",
+    "Large-scale graph loading and candidate ranking require bounded caps and more memory than D-W-15K-V2.",
+    "No validated DBpedia-Wikidata ontology/concept mapping is supplied; O1-O7 are not identifiable on this release."
+  ]
+}

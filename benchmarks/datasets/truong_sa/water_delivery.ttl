@@ -1,0 +1,415 @@
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix core: <https://damminhtien.github.io/ontology-research/ontology/core#> .
+@prefix maritime: <https://damminhtien.github.io/ontology-research/ontology/domain/maritime#> .
+@prefix ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#> .
+@prefix tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#> .
+@prefix claim: <https://damminhtien.github.io/ontology-research/ontology/middle/assertion#> .
+@prefix ts: <https://data.example/truong-sa/ts17/> .
+
+# Fictional civilian exercise. All names, records, timestamps and asset
+# metadata are simulated. No real identifiers, coordinates or media.
+
+#################################################################
+# Ten sources. The roster is a reference, not a sensor.
+#################################################################
+
+ts:roster a core:Source ;
+    core:name "Danh bạ chuyến TS-17" ;
+    core:externalId "sim-roster-17" ;
+    core:recordedAt "2025-09-16T05:00:00+07:00"^^xsd:dateTime .
+
+ts:dispatch a ms:ObservationSource ;
+    core:name "Sổ giao nước của tàu tiếp vận" ;
+    ms:sourceId "sim-dispatch" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/dispatch"^^xsd:anyURI .
+
+ts:receipts a ms:ObservationSource ;
+    core:name "Phiếu ký nhận của các tàu nhận nước" ;
+    ms:sourceId "sim-receipts" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/receipts"^^xsd:anyURI .
+
+ts:radio a ms:ObservationSource ;
+    core:name "Nhật ký liên lạc của điều phối viên" ;
+    ms:sourceId "sim-radio" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/radio"^^xsd:anyURI .
+
+ts:ais a ms:MaritimeTelemetrySource ;
+    core:name "Bản tin AIS dân sự đã lược tọa độ" ;
+    ms:sourceId "sim-ais" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/ais"^^xsd:anyURI .
+
+ts:camera a ms:PublicCameraSource ;
+    core:name "Camera công khai tại bến xuất hàng" ;
+    ms:sourceId "sim-camera" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/camera"^^xsd:anyURI .
+
+ts:radar a ms:WeatherRadarSource ;
+    core:name "Ảnh radar mưa khu vực" ;
+    ms:sourceId "sim-radar" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/radar"^^xsd:anyURI .
+
+ts:sat a ms:SatelliteImagerySource ;
+    core:name "Ảnh mây vệ tinh" ;
+    ms:sourceId "sim-sat" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/sat"^^xsd:anyURI .
+
+ts:gnss a ms:GnssInterferenceProxySource ;
+    core:name "Chỉ số chất lượng định vị GNSS theo vùng" ;
+    ms:sourceId "sim-gnss" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/gnss"^^xsd:anyURI .
+
+ts:space a ms:SpaceWeatherSource ;
+    core:name "Bản tin thời tiết không gian" ;
+    ms:sourceId "sim-space" ;
+    ms:sourceUri "https://data.example/truong-sa/ts17/space"^^xsd:anyURI .
+
+#################################################################
+# The three civilian operators are organizations. Roster codes are
+# unique only within this trip. Two different vessels share a radio name.
+#################################################################
+
+ts:hd a core:Organization ;
+    core:name "Tiếp vận Hải Đăng" ; core:hasSource ts:roster ;
+    core:operates ts:hd01, ts:hd02 .
+
+ts:hd01 a maritime:Vessel ;
+    core:name "Hải Đăng 01" ;
+    core:externalId "HD-01" ; core:hasSource ts:roster .
+
+ts:hd02 a maritime:Vessel ;
+    core:name "Hải Đăng 02" ;
+    core:externalId "HD-02" ; core:hasSource ts:roster .
+
+ts:bm a core:Organization ;
+    core:name "Nghề cá Bình Minh" ; core:hasSource ts:roster ;
+    core:operates ts:bm01, ts:bm02 .
+
+ts:bm01 a maritime:Vessel ;
+    core:name "Bình Minh 01" ;
+    core:externalId "BM-01" ; core:hasSource ts:roster .
+
+ts:bm02 a maritime:Vessel ;
+    core:name "Hải Âu 02" ; core:alias "Hải Âu 2" ;
+    core:externalId "BM-02" ; core:hasSource ts:roster .
+
+ts:lh a core:Organization ;
+    core:name "Khảo sát Lam Hải" ; core:hasSource ts:roster ;
+    core:operates ts:lh01, ts:lh02 .
+
+ts:lh01 a maritime:Vessel ;
+    core:name "Lam Hải 01" ;
+    core:externalId "LH-01" ; core:hasSource ts:roster .
+
+ts:lh02 a maritime:Vessel ;
+    core:name "Hải Âu II" ; core:alias "Hải Âu 2" ;
+    core:externalId "LH-02" ; core:hasSource ts:roster .
+
+#################################################################
+# Two entries from the sender. Recipient participation is reified below.
+#################################################################
+
+ts:sea a core:Location ; core:name "Ngoài khơi đảo Trường Sa (mô phỏng)" .
+ts:port a core:Location ; core:name "Bến xuất hàng trên đất liền (mô phỏng)" .
+ts:global a core:Location ; core:name "Toàn cầu" .
+ts:quay a core:Facility ; core:name "Cầu hàng số 3" ; core:locatedAt ts:port .
+
+ts:run a core:Activity ;
+    core:name "TS-17 · Cấp nước ngọt cho tàu dân sự" ;
+    core:locatedAt ts:sea ;
+    core:hasSource ts:dispatch .
+
+ts:handoverA a core:Activity ;
+    core:partOf ts:run ;
+    core:externalId "TS17-A" ;
+    core:hasParticipant ts:hd01 ;
+    core:startTime "2025-09-18T08:05:00+07:00"^^xsd:dateTime ;
+    core:endTime "2025-09-18T08:18:00+07:00"^^xsd:dateTime ;
+    core:hasSource ts:dispatch .
+
+ts:handoverB a core:Activity ;
+    core:partOf ts:run ;
+    core:externalId "TS17-B" ;
+    core:hasParticipant ts:hd01 ;
+    core:startTime "2025-09-18T09:02:00+07:00"^^xsd:dateTime ;
+    core:endTime "2025-09-18T09:12:00+07:00"^^xsd:dateTime ;
+    core:hasSource ts:dispatch .
+
+#################################################################
+# Only the signed receipt carries a verified roster code. The radio log
+# preserves the operator's guess separately from the words heard.
+#################################################################
+
+ts:outA a ms:MultisensorObservation ;
+    core:atTime "2025-09-18T08:18:00+07:00"^^xsd:dateTime ;
+    core:observes ts:handoverA ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:dispatch ; ms:reportedBy ts:dispatch ;
+    ms:sourceRecordKey "D/17/41" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:outAResult a tr:ObservationResult ;
+    tr:resultOf ts:outA ;
+    core:recordedAt "2025-09-18T08:21:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "seal" ; tr:measurementValue "N-431" ] ;
+    tr:measurement [ tr:measurementName "litresPerCan" ; tr:measurementValue 20 ; tr:measurementUnit "L" ] ;
+    tr:measurement [ tr:measurementName "canCount" ; tr:measurementValue 12 ] .
+
+ts:inA a ms:MultisensorObservation ;
+    core:atTime "2025-09-18T08:18:00+07:00"^^xsd:dateTime ;
+    core:observes ts:run ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:receipts ; ms:reportedBy ts:receipts ;
+    ms:sourceRecordKey "PA/61" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:inAResult a tr:ObservationResult ;
+    tr:resultOf ts:inA ;
+    core:recordedAt "2025-09-18T08:32:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "seal" ; tr:measurementValue "N-431" ] ;
+    tr:measurement [ tr:measurementName "canCount" ; tr:measurementValue 12 ] ;
+    tr:measurement [ tr:measurementName "recipientCode" ; tr:measurementValue "BM-01" ] .
+
+ts:outB a ms:MultisensorObservation ;
+    core:atTime "2025-09-18T09:12:00+07:00"^^xsd:dateTime ;
+    core:observes ts:handoverB ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:dispatch ; ms:reportedBy ts:dispatch ;
+    ms:sourceRecordKey "D/17/42" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:outBResult a tr:ObservationResult ;
+    tr:resultOf ts:outB ;
+    core:recordedAt "2025-09-18T09:15:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "seal" ; tr:measurementValue "N-432" ] ;
+    tr:measurement [ tr:measurementName "litresPerCan" ; tr:measurementValue 20 ; tr:measurementUnit "L" ] ;
+    tr:measurement [ tr:measurementName "canCount" ; tr:measurementValue 8 ] .
+
+ts:call a ms:MultisensorObservation ;
+    core:atTime "2025-09-18T09:16:00+07:00"^^xsd:dateTime ;
+    core:observes ts:handoverB ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:radio ; ms:reportedBy ts:radio ;
+    ms:sourceRecordKey "CA2/37" ;
+    rdfs:comment "Hải Âu hai nhận đủ tám can. Mã tàu… [mất tiếng]." ;
+    ms:interpretationStatus "review_required"^^xsd:string .
+
+ts:callResult a tr:ObservationResult ;
+    tr:resultOf ts:call ;
+    core:recordedAt "2025-09-18T09:19:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "heardName" ; tr:measurementValue "Hải Âu 2" ] ;
+    tr:measurement [ tr:measurementName "canCount" ; tr:measurementValue 8 ] ;
+    tr:measurement [ tr:measurementName "enteredCode" ; tr:measurementValue "BM-02" ] .
+
+ts:inB a ms:MultisensorObservation ;
+    core:atTime "2025-09-18T09:12:00+07:00"^^xsd:dateTime ;
+    core:observes ts:run ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:receipts ; ms:reportedBy ts:receipts ;
+    ms:sourceRecordKey "PL/09" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:inBResult a tr:ObservationResult ;
+    tr:resultOf ts:inB ;
+    core:recordedAt "2025-09-18T13:40:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "seal" ; tr:measurementValue "N-432" ] ;
+    tr:measurement [ tr:measurementName "canCount" ; tr:measurementValue 8 ] ;
+    tr:measurement [ tr:measurementName "recipientCode" ; tr:measurementValue "LH-02" ] .
+
+#################################################################
+# Context and redacted civilian telemetry. Hashes cover the UTF-8 text
+# of each simulated asset's rdfs:comment (no newline), not image bytes.
+#################################################################
+
+ts:load a ms:PublicCameraObservation ;
+    core:atTime "2025-09-16T05:40:00+07:00"^^xsd:dateTime ;
+    core:observes ts:quay ; ms:hasFootprint ts:port ;
+    core:hasSource ts:camera ; ms:reportedBy ts:camera ;
+    ms:sourceRecordKey "Q3/0540" ;
+    ms:hasAsset ts:loadAsset ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+
+ts:loadResult a tr:ObservationResult ;
+    tr:resultOf ts:load ;
+    core:recordedAt "2025-09-16T05:44:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "canCount" ; tr:measurementValue 20 ] .
+
+ts:loadAsset a ms:CameraImageAsset ;
+    core:hasSource ts:camera ; ms:assetSource ts:camera ;
+    ms:capturedAt "2025-09-16T05:40:00+07:00"^^xsd:dateTime ;
+    ms:retrievedAt "2025-09-16T05:44:00+07:00"^^xsd:dateTime ;
+    rdfs:comment "Hai khay có 12 và 8 can trên cầu hàng, chưa đọc được nhãn tàu nhận." ;
+    ms:contentHash "cf4e5b3a111f96849403dbc67790320a4194637576e6b89c04a45b724ff3195b" ;
+    ms:licenseUri "https://data.example/truong-sa/ts17/simulation-only"^^xsd:anyURI .
+
+ts:cloud a ms:SatelliteImageryObservation ;
+    core:atTime "2025-09-18T06:50:00+07:00"^^xsd:dateTime ;
+    core:observes ts:sea ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:sat ; ms:reportedBy ts:sat ;
+    ms:sourceRecordKey "VIS/0650" ;
+    ms:hasAsset ts:cloudAsset ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+
+ts:cloudResult a tr:ObservationResult ;
+    tr:resultOf ts:cloud ;
+    core:recordedAt "2025-09-18T07:15:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "cloudCover" ; tr:measurementValue 84 ; tr:measurementUnit "%" ] .
+
+ts:cloudAsset a ms:SatelliteSceneAsset ;
+    core:hasSource ts:sat ; ms:assetSource ts:sat ;
+    ms:capturedAt "2025-09-18T06:50:00+07:00"^^xsd:dateTime ;
+    ms:retrievedAt "2025-09-18T07:15:00+07:00"^^xsd:dateTime ;
+    rdfs:comment "Mây che 84% ô ảnh, không đọc được số hiệu tàu." ;
+    ms:contentHash "d9a59b7f93fb0a0f6aec4ba19adb60eb99d06bd4df30e2116222300f0e2f6e68" ;
+    ms:licenseUri "https://data.example/truong-sa/ts17/simulation-only"^^xsd:anyURI .
+
+ts:bulletin a ms:SpaceWeatherObservation ;
+    rdfs:comment "Thời tiết không gian yên tĩnh." ;
+    core:atTime "2025-09-18T07:00:00+07:00"^^xsd:dateTime ;
+    core:observes ts:global ; ms:hasFootprint ts:global ;
+    core:hasSource ts:space ; ms:reportedBy ts:space ;
+    ms:sourceRecordKey "SW/07" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+
+ts:bulletinResult a tr:ObservationResult ;
+    tr:resultOf ts:bulletin ;
+    core:recordedAt "2025-09-18T07:12:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "summary" ; tr:measurementValue "quiet" ] .
+
+ts:quality a ms:GnssInterferenceObservation ;
+    rdfs:comment "Mẫu thưa, chưa đủ dữ liệu đánh giá nhiễu định vị." ;
+    core:atTime "2025-09-18T07:00:00+07:00"^^xsd:dateTime ;
+    core:observes ts:sea ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:gnss ; ms:reportedBy ts:gnss ;
+    ms:sourceRecordKey "Q/0700" ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+
+ts:qualityResult a tr:ObservationResult ;
+    tr:resultOf ts:quality ;
+    core:recordedAt "2025-09-18T07:30:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "sampleQuality" ; tr:measurementValue "sparse" ] .
+
+ts:rain a ms:WeatherRadarObservation ;
+    core:atTime "2025-09-18T07:35:00+07:00"^^xsd:dateTime ;
+    core:observes ts:sea ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:radar ; ms:reportedBy ts:radar ;
+    ms:sourceRecordKey "R/0735" ;
+    ms:hasAsset ts:rainAsset ;
+    ms:interpretationStatus "context_only"^^xsd:string .
+
+ts:rainResult a tr:ObservationResult ;
+    tr:resultOf ts:rain ;
+    core:recordedAt "2025-09-18T07:39:00+07:00"^^xsd:dateTime ;
+    tr:measurement [ tr:measurementName "rain" ; tr:measurementValue "showers" ] .
+
+ts:rainAsset a ms:RadarTileAsset ;
+    core:hasSource ts:radar ; ms:assetSource ts:radar ;
+    ms:capturedAt "2025-09-18T07:35:00+07:00"^^xsd:dateTime ;
+    ms:retrievedAt "2025-09-18T07:39:00+07:00"^^xsd:dateTime ;
+    rdfs:comment "Mưa rào rải rác trong vùng, chưa có số đo tại từng tàu." ;
+    ms:contentHash "839b7fc1271c62cc465876925df49c2fb5a2ba08d752c7a2a8a65da0036c7911" ;
+    ms:licenseUri "https://data.example/truong-sa/ts17/simulation-only"^^xsd:anyURI .
+
+ts:ais1 a ms:MaritimePositionObservation ;
+    core:atTime "2025-09-18T08:00:00+07:00"^^xsd:dateTime ;
+    core:observes ts:hd01 ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:ais ; ms:reportedBy ts:ais ;
+    ms:sourceRecordKey "TS/01" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:ais1Result a tr:ObservationResult ;
+    tr:resultOf ts:ais1 ;
+    core:recordedAt "2025-09-18T08:01:00+07:00"^^xsd:dateTime ;
+    tr:position ts:sea .
+
+ts:ais2 a ms:MaritimePositionObservation ;
+    core:atTime "2025-09-18T08:03:00+07:00"^^xsd:dateTime ;
+    core:observes ts:bm01 ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:ais ; ms:reportedBy ts:ais ;
+    ms:sourceRecordKey "TS/02" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:ais2Result a tr:ObservationResult ;
+    tr:resultOf ts:ais2 ;
+    core:recordedAt "2025-09-18T08:04:00+07:00"^^xsd:dateTime ;
+    tr:position ts:sea .
+
+ts:ais3 a ms:MaritimePositionObservation ;
+    core:atTime "2025-09-18T09:00:00+07:00"^^xsd:dateTime ;
+    core:observes ts:bm02 ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:ais ; ms:reportedBy ts:ais ;
+    ms:sourceRecordKey "TS/03" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:ais3Result a tr:ObservationResult ;
+    tr:resultOf ts:ais3 ;
+    core:recordedAt "2025-09-18T09:02:00+07:00"^^xsd:dateTime ;
+    tr:position ts:sea .
+
+ts:ais4 a ms:MaritimePositionObservation ;
+    core:atTime "2025-09-18T09:04:00+07:00"^^xsd:dateTime ;
+    core:observes ts:lh02 ; ms:hasFootprint ts:sea ;
+    core:hasSource ts:ais ; ms:reportedBy ts:ais ;
+    ms:sourceRecordKey "TS/04" ;
+    ms:interpretationStatus "candidate"^^xsd:string .
+
+ts:ais4Result a tr:ObservationResult ;
+    tr:resultOf ts:ais4 ;
+    core:recordedAt "2025-09-18T09:06:00+07:00"^^xsd:dateTime ;
+    tr:position ts:sea .
+
+#################################################################
+# Review history. The 10:00 assessment keeps both candidates and never
+# asserts a recipient. Later evidence does not rewrite this snapshot.
+#################################################################
+
+ts:reviewA a ms:FusionAssessment ;
+    core:name "Đối chiếu phiếu PA/61" ;
+    core:recordedAt "2025-09-18T08:40:00+07:00"^^xsd:dateTime ;
+    ms:aboutEntity ts:handoverA, ts:hd01, ts:bm01 ;
+    ms:usesObservation ts:outA, ts:inA, ts:load, ts:ais1, ts:ais2 ;
+    ms:usesSource ts:dispatch, ts:receipts, ts:camera, ts:ais ;
+    core:hasSource ts:roster, ts:dispatch, ts:receipts, ts:camera, ts:ais ;
+    ms:fusionMethod "Đối chiếu mã niêm phong, số can và mã tàu trên phiếu ký nhận với sổ giao và danh bạ." ;
+    ms:assessmentStatus "corroborated"^^xsd:string ;
+    ms:supportsAssertion ts:acceptedA .
+
+ts:openB a ms:FusionAssessment ;
+    core:name "Ca sáng giữ lại hai hồ sơ có tên gọi Hải Âu 2" ;
+    core:recordedAt "2025-09-18T10:00:00+07:00"^^xsd:dateTime ;
+    ms:aboutEntity ts:handoverB, ts:hd01, ts:bm02, ts:lh02 ;
+    ms:usesObservation ts:outB, ts:call, ts:ais3, ts:ais4, ts:load,
+        ts:cloud, ts:rain, ts:quality, ts:bulletin ;
+    ms:usesSource ts:dispatch, ts:radio, ts:ais, ts:camera, ts:sat, ts:radar, ts:gnss, ts:space ;
+    core:hasSource ts:roster, ts:dispatch, ts:radio, ts:ais, ts:camera,
+        ts:sat, ts:radar, ts:gnss, ts:space ;
+    ms:fusionMethod "Tên gọi trùng. Cả hai tàu đều có bản tin trong vùng. Chờ phiếu có mã tàu." ;
+    ms:assessmentStatus "review_required"^^xsd:string .
+
+ts:reviewB a ms:FusionAssessment ;
+    core:name "Ca chiều đối chiếu phiếu PL/09" ;
+    core:recordedAt "2025-09-18T14:05:00+07:00"^^xsd:dateTime ;
+    ms:aboutEntity ts:handoverB, ts:hd01, ts:lh02 ;
+    ms:usesObservation ts:outB, ts:call, ts:inB, ts:ais4 ;
+    ms:usesSource ts:dispatch, ts:radio, ts:receipts, ts:ais ;
+    core:hasSource ts:roster, ts:dispatch, ts:radio, ts:receipts, ts:ais ;
+    ms:fusionMethod "Phiếu PL/09 khớp niêm phong và số can. Người duyệt chọn mã LH-02 trên phiếu, giữ nguyên dòng trực ghi BM-02." ;
+    ms:assessmentStatus "corroborated"^^xsd:string ;
+    ms:supportsAssertion ts:acceptedB .
+
+ts:acceptedA a claim:Assertion ;
+    core:describes ts:bm01 ; claim:predicate core:participatesIn ; claim:hasObject ts:handoverA ;
+    core:validFrom "2025-09-18T08:05:00+07:00"^^xsd:dateTime ;
+    core:validUntil "2025-09-18T08:18:00+07:00"^^xsd:dateTime ;
+    core:recordedAt "2025-09-18T08:40:00+07:00"^^xsd:dateTime ;
+    core:hasSource ts:dispatch, ts:receipts, ts:roster ;
+    claim:evidence [ claim:evidenceSource ts:dispatch ; claim:locator "D/17/41" ],
+        [ claim:evidenceSource ts:receipts ; claim:locator "PA/61" ],
+        [ claim:evidenceSource ts:roster ; claim:locator "BM-01" ] ;
+    claim:evidenceQuality "corroborated"^^xsd:string ; claim:status "asserted"^^xsd:string .
+
+ts:acceptedB a claim:Assertion ;
+    core:describes ts:lh02 ; claim:predicate core:participatesIn ; claim:hasObject ts:handoverB ;
+    core:validFrom "2025-09-18T09:02:00+07:00"^^xsd:dateTime ;
+    core:validUntil "2025-09-18T09:12:00+07:00"^^xsd:dateTime ;
+    core:recordedAt "2025-09-18T14:05:00+07:00"^^xsd:dateTime ;
+    core:hasSource ts:dispatch, ts:receipts, ts:roster ;
+    claim:evidence [ claim:evidenceSource ts:dispatch ; claim:locator "D/17/42" ],
+        [ claim:evidenceSource ts:receipts ; claim:locator "PL/09" ],
+        [ claim:evidenceSource ts:roster ; claim:locator "LH-02" ] ;
+    claim:evidenceQuality "corroborated"^^xsd:string ; claim:status "asserted"^^xsd:string .

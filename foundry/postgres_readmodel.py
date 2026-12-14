@@ -20,6 +20,50 @@ from foundry.readmodel import (
 )
 
 
+def _catalog_filter_clause(
+    expression: str, value: str, operator: str, value_type: str = "text"
+) -> tuple[str, tuple[object, ...]] | None:
+    """Build a parameterized catalog predicate for a whitelisted SQL expression."""
+    if operator == "contains":
+        return f"strpos(lower(COALESCE(({expression})::text, '')), lower(%s)) > 0", (value,)
+
+    if value_type == "array" and operator in {"eq", "neq"}:
+        predicate = f"%s = ANY({expression})"
+        return (f"NOT ({predicate})" if operator == "neq" else predicate), (value,)
+
+    operators = {"eq": "=", "neq": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
+    sql_operator = operators.get(operator)
+    if sql_operator is None:
+        return None
+    if value.casefold() == "null" and operator in {"eq", "neq"}:
+        return f"{expression} IS {'NOT ' if operator == 'neq' else ''}NULL", ()
+
+    if value_type == "number":
+        try:
+            parameter: object = float(value)
+        except ValueError:
+            return None
+    elif value_type == "timestamp":
+        try:
+            parameter = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if parameter.tzinfo is None:
+            parameter = parameter.replace(tzinfo=UTC)
+    elif value_type == "text":
+        parameter = value
+    else:
+        return None
+    cast = (
+        "::double precision"
+        if value_type == "number"
+        else "::timestamptz"
+        if value_type == "timestamp"
+        else ""
+    )
+    return f"{expression} {sql_operator} %s{cast}", (parameter,)
+
+
 class PostgresReadModelStore:
     """Persistent read store used by a standalone projector and the API.
 
@@ -1221,6 +1265,10 @@ class PostgresReadModelStore:
         limit: int,
         offset: int,
         bbox: tuple[float, float, float, float] | None = None,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
     ) -> QueryPage[dict]:
         """Page compact latest-location candidates, preserving coordinate conflicts."""
         now = datetime.now(UTC)
@@ -1276,8 +1324,8 @@ class PostgresReadModelStore:
                               count(*) OVER (PARTITION BY entity_id) > 1 AS location_conflict
                        FROM grouped
                      )"""
-        bbox_sql = ""
-        bbox_params: list[float] = []
+        where_clauses: list[str] = []
+        where_params: list[object] = []
         if bbox is not None:
             west, south, east, north = bbox
             longitude_clause = (
@@ -1285,18 +1333,52 @@ class PostgresReadModelStore:
                 if west <= east
                 else "(longitude >= %s OR longitude <= %s)"
             )
-            bbox_sql = f" WHERE latitude BETWEEN %s AND %s AND {longitude_clause}"
-            bbox_params = [south, north, west, east]
+            where_clauses.append(f"latitude BETWEEN %s AND %s AND {longitude_clause}")
+            where_params.extend((south, north, west, east))
+        filter_columns = {
+            "entity_id": ("entity_id", "text"),
+            "name": ("name", "text"),
+            "entity_type": ("entity_type", "text"),
+            "location_uri": ("location_uri", "text"),
+            "observed_at": ("observed_at", "timestamp"),
+            "recorded_at": ("NULLIF(recorded_at, '')::timestamptz", "timestamp"),
+            "latitude": ("latitude", "number"),
+            "longitude": ("longitude", "number"),
+            "source_ids": ("source_ids", "array"),
+            "assertion_ids": ("assertion_ids", "array"),
+        }
+        if filter_col and filter_val is not None and filter_col in filter_columns:
+            expression, value_type = filter_columns[filter_col]
+            clause = _catalog_filter_clause(expression, filter_val, filter_operator, value_type)
+            if clause is not None:
+                where_clauses.append(clause[0])
+                where_params.extend(clause[1])
+        where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+        sort_columns = {
+            "entity_id": "entity_id",
+            "name": "name",
+            "entity_type": "entity_type",
+            "location_uri": "location_uri",
+            "observed_at": "observed_at",
+            "recorded_at": "recorded_at",
+            "latitude": "latitude",
+            "longitude": "longitude",
+        }
+        sort_expression = sort_columns.get(
+            sort_by or "", "observed_at DESC, entity_id, location_uri"
+        )
+        if sort_by in sort_columns:
+            sort_expression = f"{sort_expression}, entity_id, location_uri"
         base_params = (now, CORE_LOCATED_AT)
-        query_params = (*spatial_params, *base_params, *bbox_params)
+        query_params = (*spatial_params, *base_params, *where_params)
         with self.database.connection() as connection:
             rows = connection.execute(
                 ctes
                 + f""" SELECT entity_id, name, entity_type, location_uri, latitude,
                               longitude, observed_at, recorded_at, source_ids, assertion_ids,
                               location_conflict, evidence, count(*) OVER() AS total
-                       FROM features{bbox_sql}
-                       ORDER BY observed_at DESC, entity_id, location_uri
+                       FROM features{where_sql}
+                       ORDER BY {sort_expression}
                        LIMIT %s OFFSET %s""",
                 (*query_params, limit, offset),
             ).fetchall()
@@ -1304,7 +1386,7 @@ class PostgresReadModelStore:
                 total = rows[0][12]
             else:
                 total = connection.execute(
-                    ctes + f" SELECT count(*) FROM features{bbox_sql}",
+                    ctes + f" SELECT count(*) FROM features{where_sql}",
                     query_params,
                 ).fetchone()[0]
 
@@ -1342,6 +1424,155 @@ class PostgresReadModelStore:
             offset=offset,
             has_more=offset + len(items) < total,
         )
+
+    def catalog_entities_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
+    ) -> QueryPage[EntityView]:
+        """Page live entities without loading the read table into the process."""
+        filter_columns = {
+            "entity_id": ("entity_id", "text"),
+            "entity_type": ("entity_type", "text"),
+            "name": ("name", "text"),
+            "first_seen": ("NULLIF(first_seen, '')::timestamptz", "timestamp"),
+            "last_event_time": ("NULLIF(last_event_time, '')::timestamptz", "timestamp"),
+        }
+        where = ["merged_into IS NULL"]
+        params: list[object] = []
+        if filter_col and filter_val is not None and filter_col in filter_columns:
+            expression, value_type = filter_columns[filter_col]
+            clause = _catalog_filter_clause(expression, filter_val, filter_operator, value_type)
+            if clause is not None:
+                where.append(clause[0])
+                params.extend(clause[1])
+        sort_columns = {
+            "entity_id": "entity_id",
+            "entity_type": "entity_type",
+            "name": "name",
+            "first_seen": "first_seen",
+            "last_event_time": "last_event_time",
+        }
+        order = sort_columns.get(sort_by or "", "entity_id")
+        with self.database.connection() as connection:
+            where_sql = " AND ".join(where)
+            total_row = connection.execute(
+                f"SELECT count(*) FROM read_entities WHERE {where_sql}", tuple(params)
+            ).fetchone()
+            rows = connection.execute(
+                f"""SELECT entity_id, entity_type, name, first_seen, last_event_time
+                    FROM read_entities WHERE {where_sql}
+                    ORDER BY {order}, entity_id LIMIT %s OFFSET %s""",
+                (*params, limit, offset),
+            ).fetchall()
+        total = total_row[0] if total_row else 0
+        items = tuple(EntityView(*row) for row in rows)
+        return QueryPage(items, total, limit, offset, offset + len(items) < total)
+
+    def quality_assertion_summary(self) -> dict:
+        """Aggregate active assertions and relationship endpoints in one snapshot."""
+        with self.database.connection() as connection:
+            connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            counts = connection.execute(
+                """SELECT count(*), count(*) FILTER (WHERE jsonb_array_length(source_ids) > 0)
+                     FROM read_assertions WHERE status = 'asserted'"""
+            ).fetchone()
+            rows = connection.execute(
+                """SELECT subject_id FROM read_assertions
+                     WHERE status = 'asserted' AND NULLIF(subject_id, '') IS NOT NULL
+                       AND NULLIF(object_entity_id, '') IS NOT NULL
+                    UNION
+                    SELECT object_entity_id FROM read_assertions
+                     WHERE status = 'asserted' AND NULLIF(subject_id, '') IS NOT NULL
+                       AND NULLIF(object_entity_id, '') IS NOT NULL"""
+            ).fetchall()
+        return {
+            "assertions": counts[0],
+            "with_sources": counts[1],
+            "linked_entity_ids": {row[0] for row in rows if row[0]},
+        }
+
+    def catalog_assertions_page(
+        self,
+        *,
+        limit: int,
+        offset: int,
+        filter_col: str | None = None,
+        filter_val: str | None = None,
+        filter_operator: str = "contains",
+        sort_by: str | None = None,
+    ) -> QueryPage[dict]:
+        """Page assertion history rows without requiring a caller supplied subject."""
+        filter_columns = {
+            "assertion_id": ("assertion_id", "text"),
+            "subject_id": ("subject_id", "text"),
+            "subject_status": ("subject_status", "text"),
+            "predicate_iri": ("predicate_iri", "text"),
+            "valid_from": ("valid_from", "timestamp"),
+            "valid_until": ("valid_until", "timestamp"),
+            "recorded_at": ("NULLIF(recorded_at, '')::timestamptz", "timestamp"),
+            "status": ("status", "text"),
+            "evidence_quality": ("evidence_quality", "text"),
+        }
+        where = ["TRUE"]
+        params: list[object] = []
+        if filter_col and filter_val is not None and filter_col in filter_columns:
+            expression, value_type = filter_columns[filter_col]
+            clause = _catalog_filter_clause(expression, filter_val, filter_operator, value_type)
+            if clause is not None:
+                where.append(clause[0])
+                params.extend(clause[1])
+        where_sql = " AND ".join(where)
+        sort_columns = {
+            "assertion_id": "assertion_id",
+            "subject_id": "subject_id",
+            "subject_status": "subject_status",
+            "predicate_iri": "predicate_iri",
+            "valid_from": "valid_from",
+            "valid_until": "valid_until",
+            "recorded_at": "recorded_at",
+            "status": "status",
+            "evidence_quality": "evidence_quality",
+        }
+        order = sort_columns.get(sort_by or "", "recorded_at DESC, assertion_id")
+        if sort_by in sort_columns:
+            order = f"{order}, assertion_id"
+        with self.database.connection() as connection:
+            total_row = connection.execute(
+                f"SELECT count(*) FROM read_assertions WHERE {where_sql}", tuple(params)
+            ).fetchone()
+            rows = connection.execute(
+                self._assertion_select()
+                + f" WHERE {where_sql} ORDER BY {order} LIMIT %s OFFSET %s",
+                (*params, limit, offset),
+            ).fetchall()
+        total = total_row[0] if total_row else 0
+        items = tuple(self._assertion(row) for row in rows)
+        return QueryPage(items, total, limit, offset, offset + len(items) < total)
+
+    def catalog_semantic_counts(self) -> dict[str, dict[str, int]]:
+        """Aggregate canonical entity classes and assertion predicates in SQL."""
+        with self.database.connection() as connection:
+            class_rows = connection.execute(
+                """SELECT entity_type, count(*)
+                   FROM read_entities
+                   WHERE merged_into IS NULL
+                   GROUP BY entity_type ORDER BY entity_type"""
+            ).fetchall()
+            predicate_rows = connection.execute(
+                """SELECT predicate_iri, count(*)
+                   FROM read_assertions
+                   GROUP BY predicate_iri ORDER BY predicate_iri"""
+            ).fetchall()
+        return {
+            "entity_types": {str(iri): int(count) for iri, count in class_rows},
+            "assertion_predicates": {str(iri): int(count) for iri, count in predicate_rows},
+        }
 
     def stats(self, now: datetime | None = None) -> dict:
         """Summarize counts, latest apply latency, and per-source freshness."""

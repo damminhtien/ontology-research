@@ -39,7 +39,7 @@ class TestOntologyEndpoints:
     def test_model_counts_match_kernel(self, client):
         model = client.get("/api/ontology/model").json()
         classes = model["classes"]
-        assert len(classes) == 49
+        assert len(classes) == 106
         assert {
             "http://www.opengis.net/ont/geosparql#Feature",
             "http://www.opengis.net/ont/geosparql#Geometry",
@@ -54,10 +54,22 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#Crosswalk",
             "https://damminhtien.github.io/ontology-research/ontology/domain/maritime#Vessel",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#Aircraft",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#ProductModel",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#PhysicalAsset",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#Specification",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/platform#UAV",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/platform#UGV",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/platform#USV",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#ObservationSource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#SatelliteImagerySource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#PublicCameraSource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#SpaceSource",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#MultisensorObservation",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#FusionAssessment",
         } <= classes.keys()
         properties = model["properties"]
         property_iris = {prop["iri"] for prop in properties}
-        assert len(properties) == 126
+        assert len(properties) == 170
         assert "http://www.opengis.net/ont/geosparql#hasGeometry" in property_iris
         assert (
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#hasModel"
@@ -66,6 +78,11 @@ class TestOntologyEndpoints:
         assert {
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#operatedBy",
             "https://damminhtien.github.io/ontology-research/ontology/middle/vehicle#ownedBy",
+        } <= property_iris
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#representsScore",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#representsMethod",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/openstreetmap#representsEvidenceJson",
         } <= property_iris
         assert {
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#faaAircraftType",
@@ -83,6 +100,18 @@ class TestOntologyEndpoints:
             in property_iris
         )
         assert {
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasProductModel",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#manufacturedBy",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasSourceRecord",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasSpecification",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#specificationKind",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#specificationValue",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#specificationUnit",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#hasCamera",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#isToy",
+            "https://damminhtien.github.io/ontology-research/ontology/middle/equipment#modelYear",
+        } <= property_iris
+        assert {
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoManufacturerCode",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelNumber",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoModelName",
@@ -92,6 +121,13 @@ class TestOntologyEndpoints:
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoAircraftDescription",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoDescription",
             "https://damminhtien.github.io/ontology-research/ontology/domain/aviation#icaoWakeTurbulenceCategory",
+        } <= property_iris
+        assert {
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#reportedBy",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#hasFootprint",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#usesObservation",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#aboutEntity",
+            "https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#supportsAssertion",
         } <= property_iris
 
     def test_tree_roots_at_entity(self, client):
@@ -113,6 +149,48 @@ class TestOntologyEndpoints:
         prop_names = {p["name"] for p in detail["properties"]}
         assert "operates" in prop_names
         assert {"modules", "queries", "applications"} <= set(detail["blast_radius"])
+
+    def test_term_detail_uses_exact_iri_when_local_names_collide(self, client, monkeypatch):
+        from foundry.console.api import ontology
+
+        monkeypatch.setattr(
+            ontology,
+            "_model",
+            lambda: {
+                "classes": {
+                    "https://first.example/ontology#Shared": {
+                        "label": "First shared term",
+                        "comment": "",
+                        "parents": [],
+                        "properties": [],
+                    },
+                    "https://second.example/ontology#Shared": {
+                        "label": "Second shared term",
+                        "comment": "",
+                        "parents": [],
+                        "properties": [],
+                    },
+                },
+                "properties": [],
+            },
+        )
+        monkeypatch.setattr(ontology, "blast_radius_for_terms", lambda _terms: {})
+
+        response = client.get(
+            "/api/ontology/terms/Shared",
+            params={"iri": "https://second.example/ontology#Shared"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["iri"] == "https://second.example/ontology#Shared"
+        assert response.json()["label"] == "Second shared term"
+        assert (
+            client.get(
+                "/api/ontology/terms/Shared",
+                params={"iri": "https://missing.example/ontology#Shared"},
+            ).status_code
+            == 404
+        )
 
     def test_unknown_term_is_404(self, client):
         assert client.get("/api/ontology/terms/DoesNotExist").status_code == 404
@@ -218,11 +296,15 @@ class TestMonitorEndpoints:
         log.append(make_event("EntityCreated", {"entity_id": "urn:x:2"}))
         monkeypatch.setenv("FOUNDRY_EVENT_LOG", str(log_path))
 
-        stats = client.get("/api/monitor/events/stats").json()
-        assert stats["total"] == 2 and stats["by_type"]["EntityCreated"] == 2
-
         recent = client.get("/api/monitor/events/recent", params={"limit": 1}).json()
         assert recent["returned"] == 1
+
+        def iter_all_must_not_be_used(_log):
+            raise AssertionError("event stats must use the indexed count query")
+
+        monkeypatch.setattr(EventLog, "iter_all", iter_all_must_not_be_used)
+        stats = client.get("/api/monitor/events/stats").json()
+        assert stats["total"] == 2 and stats["by_type"]["EntityCreated"] == 2
 
     def test_archived_only_log_remains_visible(self, tmp_path, monkeypatch, client):
         from foundry.console.api import projection
@@ -258,6 +340,24 @@ class TestMonitorEndpoints:
         data = client.get("/api/monitor/validation").json()
         assert data["conforms"] is True
         assert data["violation_count"] == 0
+
+    def test_validation_reports_canonical_and_production_scopes(self, client, monkeypatch):
+        from foundry.console.api import monitor
+
+        monkeypatch.setattr(
+            monitor,
+            "load_canonical_validation_status",
+            lambda _log, _report: {"status": "passed", "last_sequence": 7},
+        )
+
+        data = client.get("/api/monitor/validation").json()
+
+        assert data["canonical_projection_conformance"] == {
+            "status": "passed",
+            "report": {"status": "passed", "last_sequence": 7},
+        }
+        assert data["production_conformance"]["status"] == "incomplete"
+        assert "OSM" in data["production_conformance"]["reason"]
 
     def test_cq_all_pass(self, client):
         data = client.get("/api/monitor/cq").json()

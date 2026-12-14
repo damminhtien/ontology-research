@@ -13,7 +13,14 @@ import pyarrow.parquet as pq
 import pytest
 
 from foundry.events import SemanticEvent
-from foundry.lake import LakeError, LakeWriter, lake_query, parse_occurred_at, persist_events
+from foundry.lake import (
+    MANIFEST_JOURNAL_NAME,
+    LakeError,
+    LakeWriter,
+    lake_query,
+    parse_occurred_at,
+    persist_events,
+)
 from foundry.versioning import EVENT_SCHEMA_VERSION as SCHEMA_VERSION
 
 
@@ -67,6 +74,43 @@ class TestWriter:
         assert (lake_root / written[0].path).exists()
         assert (lake_root / "manifest.json").exists()
 
+    def test_read_manifest_replays_journal_without_building_event_index(self, lake_root: Path):
+        lake_root.mkdir(parents=True)
+        (lake_root / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "manifest_format": 2,
+                    "journal_file": MANIFEST_JOURNAL_NAME,
+                    "files": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        old_entry = {
+            "path": "event_date=2026-01-15/old.parquet",
+            "rows": 2,
+            "bytes": 100,
+            "min_occurred_at": "2026-01-15T00:00:00Z",
+            "max_occurred_at": "2026-01-15T01:00:00Z",
+            "written_at": "2026-01-15T02:00:00Z",
+        }
+        current_entry = {**old_entry, "path": "event_date=2026-01-15/current.parquet"}
+        changes = [
+            {"op": "add", "file": old_entry},
+            {"op": "add", "file": current_entry},
+            {"op": "remove", "path": old_entry["path"]},
+        ]
+        (lake_root / MANIFEST_JOURNAL_NAME).write_text(
+            "".join(json.dumps(change) + "\n" for change in changes),
+            encoding="utf-8",
+        )
+        writer = LakeWriter(lake_root)
+
+        entries = writer.read_manifest()
+
+        assert [(entry.path, entry.rows) for entry in entries] == [(current_entry["path"], 2)]
+        assert not writer.event_index_path.exists()
+
     def test_rotation_splits_files(self, lake_root: Path) -> None:
         w = LakeWriter(lake_root, max_rows_per_file=2)
         w.write_events(_events(5))
@@ -116,6 +160,28 @@ class TestWriter:
 
 
 class TestVerify:
+    def test_verify_uses_parquet_metadata_and_full_check_reads_batches(
+        self, lake_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        writer = LakeWriter(lake_root)
+        writer.write_events(_events(3))
+        writer.flush()
+
+        original_parquet_file = pq.ParquetFile
+
+        class MetadataOnlyParquetFile:
+            def __init__(self, path):
+                self._parquet_file = original_parquet_file(path)
+                self.metadata = self._parquet_file.metadata
+
+            def iter_batches(self, *args, **kwargs):
+                raise OSError("simulated unreadable data page")
+
+        monkeypatch.setattr(pq, "ParquetFile", MetadataOnlyParquetFile)
+        assert writer.verify() == 3
+        with pytest.raises(LakeError, match="unreadable Parquet contents"):
+            writer.verify_contents()
+
     def test_verify_detects_missing_file(self, lake_root: Path) -> None:
         w = LakeWriter(lake_root)
         w.write_events(_events(3))
@@ -185,6 +251,14 @@ class TestQuery:
 
     def test_empty_lake_returns_no_rows(self, lake_root: Path) -> None:
         assert lake_query("SELECT 1 AS x FROM events", root=lake_root) == []
+
+    def test_query_rejects_results_over_the_configured_row_limit(self, lake_root: Path) -> None:
+        writer = LakeWriter(lake_root)
+        writer.write_events(_events(3))
+        writer.flush()
+
+        with pytest.raises(LakeError, match="exceeds the 2-row limit"):
+            lake_query("SELECT event_id FROM events", root=lake_root, max_rows=2)
 
 
 class TestDefaults:

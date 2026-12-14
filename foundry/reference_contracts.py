@@ -16,7 +16,17 @@ from urllib.parse import urlparse
 
 from foundry.provenance import normalize_source_id
 
-ENTITY_KINDS = frozenset({"vehicle_model", "vehicle_family", "design_class", "manufacturer"})
+ENTITY_KINDS = frozenset(
+    {
+        "vehicle_model",
+        "vehicle_family",
+        "design_class",
+        "manufacturer",
+        "equipment_model",
+        "physical_asset",
+        "system",
+    }
+)
 
 
 def _required_text(field: str, value: str) -> str:
@@ -194,7 +204,7 @@ class ReferenceConcept(_SourceRecord):
 
 @dataclass(frozen=True)
 class ReferenceEntity(_SourceRecord):
-    """A model, family, design class, or manufacturer reference entity."""
+    """A typed source reference entity used before canonical identity binding."""
 
     entity_kind: str
     external_ids: tuple[ReferenceIdentifier, ...] = ()

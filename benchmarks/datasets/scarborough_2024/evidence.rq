@@ -1,0 +1,26 @@
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX core: <https://damminhtien.github.io/ontology-research/ontology/core#>
+PREFIX ms: <https://damminhtien.github.io/ontology-research/ontology/domain/multisensor#>
+PREFIX tr: <https://damminhtien.github.io/ontology-research/ontology/domain/tracking#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+# Each row links one question to one piece of evidence. A publication
+# timestamp, if present, is not the time at which the image was taken.
+SELECT ?review ?question ?status ?finding ?record ?source ?publisher ?url
+       ?origin ?description ?time ?role ?issued WHERE {
+  ?review a ms:FusionAssessment ; core:name ?question ;
+          ms:assessmentStatus ?status ; dcterms:description ?finding .
+  {
+    ?review ms:usesObservation ?observation .
+    ?observation ms:reportedBy ?source ; core:atTime ?time ; dcterms:type ?role .
+    ?record tr:resultOf ?observation .
+  } UNION {
+    ?review dcterms:references ?record .
+    ?record core:hasSource ?source .
+  }
+  ?source core:name ?publisher ; ms:sourceUri ?url .
+  ?record dcterms:description ?description .
+  OPTIONAL { ?source dcterms:issued ?issued }
+  OPTIONAL { ?record prov:wasAttributedTo/core:name ?origin }
+}
+ORDER BY ?review ?time ?publisher ?record

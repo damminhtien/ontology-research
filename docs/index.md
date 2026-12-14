@@ -49,6 +49,7 @@ Nếu gặp lỗi, bắt đầu với [Tutorial 01 — Getting started](tutorial
 | Nạp dữ liệu thật từ Wikidata vào lake | [Tutorial 03 — Ingestion](tutorials/03-ingestion.md) |
 | Chạy thử Wikidata, GLEIF và tài liệu Wikipedia qua connector | [OSINT source adapters](guides/osint-ingestion.md) |
 | Thu thập feed quanh Việt Nam và Biển Đông | [Vietnam-SCS OSINT ingestion](osint-vietnam-scs.md) |
+| Xây dựng Global Platform & Equipment Knowledge Graph | [Global platform and equipment KG](guides/global-platform-equipment-kg.md) |
 | Cấu hình entity/relation semantics và hỏi bằng CQ an toàn | `profiles/vietnam/README.md` · [Semantic Query](tutorials/06-console.md) |
 | Chạy các luồng sửa dữ liệu và data lanes | [Workflows guide](guides/workflows.md) |
 | Nạp PBF Geofabrik vào PostGIS và Oxigraph | [Geofabrik OSM import](guides/osm-geofabrik-import.md) |

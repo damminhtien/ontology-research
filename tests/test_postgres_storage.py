@@ -777,3 +777,42 @@ def test_postgres_geospatial_positions_include_reported_identity(postgres_databa
         model.geospatial_positions_page(limit=10, offset=0, bbox=(110.0, -10.0, 115.0, 0.0)).total
         == 0
     )
+
+
+def test_quality_summary_aggregates_active_assertion_provenance(postgres_database):
+    model = PostgresReadModelStore(postgres_database)
+    for index in range(100):
+        model.add_assertion(
+            {
+                "assertion_id": f"urn:test:quality:{index}",
+                "subject_id": "urn:test:subject",
+                "predicate_iri": "https://example.test/relatedTo",
+                "object": {
+                    "kind": "entity" if index == 0 else "literal",
+                    "value": "urn:test:object",
+                },
+                "source_ids": ["urn:test:source"] if index < 60 else [],
+                "valid_from": "2026-01-01T00:00:00Z",
+                "recorded_at": "2026-01-01T00:00:00Z",
+            }
+        )
+    result = model.quality_assertion_summary()
+    assert result == {
+        "assertions": 100,
+        "with_sources": 60,
+        "linked_entity_ids": {"urn:test:subject", "urn:test:object"},
+    }
+    model.add_assertion(
+        {
+            "assertion_id": "urn:test:quality:pending",
+            "subject_ref": {"reference_id": "urn:test:reference", "surface_form": "Unknown"},
+            "predicate_iri": "https://example.test/relatedTo",
+            "object": {"kind": "entity", "value": "urn:test:unlinked-object"},
+            "source_ids": [],
+            "valid_from": "2026-01-01T00:00:00Z",
+            "recorded_at": "2026-01-01T00:00:00Z",
+        }
+    )
+    result = model.quality_assertion_summary()
+    assert result["assertions"] == 101
+    assert "urn:test:unlinked-object" not in result["linked_entity_ids"]

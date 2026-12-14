@@ -1,0 +1,154 @@
+{
+  "name": "Scarborough",
+  "title": "Đối đầu tại bãi cạn Scarborough",
+  "period": "19–26/02/2024",
+  "zone": "UTC+8",
+  "category": "Tranh chấp trên biển",
+  "simulated": false,
+  "focus": "incident",
+  "finding": "Ảnh Maxar và báo cáo của PCG cùng ghi nhận hàng rào. Kết quả tiếp tế do BFAR công bố chưa đủ để phân xử việc tàu 3002 có bị đẩy khỏi khu vực hay không.",
+  "summary": "Philippines và Trung Quốc kể khác nhau về chuyến đi của tàu 3002. Ảnh vệ tinh xác nhận điều gì, và vì sao việc giao dầu chưa giải quyết được bất đồng?",
+  "limits": "Báo cáo và chú thích ảnh công khai chỉ giúp đối chiếu một phần diễn biến. Không có bản tin AIS gốc hay phép đo vô tuyến tại tàu để kết luận nguyên nhân gián đoạn.",
+  "anchor": "shoal",
+  "places": {
+    "shoal": {
+      "name": "Bãi cạn Scarborough",
+      "coordinates": [
+        117.763889,
+        15.148611
+      ],
+      "precision": "reference",
+      "note": "Điểm địa danh của AMTI dùng chung cho các mốc. Chưa xác định vị trí cụ thể của tàu và hàng rào.",
+      "source": "gazetteer"
+    }
+  },
+  "timeline": [
+    {
+      "at": "2024-02-19",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "bfar"
+      ],
+      "date": "19/02",
+      "title": "Chuyến tiếp tế trước đó",
+      "description": "BFAR cho biết 21 tàu cá đã nhận 14.000 lít dầu. Đây là mốc so sánh với chuyến sau của BRP Datu Sanday. Không có danh sách để xác định tàu nào nhận dầu cả hai lần.",
+      "records": [
+        "priorDelivery",
+        "place"
+      ]
+    },
+    {
+      "at": "2024-02-22T06:51:00+08:00",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "shoal"
+      ],
+      "date": "22/02 · 06:51",
+      "title": "Hàng rào nổi ở lối vào bãi",
+      "description": "Theo bản tóm tắt của Tuần duyên Philippines (PCG), hàng rào phao xuất hiện tại cửa bãi. Ảnh Maxar công bố sau đó cho phép kiểm chứng theo ngày, chưa xác định được giờ đặt phao.",
+      "records": [
+        "buoys",
+        "image"
+      ]
+    },
+    {
+      "at": "2024-02-22T08:05:00+08:00",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "bfar"
+      ],
+      "date": "22/02 · 08:05",
+      "title": "PCG báo gián đoạn AIS",
+      "description": "Hai mốc cách nhau 74 phút. GPSJam chỉ có hai mẫu hàng không trong ô dữ liệu ngày 22/02. Chỉ số địa từ toàn cầu cũng không thể cho biết nguyên nhân gián đoạn trên một tàu cụ thể.",
+      "records": [
+        "ais",
+        "gnss",
+        "weather"
+      ]
+    },
+    {
+      "at": "2024-02-22T14:18:00+08:00",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "sanday"
+      ],
+      "date": "22/02 · 14:18",
+      "title": "Hai lời kể về cùng một con tàu",
+      "description": "Hải cảnh Trung Quốc nói đã đẩy tàu 3002 khỏi khu vực. PCG nói BRP Datu Sanday vẫn đang hoạt động gần bãi. Báo cáo năm của PCG liên kết số hiệu MMOV 3002 với tên tàu.",
+      "records": [
+        "initial",
+        "denial",
+        "log"
+      ],
+      "reading": {
+        "label": "BusinessWorld · 23/02",
+        "url": "https://ani.seafdec.org.ph/handle/20.500.12174/15291",
+        "note": "Bản lưu phát ngôn của PCG tại thư viện SEAFDEC."
+      }
+    },
+    {
+      "at": "2024-02-23",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "sanday"
+      ],
+      "date": "23/02",
+      "title": "Hải cảnh Trung Quốc ra thông báo",
+      "description": "Thông báo đề cập tàu 3002 trong hai ngày 22–23/02. Cần tách văn bản này khỏi tuyên bố ban đầu được báo chí dẫn ngày 22/02.",
+      "records": [
+        "expulsion",
+        "initial"
+      ]
+    },
+    {
+      "at": "2024-02-25",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "sanday"
+      ],
+      "date": "25/02",
+      "title": "Kết quả chuyến đi được công bố",
+      "description": "BFAR cho biết 44 tàu nhận 44.900 lít dầu. Video do PCG công bố cho thấy tàu gặp cản trở. Việc hoàn thành tiếp tế không xác định được thời điểm tàu rời bãi.",
+      "records": [
+        "delivery",
+        "repeatDelivery",
+        "footage"
+      ],
+      "reading": {
+        "label": "AFP qua Philstar · 25/02",
+        "url": "https://www.philstar.com/headlines/2024/02/25/2336061/philippines-accuses-china-attempting-block-another-vessel",
+        "note": "Ảnh do PCG cung cấp ghi lại một tàu cá trong chuyến tiếp tế ngày 22/02."
+      }
+    },
+    {
+      "at": "2024-02-26",
+      "places": [
+        "shoal"
+      ],
+      "related": [
+        "shoal"
+      ],
+      "date": "26/02",
+      "title": "Đối chiếu ảnh vệ tinh và phát ngôn",
+      "description": "Reuters đăng ảnh Maxar chụp ngày 22/02. Bộ Ngoại giao Trung Quốc viện dẫn chủ quyền khi trả lời Reuters. Hai bản ghi radar được kiểm tra không đủ điều kiện xác nhận hàng rào.",
+      "records": [
+        "image",
+        "reply",
+        "rain",
+        "radar"
+      ]
+    }
+  ]
+}

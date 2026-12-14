@@ -1,0 +1,491 @@
+{
+  "generated_at_utc": "2026-12-05T04:00:37.739244+00:00",
+  "input": {
+    "basename": "production.jsonl",
+    "checkpoint_sequence": 28938,
+    "events": 28938,
+    "normalized_event_stream_sha256": "b6107e4dbd894933bdcd1b9468da4d9c42a050ad4a987b5a9827ba2998698cae",
+    "reference_snapshots": [
+      {
+        "content_sha256": "f425d377203115ec1fe4887953f86683cc59736bc6c594b1add03071ba4826c9",
+        "snapshot_id": "snap-20261124T072658Z-1e43a21f",
+        "source_id": "urn:source:itu-r-m1371"
+      },
+      {
+        "content_sha256": "0e574bbf103d0ab1f148301a915c37d556bc023575010ac41af9f8c195eb3fe5",
+        "snapshot_id": "snap-20261130T153320Z-a0d6e9a8",
+        "source_id": "urn:source:wikidata"
+      },
+      {
+        "content_sha256": "e1aa577c944221225aa00e0995470e87950aa55f9b1a848a5cf07a22defe2ece",
+        "snapshot_id": "snap-20261127T114118Z-b256a78c",
+        "source_id": "urn:source:faa-aircraft-reference"
+      },
+      {
+        "content_sha256": "016f620ef59bc75b158ffef65567e995fd373dcfb2299d05b31de97d96a1c70f",
+        "snapshot_id": "snap-20261127T144005Z-fdae7c70",
+        "source_id": "urn:source:icao-doc8643-mirror-github"
+      }
+    ]
+  },
+  "limitations": [
+    "Rule patterns are ontology-guided hypotheses; counts measure candidate support, not identity precision.",
+    "Records are event versions and may repeat a single source record or canonical entity.",
+    "Recorded entity IDs are historical event payloads, not current merge/split projections; superseded assertions are not filtered.",
+    "Event mappings use source identity and Open Waters reported-identity fields; reference mappings use only explicitly reported labels, scheme and code.",
+    "Oversized blocks are omitted and counted; this candidate set is not an exhaustive entity census.",
+    "No rules execute a MATCH, relation assertion, cannot-link or merge.",
+    "Candidate generation does not enforce cannot-link, time validity or identifier reuse; all require independent checks before any identity decision.",
+    "Co-occurring rule patterns can share fields and are not independent evidence.",
+    "This run has no independent same-entity labels and does not estimate correctness or recall."
+  ],
+  "limits": {
+    "max_block_size": 100,
+    "max_unique_pairs": 100000
+  },
+  "report_version": 1,
+  "result": {
+    "by_entity_type": {
+      "Concept": 3753,
+      "DesignClass": 500,
+      "Organization": 814,
+      "Platform": 17857,
+      "VehicleFamily": 500,
+      "VehicleModel": 1000
+    },
+    "candidate_sha256": "49356bbd45fcc6fec5f3fd8fd68fd88e6ae79af7dbf71e7870bdbca6625e52e1",
+    "cooccurring_rule_patterns": [
+      {
+        "rule_ids": [
+          "LR01",
+          "LR02"
+        ],
+        "support_pairs": 406
+      },
+      {
+        "rule_ids": [
+          "LR01",
+          "LR02",
+          "LR04"
+        ],
+        "support_pairs": 3
+      },
+      {
+        "rule_ids": [
+          "LR01",
+          "LR04"
+        ],
+        "support_pairs": 3
+      },
+      {
+        "rule_ids": [
+          "LR02",
+          "LR04"
+        ],
+        "support_pairs": 4
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR05"
+        ],
+        "support_pairs": 2060
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR05",
+          "LR06"
+        ],
+        "support_pairs": 852
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR05",
+          "LR07"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR05",
+          "LR08"
+        ],
+        "support_pairs": 1839
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR06"
+        ],
+        "support_pairs": 859
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR06",
+          "LR07"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR06",
+          "LR08"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR07"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR07",
+          "LR08"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR04",
+          "LR08"
+        ],
+        "support_pairs": 1839
+      },
+      {
+        "rule_ids": [
+          "LR05",
+          "LR06"
+        ],
+        "support_pairs": 852
+      },
+      {
+        "rule_ids": [
+          "LR05",
+          "LR06",
+          "LR07"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR05",
+          "LR06",
+          "LR08"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR05",
+          "LR07"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR05",
+          "LR07",
+          "LR08"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR05",
+          "LR08"
+        ],
+        "support_pairs": 1839
+      },
+      {
+        "rule_ids": [
+          "LR06",
+          "LR07"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR06",
+          "LR07",
+          "LR08"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR06",
+          "LR08"
+        ],
+        "support_pairs": 850
+      },
+      {
+        "rule_ids": [
+          "LR07",
+          "LR08"
+        ],
+        "support_pairs": 850
+      }
+    ],
+    "pairs_with_distinct_recorded_entity_ids": 438,
+    "pairs_with_missing_recorded_entity_id": 553,
+    "pairs_with_same_recorded_entity_id": 2251,
+    "records": 24424,
+    "rule_count": 22,
+    "rules": {
+      "LR01": {
+        "candidate_pairs": 406,
+        "description": "Same source-record key",
+        "eligible_records": 15414,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "core:Entity",
+          "assertion:sourceRecordKey"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR02": {
+        "candidate_pairs": 408,
+        "description": "Same authoritative external identifier",
+        "eligible_records": 8847,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "identity:Identifier",
+          "identity:identifies"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR03": {
+        "candidate_pairs": 0,
+        "description": "Same candidate-only external identifier",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "identity:Identifier",
+          "identity:identifies"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR04": {
+        "candidate_pairs": 2455,
+        "description": "Same normalized name and entity type",
+        "eligible_records": 19956,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "core:Entity",
+          "core:name"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR05": {
+        "candidate_pairs": 2060,
+        "description": "Same name, type and country",
+        "eligible_records": 8566,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "core:Entity",
+          "core:name",
+          "location:Country"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR06": {
+        "candidate_pairs": 859,
+        "description": "Vessel IMO and name",
+        "eligible_records": 2482,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "maritime:Vessel",
+          "core:name"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR07": {
+        "candidate_pairs": 852,
+        "description": "Vessel IMO and MMSI",
+        "eligible_records": 2482,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "maritime:Vessel",
+          "identity:Identifier"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR08": {
+        "candidate_pairs": 1839,
+        "description": "Vessel MMSI, name and country",
+        "eligible_records": 8566,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "maritime:Vessel",
+          "location:Country"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR09": {
+        "candidate_pairs": 0,
+        "description": "Aircraft ICAO24 and registration",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "aviation:Aircraft",
+          "identity:Identifier"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR10": {
+        "candidate_pairs": 0,
+        "description": "Aircraft manufacturer and serial",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "aviation:Aircraft",
+          "vehicle:Manufacturer"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR11": {
+        "candidate_pairs": 0,
+        "description": "Aircraft registration and serial",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "aviation:Aircraft",
+          "identity:Identifier"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR12": {
+        "candidate_pairs": 0,
+        "description": "Organization LEI and name",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "core:Organization",
+          "core:name"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR13": {
+        "candidate_pairs": 0,
+        "description": "Organization registry, country and identifier",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "core:Organization",
+          "identity:Identifier"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR14": {
+        "candidate_pairs": 0,
+        "description": "Sensor manufacturer and serial",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "sensor:Sensor",
+          "core:Artifact"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR15": {
+        "candidate_pairs": 0,
+        "description": "Administrative location name and parent",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "location:AdministrativeRegion",
+          "core:partOf"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR16": {
+        "candidate_pairs": 0,
+        "description": "Source-scoped track identifier",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "tracking:Track",
+          "tracking:hasTrackId"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR17": {
+        "candidate_pairs": 0,
+        "description": "Reference model manufacturer and model code",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "vehicle:VehicleModel",
+          "vehicle:madeBy"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR18": {
+        "candidate_pairs": 0,
+        "description": "Classification concept scheme and code",
+        "eligible_records": 3753,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "skos:Concept",
+          "skos:ConceptScheme"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR19": {
+        "candidate_pairs": 0,
+        "description": "OSM element type and ID",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "osm:Feature",
+          "osm:osmId"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR20": {
+        "candidate_pairs": 0,
+        "description": "Document source and source record",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "assertion:Document",
+          "assertion:sourceRecordId"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR21": {
+        "candidate_pairs": 0,
+        "description": "Observation source, observation ID and time",
+        "eligible_records": 0,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "core:Observation",
+          "core:atTime"
+        ],
+        "oversized_blocks": 0
+      },
+      "LR22": {
+        "candidate_pairs": 381,
+        "description": "Classification concepts with the same language and normalized label",
+        "eligible_records": 2578,
+        "omitted_pairs_before_deduplication": 0,
+        "ontology_terms": [
+          "skos:Concept",
+          "skos:prefLabel"
+        ],
+        "oversized_blocks": 0
+      }
+    },
+    "unique_candidate_pairs": 3242
+  },
+  "scope": "Equality patterns proposed from ontology/source fields and applied to identity events, Open Waters location evidence, and reference records; review candidates only"
+}
